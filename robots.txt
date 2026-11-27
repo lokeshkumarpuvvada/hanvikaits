@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://hanvikait.serveirc.com/sitemap.xml
+Sitemap: https://lokeshkumarpuvvada.github.io/hit/sitemap.xml
