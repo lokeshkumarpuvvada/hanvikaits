@@ -188,7 +188,11 @@ test('email sign-in explains when database setup is missing without breaking the
 
 test('admin frontend proxy preserves the /admin base path', async (t) => {
     const previousAdminAppUrl = process.env.ADMIN_APP_URL;
-    const upstream = http.createServer((req, res) => res.end(req.url));
+    const adminContentSecurityPolicy = "default-src 'self'; script-src 'self' 'unsafe-inline'";
+    const upstream = http.createServer((req, res) => {
+        res.setHeader('Content-Security-Policy', adminContentSecurityPolicy);
+        res.end(req.url);
+    });
     upstream.listen(0, '127.0.0.1');
     await once(upstream, 'listening');
     process.env.ADMIN_APP_URL = `http://127.0.0.1:${upstream.address().port}`;
@@ -207,4 +211,5 @@ test('admin frontend proxy preserves the /admin base path', async (t) => {
     const response = await fetch(`http://127.0.0.1:${server.address().port}/admin/_next/static/chunk.js`);
     assert.equal(response.status, 200);
     assert.equal(await response.text(), '/admin/_next/static/chunk.js');
+    assert.equal(response.headers.get('content-security-policy'), adminContentSecurityPolicy);
 });

@@ -86,6 +86,7 @@ function createApp() {
             return next();
         }
 
+        res.removeHeader('Content-Security-Policy');
         return adminProxy(req, res, next);
     });
     app.use(express.static(publicDirectory, {
