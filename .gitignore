@@ -1,6 +1,7 @@
 node_modules/
 .next/
 admin/.next/
+/admin/AGENTS.md
 .env
 .env.*
 !.env.example
