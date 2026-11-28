@@ -1,0 +1,30 @@
+<footer class="site-footer">
+    <div class="container footer-grid">
+        <div class="footer-brand">
+            <a class="brand" href="/" aria-label="<%= site.name %> home">
+                <span class="brand-mark" aria-hidden="true">H</span>
+                <span class="brand-copy"><strong>HANVIKA</strong><small>IT SOLUTIONS</small></span>
+            </a>
+            <p>Practical IT infrastructure, cyber security, and network support for businesses in Guntur.</p>
+        </div>
+        <div>
+            <h2 class="footer-heading">Services</h2>
+            <ul class="footer-links">
+                <% services.forEach(function (service) { %>
+                    <li><a href="#<%= service.id %>"><%= service.navLabel %></a></li>
+                <% }); %>
+            </ul>
+        </div>
+        <div>
+            <h2 class="footer-heading">Contact</h2>
+            <p><%= site.location %></p>
+            <a href="tel:<%= site.phoneLink %>"><%= site.phone %></a>
+            <a href="https://wa.me/<%= site.whatsappNumber %>" target="_blank" rel="noopener noreferrer">WhatsApp support</a>
+        </div>
+    </div>
+    <div class="container footer-bottom">
+        <span>&copy; <%= currentYear %> <%= site.name %></span>
+        <span>Networking · Security · Servers · Support</span>
+    </div>
+</footer>
+<script src="/js/site.js" defer></script>

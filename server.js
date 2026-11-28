@@ -1,11 +1,37 @@
-const express = require('express');
-const path = require('path');
-const app = express();
-const PORT = process.env.PORT || 3000;
+const createApp = require('./src/app');
 
-// మీ HTML ఫైల్స్ ఉన్న ఫోల్డర్‌ను సర్వ్ చేస్తుంది
-app.use(express.static(path.join(__dirname)));
+const port = Number.parseInt(process.env.PORT || '3000', 10);
 
-app.listen(PORT, () => {
-    console.log(`Server is running on port ${PORT}`);
+if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error(`Invalid PORT value: ${process.env.PORT}`);
+}
+
+const server = createApp().listen(port, '0.0.0.0', () => {
+    console.log(`Hanvika IT Solutions listening on port ${port}`);
 });
+
+server.on('error', (error) => {
+    console.error('HTTP server failed to start:', error);
+    process.exitCode = 1;
+});
+
+let isShuttingDown = false;
+
+function shutDown(signal) {
+    if (isShuttingDown) {
+        return;
+    }
+
+    isShuttingDown = true;
+    console.log(`Received ${signal}; closing the HTTP server.`);
+
+    server.close((error) => {
+        if (error) {
+            console.error('HTTP server failed to close cleanly:', error);
+            process.exitCode = 1;
+        }
+    });
+}
+
+process.on('SIGINT', () => shutDown('SIGINT'));
+process.on('SIGTERM', () => shutDown('SIGTERM'));

@@ -1,0 +1,32 @@
+<header class="site-header">
+    <div class="topline">
+        <div class="container topline-inner">
+            <span><span class="status-dot" aria-hidden="true"></span> IT support in Guntur, Andhra Pradesh</span>
+            <a href="tel:<%= site.phoneLink %>"><%= site.phone %></a>
+        </div>
+    </div>
+    <div class="container nav-shell">
+        <a class="brand" href="/" aria-label="<%= site.name %> home">
+            <span class="brand-mark" aria-hidden="true">H</span>
+            <span class="brand-copy"><strong>HANVIKA</strong><small>IT SOLUTIONS</small></span>
+        </a>
+        <nav class="desktop-nav" aria-label="Main navigation">
+            <a href="#services">Services</a>
+            <a href="#showcase">Showcase</a>
+            <a href="#estimator">Cost estimator</a>
+            <a href="#contact">Contact</a>
+        </nav>
+        <a class="button button-small button-outline nav-cta" href="https://wa.me/<%= site.whatsappNumber %>" target="_blank" rel="noopener noreferrer">Get a quote</a>
+        <button class="menu-toggle" type="button" aria-label="Open navigation menu" aria-controls="mobile-menu" aria-expanded="false" data-menu-toggle>
+            <span></span><span></span>
+        </button>
+    </div>
+    <nav class="mobile-nav" id="mobile-menu" aria-label="Mobile navigation" hidden>
+        <a href="#services">All services</a>
+        <% services.forEach(function (service) { %>
+            <a href="#<%= service.id %>"><%= service.navLabel %></a>
+        <% }); %>
+        <a href="#estimator">Cost estimator</a>
+        <a href="#contact">Contact</a>
+    </nav>
+</header>

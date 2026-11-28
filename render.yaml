@@ -3,6 +3,6 @@ services:
     name: hanvika-it-solutions
     runtime: node
     plan: free
-    buildCommand: npm install
+    buildCommand: npm ci
     startCommand: npm start
-    healthCheckPath: /
+    healthCheckPath: /healthz
