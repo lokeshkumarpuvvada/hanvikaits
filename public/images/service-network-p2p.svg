@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" role="img">
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#09182e"/><stop offset="1" stop-color="#10283c"/></linearGradient>
+    <linearGradient id="teal" x2="1"><stop stop-color="#36ded4"/><stop offset="1" stop-color="#6393ff"/></linearGradient>
+  </defs>
+  <rect width="800" height="520" rx="28" fill="url(#bg)"/>
+  <path d="M84 402h632" stroke="#34536a" stroke-width="3"/>
+  <g fill="#10253c" stroke="#456b89" stroke-width="3"><path d="M121 261h177v141H121z"/><path d="M504 220h177v182H504z"/></g>
+  <g fill="#183853"><rect x="146" y="290" width="34" height="37" rx="4"/><rect x="199" y="290" width="34" height="37" rx="4"/><rect x="252" y="290" width="22" height="37" rx="4"/><rect x="534" y="253" width="34" height="37" rx="4"/><rect x="588" y="253" width="34" height="37" rx="4"/><rect x="641" y="253" width="22" height="37" rx="4"/></g>
+  <path d="M294 243 356 197v145h-62M504 200l-62-46v188h62" fill="#11233a" stroke="url(#teal)" stroke-width="4"/>
+  <path d="M355 230q45-45 89 0M366 251q34-34 67 0M379 272q21-21 42 0" fill="none" stroke="#79e7dc" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="400" cy="284" r="5" fill="#b9fff0"/>
+  <text x="48" y="58" fill="#76ece1" font-family="Arial,sans-serif" font-size="13" font-weight="700" letter-spacing="2">HANVIKA / SERVICE CONCEPT</text>
+  <text x="48" y="112" fill="#f3f7ff" font-family="Arial,sans-serif" font-size="34" font-weight="700">Point-to-Point Wireless Link</text>
+  <text x="48" y="455" fill="#a8c8d2" font-family="Arial,sans-serif" font-size="18">A planned bridge between separate buildings or sites.</text>
+</svg>

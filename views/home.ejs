@@ -59,6 +59,7 @@
                     </div>
                     <p>Networking Services Guntur, Windows Linux Server Setup, Firewall Setup, VPN Configuration, Cloud NAS Backup, Remote Desktop Setup, Cyber Security Guntur, Computer Repair Guntur, Laptop Troubleshooting.</p>
                 </div>
+                <p class="visual-disclaimer">Custom service illustrations show the types of solutions we offer; they are not photos of completed Hanvika client projects.</p>
                 <div class="service-grid">
                     <% services.forEach(function (service) { %>
                         <article class="service-card accent-<%= service.accent %>" id="<%= service.id %>">
@@ -68,59 +69,87 @@
                             </div>
                             <h3><%= service.title %></h3>
                             <p class="service-summary"><%= service.summary %></p>
+                            <div class="service-card-visual">
+                                <img src="/images/<%= service.images[0].image %>" alt="" loading="lazy" decoding="async" width="600" height="400">
+                                <span><%= service.images.length %> illustrative <%= service.images.length === 1 ? 'image' : 'images' %></span>
+                            </div>
                             <ul class="feature-list">
                                 <% service.features.slice(0, 3).forEach(function (feature) { %>
                                     <li><span aria-hidden="true">+</span><%= feature.title %></li>
                                 <% }); %>
                             </ul>
-                            <details class="service-details">
-                                <summary>View full service details <span aria-hidden="true">+</span></summary>
-                                <div class="service-detail-content">
-                                    <% service.features.forEach(function (feature) { %>
-                                        <section class="service-detail-group">
-                                            <h4><%= feature.title %></h4>
-                                            <% if (feature.description) { %><p><%= feature.description %></p><% } %>
-                                            <% if (feature.items) { %>
-                                                <ul>
-                                                    <% feature.items.forEach(function (item) { %><li><%= item %></li><% }); %>
-                                                </ul>
-                                            <% } %>
-                                        </section>
-                                    <% }); %>
-                                </div>
-                            </details>
-                            <a class="text-link" href="#contact" data-service-request="<%= service.title %>">Discuss this service <span aria-hidden="true">→</span></a>
+                            <button class="service-open-button" type="button" data-open-service="<%= service.id %>" aria-haspopup="dialog" aria-controls="service-dialog-<%= service.id %>">
+                                Explore service & images <span aria-hidden="true">↗</span>
+                            </button>
                         </article>
                     <% }); %>
                 </div>
+                <% services.forEach(function (service) { %>
+                    <dialog class="service-dialog" id="service-dialog-<%= service.id %>" data-service-dialog aria-labelledby="service-dialog-title-<%= service.id %>">
+                        <div class="service-dialog-shell">
+                            <div class="service-dialog-heading">
+                                <p class="service-label"><%= service.label %></p>
+                                <button class="dialog-close-button" type="button" data-close-service aria-label="Close service details">×</button>
+                            </div>
+                            <div class="service-dialog-content">
+                                <div class="service-dialog-gallery" aria-label="Illustrative service images">
+                                    <div class="service-image-grid">
+                                        <% service.images.forEach(function (image, index) { %>
+                                            <button class="service-image-button" type="button"
+                                                    data-lightbox-image
+                                                    data-gallery-index="<%= index %>"
+                                                    data-image-src="/images/<%= image.image %>"
+                                                    data-image-alt="<%= image.alt %>"
+                                                    data-image-caption="<%= image.alt %>"
+                                                    aria-label="View larger image: <%= image.alt %>">
+                                                <img src="/images/<%= image.image %>" alt="<%= image.alt %>" loading="lazy" decoding="async" width="600" height="400">
+                                                <span>View full image <span aria-hidden="true">↗</span></span>
+                                            </button>
+                                        <% }); %>
+                                    </div>
+                                    <p class="service-dialog-note">Custom service illustration, not a photo of a completed client project.</p>
+                                </div>
+                                <div class="service-dialog-copy">
+                                    <h2 id="service-dialog-title-<%= service.id %>"><%= service.title %></h2>
+                                    <p class="service-dialog-summary"><%= service.summary %></p>
+                                    <div class="service-detail-groups">
+                                        <% service.features.forEach(function (feature) { %>
+                                            <section class="service-detail-group">
+                                                <h3><%= feature.title %></h3>
+                                                <% if (feature.description) { %><p><%= feature.description %></p><% } %>
+                                                <% if (feature.items) { %>
+                                                    <ul>
+                                                        <% feature.items.forEach(function (item) { %><li><%= item %></li><% }); %>
+                                                    </ul>
+                                                <% } %>
+                                            </section>
+                                        <% }); %>
+                                    </div>
+                                    <a class="text-link" href="#contact" data-service-request="<%= service.title %>">Discuss this service <span aria-hidden="true">→</span></a>
+                                </div>
+                            </div>
+                        </div>
+                    </dialog>
+                <% }); %>
             </div>
         </section>
 
-        <section class="section showcase-section" id="showcase">
-            <div class="container">
-                <div class="section-heading">
-                    <div>
-                        <p class="eyebrow">VISUAL CATALOG / GUNTUR</p>
-                        <h2>Solutions Image <span>Showcase</span></h2>
-                    </div>
-                    <p>Categorized image modules mapped for Hanvika IT Solutions.</p>
+        <dialog class="image-lightbox" id="image-lightbox" aria-labelledby="lightbox-counter">
+            <div class="lightbox-shell">
+                <div class="lightbox-heading">
+                    <p id="lightbox-counter" aria-live="polite"></p>
+                    <button class="dialog-close-button" type="button" data-close-lightbox aria-label="Close image viewer">×</button>
                 </div>
-                <div class="showcase-grid">
-                    <% gallery.forEach(function (item, index) { %>
-                        <article class="showcase-card">
-                            <div class="showcase-image">
-                                <img src="/images/<%= item.image %>" alt="<%= item.alt %>" loading="lazy" decoding="async" width="600" height="400">
-                                <span class="showcase-number">0<%= index + 1 %></span>
-                            </div>
-                            <div class="showcase-copy">
-                                <h3><%= item.title %></h3>
-                                <p><%= item.description %></p>
-                            </div>
-                        </article>
-                    <% }); %>
+                <div class="lightbox-stage">
+                    <button class="lightbox-nav-button" type="button" data-lightbox-previous aria-label="Previous image">‹</button>
+                    <figure>
+                        <img id="lightbox-image" alt="">
+                        <figcaption id="lightbox-caption" aria-live="polite"></figcaption>
+                    </figure>
+                    <button class="lightbox-nav-button" type="button" data-lightbox-next aria-label="Next image">›</button>
                 </div>
             </div>
-        </section>
+        </dialog>
 
         <section class="section estimator-section" id="estimator">
             <div class="container estimator-grid">

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" role="img">
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#10142a"/><stop offset="1" stop-color="#1b1738"/></linearGradient>
+    <linearGradient id="violet" x2="1"><stop stop-color="#8f80ff"/><stop offset="1" stop-color="#49d9df"/></linearGradient>
+  </defs>
+  <rect width="800" height="520" rx="28" fill="url(#bg)"/>
+  <g fill="#14233a" stroke="#4d5a82" stroke-width="3"><rect x="125" y="176" width="190" height="70" rx="14"/><rect x="125" y="267" width="190" height="70" rx="14"/><rect x="125" y="358" width="190" height="70" rx="14"/></g>
+  <g fill="#62dfe0"><circle cx="160" cy="211" r="7"/><circle cx="160" cy="302" r="7"/><circle cx="160" cy="393" r="7"/></g>
+  <g stroke="#7685a9" stroke-width="5" stroke-linecap="round"><path d="M190 211h92M190 302h92M190 393h92"/></g>
+  <path d="M545 171c-52 0-91 37-91 83 0 7 1 14 3 21-31 7-53 32-53 62 0 35 30 63 67 63h161c42 0 76-31 76-69 0-35-28-64-65-68-8-51-49-92-98-92z" fill="#142a45" stroke="url(#violet)" stroke-width="4"/>
+  <path d="M548 237v105m-39-39 39 39 39-39" fill="none" stroke="#a8e7ed" stroke-linecap="round" stroke-linejoin="round" stroke-width="10"/>
+  <path d="M315 211h79M315 302h79M315 393h79" stroke="#6478b0" stroke-width="4" stroke-dasharray="8 9"/>
+  <text x="48" y="58" fill="#b4a9ff" font-family="Arial,sans-serif" font-size="13" font-weight="700" letter-spacing="2">HANVIKA / SERVICE CONCEPT</text>
+  <text x="48" y="112" fill="#f3f7ff" font-family="Arial,sans-serif" font-size="34" font-weight="700">Backup &amp; Recovery Readiness</text>
+  <text x="48" y="480" fill="#c0b9d1" font-family="Arial,sans-serif" font-size="18">Plan for safer storage, recovery and business continuity.</text>
+</svg>

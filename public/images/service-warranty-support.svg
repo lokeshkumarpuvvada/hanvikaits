@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" role="img">
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#15172d"/><stop offset="1" stop-color="#27233a"/></linearGradient>
+    <linearGradient id="amber" x2="1"><stop stop-color="#ffce68"/><stop offset="1" stop-color="#62d7c1"/></linearGradient>
+  </defs>
+  <rect width="800" height="520" rx="28" fill="url(#bg)"/>
+  <path d="M276 148h182l91 90v194a18 18 0 0 1-18 18H276a18 18 0 0 1-18-18V166a18 18 0 0 1 18-18z" fill="#18263b" stroke="#66758c" stroke-width="3"/>
+  <path d="M458 148v76a16 16 0 0 0 16 16h75" fill="none" stroke="#66758c" stroke-width="3"/>
+  <g fill="none" stroke="#78ddb8" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="m309 280 10 10 20-23M309 339l10 10 20-23M309 398l10 10 20-23"/></g>
+  <g fill="#394b60"><rect x="356" y="278" width="145" height="13" rx="6"/><rect x="356" y="337" width="145" height="13" rx="6"/><rect x="356" y="396" width="106" height="13" rx="6"/></g>
+  <circle cx="575" cy="186" r="54" fill="#1e3341" stroke="url(#amber)" stroke-width="4"/>
+  <path d="M575 156v31l21 14" fill="none" stroke="#ffe199" stroke-linecap="round" stroke-width="7"/>
+  <text x="48" y="58" fill="#ffda83" font-family="Arial,sans-serif" font-size="13" font-weight="700" letter-spacing="2">HANVIKA / SERVICE CONCEPT</text>
+  <text x="48" y="112" fill="#f3f7ff" font-family="Arial,sans-serif" font-size="34" font-weight="700">Registration &amp; Claim Support</text>
+  <text x="48" y="488" fill="#c9c0ad" font-family="Arial,sans-serif" font-size="18">Practical help with records, service tickets and next steps.</text>
+</svg>

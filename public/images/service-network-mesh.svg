@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" role="img">
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#08192e"/><stop offset="1" stop-color="#102a3e"/></linearGradient>
+    <linearGradient id="teal" x2="1"><stop stop-color="#31e0d0"/><stop offset="1" stop-color="#4a9dff"/></linearGradient>
+  </defs>
+  <rect width="800" height="520" rx="28" fill="url(#bg)"/>
+  <path d="M106 378h588L400 214z" fill="#0c2034" stroke="#315b74" stroke-width="3"/>
+  <g fill="none" stroke="#45d9d4" stroke-opacity=".58" stroke-width="4"><path d="M226 304 400 214l174 90M226 304l-41 74m215-164v164m174-74 41 74"/></g>
+  <g fill="#102d43" stroke="url(#teal)" stroke-width="4"><rect x="174" y="282" width="104" height="93" rx="15"/><rect x="348" y="192" width="104" height="93" rx="15"/><rect x="522" y="282" width="104" height="93" rx="15"/></g>
+  <g fill="none" stroke="#a4f5ea" stroke-width="5" stroke-linecap="round"><path d="M205 331q21-29 42 0M215 342q11-15 22 0M379 241q21-29 42 0M389 252q11-15 22 0M553 331q21-29 42 0M563 342q11-15 22 0"/></g>
+  <circle cx="226" cy="353" r="4" fill="#a4f5ea"/><circle cx="400" cy="263" r="4" fill="#a4f5ea"/><circle cx="574" cy="353" r="4" fill="#a4f5ea"/>
+  <text x="48" y="58" fill="#76ece1" font-family="Arial,sans-serif" font-size="13" font-weight="700" letter-spacing="2">HANVIKA / SERVICE CONCEPT</text>
+  <text x="48" y="112" fill="#f3f7ff" font-family="Arial,sans-serif" font-size="34" font-weight="700">Mesh Wi-Fi Coverage</text>
+  <text x="48" y="455" fill="#a8c8d2" font-family="Arial,sans-serif" font-size="18">Connect rooms and floors with a planned wireless layout.</text>
+</svg>

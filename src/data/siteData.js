@@ -25,6 +25,10 @@ const services = [
         accent: 'cyan',
         title: 'Complete Firewall & Network Security Services',
         summary: 'Advanced Network & Cyber Security Solutions to safeguard your enterprise network, data, and communications against modern cyber threats and malware vulnerabilities.',
+        images: [
+            { image: 'service-security-firewall.svg', alt: 'Illustration of firewall and network security' },
+            { image: 'service-security-monitoring.svg', alt: 'Illustration of threat monitoring and response' },
+        ],
         features: [
             {
                 title: 'Hardware & Software Firewall Setup',
@@ -56,6 +60,10 @@ const services = [
         accent: 'blue',
         title: 'Small Office LAN & Application Sharing Setup',
         summary: 'Reliable Local Network designed to power daily business operations for small offices and commercial spaces.',
+        images: [
+            { image: 'service-lan-office.svg', alt: 'Illustration of a small office LAN' },
+            { image: 'service-lan-sharing.svg', alt: 'Illustration of office file, Tally, and printer sharing' },
+        ],
         features: [
             {
                 title: 'Multi-System Connectivity',
@@ -88,6 +96,10 @@ const services = [
         accent: 'green',
         title: 'Office Network AMC – Annual Maintenance Contract',
         summary: 'Comprehensive maintenance, proactive troubleshooting, and expert technical support to ensure your office network operates continuously.',
+        images: [
+            { image: 'service-amc-monitoring.svg', alt: 'Illustration of proactive network maintenance' },
+            { image: 'service-amc-support.svg', alt: 'Illustration of onsite network support' },
+        ],
         features: [
             { title: 'Network Health Checks', description: 'Routine diagnostics and proactive monitoring to prevent unexpected network downtime.' },
             { title: 'Router & Switch Maintenance', description: 'Configuration management, performance tuning, and firmware updates.' },
@@ -107,6 +119,10 @@ const services = [
         accent: 'violet',
         title: 'Antivirus & Internet Security Solutions',
         summary: 'We assess your computer usage and requirements to recommend, supply, install, and configure the right security solution.',
+        images: [
+            { image: 'service-endpoint-protection.svg', alt: 'Illustration of antivirus and endpoint protection' },
+            { image: 'service-endpoint-backup.svg', alt: 'Illustration of endpoint backup and recovery' },
+        ],
         features: [
             {
                 title: 'Antivirus Protection',
@@ -133,6 +149,10 @@ const services = [
         accent: 'amber',
         title: 'IT Hardware Warranty Guidance',
         summary: 'We provide technical guidance and administrative support for warranty registration, status verification, and claim assistance for IT hardware and office electronics.',
+        images: [
+            { image: 'service-warranty-check.svg', alt: 'Illustration of an IT hardware warranty coverage check' },
+            { image: 'service-warranty-support.svg', alt: 'Illustration of warranty registration and claim assistance' },
+        ],
         features: [
             {
                 title: 'Supported Devices',
@@ -163,6 +183,10 @@ const services = [
         accent: 'indigo',
         title: 'Windows OS & Server Solutions',
         summary: 'Professional installation, configuration, security hardening, and support for desktop systems and enterprise servers.',
+        images: [
+            { image: 'service-server-infrastructure.svg', alt: 'Illustration of Windows and Linux server infrastructure' },
+            { image: 'service-server-platforms.svg', alt: 'Illustration of workstation and server platform support' },
+        ],
         features: [
             {
                 title: 'Windows Desktop (Home & Pro)',
@@ -208,6 +232,10 @@ const services = [
         accent: 'teal',
         title: 'Advanced Networking Solutions',
         summary: 'End-to-end networking solutions tailored for homes, offices, retail stores, commercial enterprises, schools, hospitals, and multi-story buildings.',
+        images: [
+            { image: 'service-network-mesh.svg', alt: 'Illustration of mesh Wi-Fi coverage across multiple floors' },
+            { image: 'service-network-p2p.svg', alt: 'Illustration of a point-to-point wireless link' },
+        ],
         features: [
             { title: 'Multi-Floor Mesh Wi-Fi', description: 'Seamless wireless coverage across all floors using a single Network Name (SSID), eliminating dead zones.' },
             { title: 'Point-to-Point (P2P) Wireless Links', description: 'High-performance wireless bridging to connect separate office buildings without physical cabling.' },
@@ -216,45 +244,6 @@ const services = [
             { title: 'Personal Cloud Storage', description: 'On-premise private cloud systems for secure remote access to documents, files, and Tally data.' },
             { title: 'Multi-User RDP Server Setup', description: 'Multi-session host configurations allowing simultaneous remote user access to a server environment.' },
         ],
-    },
-];
-
-const gallery = [
-    {
-        image: 'wqeads.jpg',
-        alt: 'Networking setup and cabling',
-        title: 'Networking Setup & Cabling',
-        description: 'LAN, Wi-Fi 6, routers, gigabit switches, cabling, installation & troubleshooting.',
-    },
-    {
-        image: 'werewa.jpg',
-        alt: 'Advanced wireless and VPN networking',
-        title: 'Advanced Site Networking',
-        description: 'Headquarters LAN, Branch VPN sites, P2P antennas & two-floor mesh Wi-Fi.',
-    },
-    {
-        image: 'wrwqr.jpg',
-        alt: 'Windows OS infrastructure',
-        title: 'Windows OS & Server Evolution',
-        description: 'Windows Server deployment, hybrid cloud security & workstation OS support.',
-    },
-    {
-        image: 'werad.jpg',
-        alt: 'Linux and server solutions',
-        title: 'Linux & Raspberry Pi Servers',
-        description: 'Linux Servers, Raspberry Pi OS & IoT Operating Systems deployment & support.',
-    },
-    {
-        image: 'asd.jpg',
-        alt: 'Hardware warranty guidance',
-        title: 'IT Hardware Warranty Support',
-        description: 'Registration assistance, validity check, service ticket escalation & claim support.',
-    },
-    {
-        image: '2313.jpg',
-        alt: 'Office network AMC',
-        title: 'Office Network AMC & Maintenance',
-        description: 'On-site support, health checks, Wi-Fi/LAN setup & Tally data sharing support.',
     },
 ];
 
@@ -279,7 +268,6 @@ const estimator = {
 
 module.exports = {
     estimator,
-    gallery,
     overview,
     services,
     site,

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" role="img">
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#09162a"/><stop offset="1" stop-color="#101c3b"/></linearGradient>
+    <linearGradient id="mint" x2="1"><stop stop-color="#2ee5d0"/><stop offset="1" stop-color="#5a9cff"/></linearGradient>
+  </defs>
+  <rect width="800" height="520" rx="28" fill="url(#bg)"/>
+  <circle cx="656" cy="105" r="150" fill="#347de8" opacity=".1"/>
+  <rect x="90" y="160" width="620" height="240" rx="22" fill="#0c1428" stroke="#2b4969" stroke-width="2"/>
+  <path d="M90 211h620" stroke="#2b4969" stroke-width="2"/>
+  <circle cx="122" cy="186" r="6" fill="#48dfdc"/><circle cx="144" cy="186" r="6" fill="#6584ae"/><circle cx="166" cy="186" r="6" fill="#6584ae"/>
+  <rect x="126" y="244" width="306" height="116" rx="12" fill="#101f37" stroke="#244466"/>
+  <path d="M151 331h254M151 300h254M151 269h254" stroke="#233f5c"/>
+  <path d="m160 320 48-31 45 14 57-42 42 17 42-19" fill="none" stroke="url(#mint)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <g fill="#152943" stroke="#315979"><rect x="462" y="244" width="205" height="48" rx="10"/><rect x="462" y="307" width="205" height="53" rx="10"/></g>
+  <path d="M488 273h105" stroke="#4fe0d5" stroke-width="7" stroke-linecap="round"/><path d="M488 334h62" stroke="#70a4ff" stroke-width="7" stroke-linecap="round"/>
+  <circle cx="638" cy="268" r="10" fill="#48dfb0"/><circle cx="638" cy="334" r="10" fill="#7998ff"/>
+  <text x="48" y="66" fill="#77e9ec" font-family="Arial,sans-serif" font-size="13" font-weight="700" letter-spacing="2">HANVIKA / SERVICE CONCEPT</text>
+  <text x="48" y="116" fill="#f3f7ff" font-family="Arial,sans-serif" font-size="34" font-weight="700">Threat Monitoring &amp; Response</text>
+  <text x="126" y="385" fill="#92abc5" font-family="Arial,sans-serif" font-size="13">NETWORK ACTIVITY</text>
+  <text x="48" y="455" fill="#a8bed2" font-family="Arial,sans-serif" font-size="18">Visibility and layered protection for your business.</text>
+</svg>

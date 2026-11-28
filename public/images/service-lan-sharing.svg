@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" role="img">
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#10152b"/><stop offset="1" stop-color="#132640"/></linearGradient>
+    <linearGradient id="aqua" x2="1"><stop stop-color="#39dfd4"/><stop offset="1" stop-color="#4fa4ff"/></linearGradient>
+  </defs>
+  <rect width="800" height="520" rx="28" fill="url(#bg)"/>
+  <g fill="none" stroke="#3b7c9a" stroke-width="4"><path d="M400 244 211 153M400 244l190-91M400 244v149M211 153v148M590 153v148"/></g>
+  <rect x="323" y="197" width="154" height="96" rx="18" fill="#102b45" stroke="url(#aqua)" stroke-width="4"/>
+  <path d="M357 236h86M357 254h86" stroke="#6be7df" stroke-width="6" stroke-linecap="round"/>
+  <g fill="#122843" stroke="#548ab4" stroke-width="3">
+    <rect x="142" y="107" width="138" height="91" rx="12"/><rect x="521" y="107" width="138" height="91" rx="12"/>
+    <rect x="142" y="293" width="138" height="91" rx="12"/><rect x="521" y="293" width="138" height="91" rx="12"/>
+  </g>
+  <g fill="none" stroke="#95c7ff" stroke-width="3"><path d="M166 135h90v45h-90zM545 135h90v45h-90z"/><path d="M166 319h90v43h-90zM545 319h90v43h-90z"/></g>
+  <g fill="#53ddd7"><circle cx="193" cy="159" r="5"/><circle cx="572" cy="159" r="5"/><circle cx="193" cy="341" r="5"/><circle cx="572" cy="341" r="5"/></g>
+  <text x="48" y="58" fill="#77e9ec" font-family="Arial,sans-serif" font-size="13" font-weight="700" letter-spacing="2">HANVIKA / SERVICE CONCEPT</text>
+  <text x="48" y="112" fill="#f3f7ff" font-family="Arial,sans-serif" font-size="34" font-weight="700">Tally, Files &amp; Printer Sharing</text>
+  <text x="48" y="455" fill="#a8bed2" font-family="Arial,sans-serif" font-size="18">Secure access to shared office resources, from one network.</text>
+</svg>

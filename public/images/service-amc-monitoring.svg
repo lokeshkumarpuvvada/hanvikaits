@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" role="img">
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#08192a"/><stop offset="1" stop-color="#102b36"/></linearGradient>
+    <linearGradient id="green" x2="1"><stop stop-color="#48e2a8"/><stop offset="1" stop-color="#40bfe3"/></linearGradient>
+  </defs>
+  <rect width="800" height="520" rx="28" fill="url(#bg)"/>
+  <circle cx="400" cy="290" r="176" fill="none" stroke="#245367" stroke-width="2"/>
+  <circle cx="400" cy="290" r="136" fill="none" stroke="#28586a" stroke-width="2" stroke-dasharray="8 12"/>
+  <circle cx="400" cy="290" r="96" fill="#102a39" stroke="url(#green)" stroke-width="4"/>
+  <path d="M400 221v73l49 29" fill="none" stroke="#a3f6df" stroke-linecap="round" stroke-width="8"/>
+  <circle cx="400" cy="290" r="10" fill="#a3f6df"/>
+  <g fill="#122d3c" stroke="#4acdb3" stroke-width="3"><rect x="105" y="184" width="108" height="67" rx="12"/><rect x="587" y="184" width="108" height="67" rx="12"/><rect x="346" y="408" width="108" height="58" rx="12"/></g>
+  <path d="m127 218 19 18 42-40M609 218l19 18 42-40M367 437l19 16 42-34" fill="none" stroke="#6de6ba" stroke-linecap="round" stroke-linejoin="round" stroke-width="6"/>
+  <path d="M213 220h72m310 0h-72M400 386v22" stroke="#438a83" stroke-width="3"/>
+  <text x="48" y="58" fill="#8aefca" font-family="Arial,sans-serif" font-size="13" font-weight="700" letter-spacing="2">HANVIKA / SERVICE CONCEPT</text>
+  <text x="48" y="112" fill="#f3f7ff" font-family="Arial,sans-serif" font-size="34" font-weight="700">Proactive Network AMC</text>
+  <text x="48" y="486" fill="#a8c9c4" font-family="Arial,sans-serif" font-size="18">Scheduled checks help keep your office connected.</text>
+</svg>

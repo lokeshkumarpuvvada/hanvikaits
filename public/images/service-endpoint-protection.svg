@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" role="img">
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#11142d"/><stop offset="1" stop-color="#27173c"/></linearGradient>
+    <linearGradient id="violet" x2="1"><stop stop-color="#8f84ff"/><stop offset="1" stop-color="#41d7e6"/></linearGradient>
+  </defs>
+  <rect width="800" height="520" rx="28" fill="url(#bg)"/>
+  <circle cx="400" cy="285" r="205" fill="#7b54dc" opacity=".1"/>
+  <rect x="126" y="176" width="340" height="210" rx="19" fill="#101c34" stroke="#6470a2" stroke-width="4"/>
+  <rect x="148" y="198" width="296" height="165" rx="10" fill="#152941"/>
+  <path d="M92 404h412l-31 26H123z" fill="#30435f" stroke="#6e82a2" stroke-width="3"/>
+  <path d="M593 166 680 198v70c0 58-38 94-87 119-49-25-87-61-87-119v-70z" fill="#142a43" stroke="url(#violet)" stroke-width="5"/>
+  <rect x="559" y="251" width="68" height="53" rx="11" fill="#6f79e9"/><path d="M575 251v-17a18 18 0 0 1 36 0v17" fill="none" stroke="#b8eff2" stroke-width="8"/>
+  <circle cx="593" cy="275" r="5" fill="#fff"/><path d="M593 280v11" stroke="#fff" stroke-width="4"/>
+  <text x="48" y="58" fill="#b4a9ff" font-family="Arial,sans-serif" font-size="13" font-weight="700" letter-spacing="2">HANVIKA / SERVICE CONCEPT</text>
+  <text x="48" y="112" fill="#f3f7ff" font-family="Arial,sans-serif" font-size="34" font-weight="700">Endpoint Protection</text>
+  <text x="48" y="472" fill="#c0b9d1" font-family="Arial,sans-serif" font-size="18">Security configured around your devices and daily work.</text>
+</svg>

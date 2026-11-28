@@ -135,6 +135,92 @@
             if (serviceSelect) {
                 serviceSelect.value = link.dataset.serviceRequest;
             }
+
+            const serviceDialog = link.closest('[data-service-dialog]');
+            if (serviceDialog) {
+                serviceDialog.close();
+            }
         });
+    });
+
+    document.querySelectorAll('[data-open-service]').forEach((button) => {
+        const serviceDialog = document.getElementById(`service-dialog-${button.dataset.openService}`);
+        button.addEventListener('click', () => serviceDialog.showModal());
+    });
+
+    document.querySelectorAll('[data-close-service]').forEach((button) => {
+        button.addEventListener('click', () => button.closest('dialog').close());
+    });
+
+    document.querySelectorAll('[data-service-dialog]').forEach((dialog) => {
+        dialog.addEventListener('click', (event) => {
+            if (event.target === dialog) {
+                dialog.close();
+            }
+        });
+    });
+
+    const imageLightbox = document.getElementById('image-lightbox');
+    const lightboxImage = document.getElementById('lightbox-image');
+    const lightboxCaption = document.getElementById('lightbox-caption');
+    const lightboxCounter = document.getElementById('lightbox-counter');
+    const previousImage = imageLightbox.querySelector('[data-lightbox-previous]');
+    const nextImage = imageLightbox.querySelector('[data-lightbox-next]');
+    let activeImages = [];
+    let activeImageIndex = 0;
+
+    const renderLightboxImage = () => {
+        const image = activeImages[activeImageIndex];
+        lightboxImage.src = image.src;
+        lightboxImage.alt = image.alt;
+        lightboxCaption.textContent = image.caption;
+        lightboxCounter.textContent = `${activeImageIndex + 1} of ${activeImages.length}`;
+        previousImage.disabled = activeImages.length < 2;
+        nextImage.disabled = activeImages.length < 2;
+    };
+
+    document.querySelectorAll('[data-service-dialog]').forEach((dialog) => {
+        const imageButtons = Array.from(dialog.querySelectorAll('[data-lightbox-image]'));
+        imageButtons.forEach((button, index) => {
+            button.addEventListener('click', () => {
+                activeImages = imageButtons.map((imageButton) => ({
+                    src: imageButton.dataset.imageSrc,
+                    alt: imageButton.dataset.imageAlt,
+                    caption: imageButton.dataset.imageCaption,
+                }));
+                activeImageIndex = index;
+                renderLightboxImage();
+                imageLightbox.showModal();
+            });
+        });
+    });
+
+    previousImage.addEventListener('click', () => {
+        activeImageIndex = (activeImageIndex - 1 + activeImages.length) % activeImages.length;
+        renderLightboxImage();
+    });
+
+    nextImage.addEventListener('click', () => {
+        activeImageIndex = (activeImageIndex + 1) % activeImages.length;
+        renderLightboxImage();
+    });
+
+    imageLightbox.querySelector('[data-close-lightbox]').addEventListener('click', () => imageLightbox.close());
+    imageLightbox.addEventListener('click', (event) => {
+        if (event.target === imageLightbox) {
+            imageLightbox.close();
+        }
+    });
+
+    document.addEventListener('keydown', (event) => {
+        if (!imageLightbox.open) return;
+
+        if (event.key === 'ArrowLeft') {
+            event.preventDefault();
+            previousImage.click();
+        } else if (event.key === 'ArrowRight') {
+            event.preventDefault();
+            nextImage.click();
+        }
     });
 })();

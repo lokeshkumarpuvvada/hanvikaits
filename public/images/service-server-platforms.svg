@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" role="img">
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#0b162c"/><stop offset="1" stop-color="#191a3a"/></linearGradient>
+    <linearGradient id="indigo" x2="1"><stop stop-color="#798dff"/><stop offset="1" stop-color="#56dce6"/></linearGradient>
+  </defs>
+  <rect width="800" height="520" rx="28" fill="url(#bg)"/>
+  <rect x="90" y="162" width="620" height="240" rx="22" fill="#0d1b30" stroke="#374d73" stroke-width="3"/>
+  <g fill="#152a43" stroke="#526e9e" stroke-width="3"><rect x="128" y="210" width="230" height="145" rx="14"/><rect x="442" y="210" width="230" height="145" rx="14"/></g>
+  <path d="M157 242h170M157 272h130M157 302h154" stroke="#8eb6ff" stroke-width="6" stroke-linecap="round"/>
+  <path d="M471 242h170M471 272h130M471 302h154" stroke="#76e4d7" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="185" cy="334" r="7" fill="#7c9cff"/><circle cx="213" cy="334" r="7" fill="#7c9cff"/><circle cx="499" cy="334" r="7" fill="#59e0bf"/><circle cx="527" cy="334" r="7" fill="#59e0bf"/>
+  <path d="M359 281h82" stroke="url(#indigo)" stroke-width="5"/><path d="m424 268 17 13-17 13" fill="none" stroke="#79e3dc" stroke-width="5"/>
+  <text x="48" y="58" fill="#9baaff" font-family="Arial,sans-serif" font-size="13" font-weight="700" letter-spacing="2">HANVIKA / SERVICE CONCEPT</text>
+  <text x="48" y="112" fill="#f3f7ff" font-family="Arial,sans-serif" font-size="34" font-weight="700">Platform &amp; System Support</text>
+  <text x="48" y="455" fill="#b2bfd7" font-family="Arial,sans-serif" font-size="18">Workstations, server roles and dependable operations.</text>
+</svg>

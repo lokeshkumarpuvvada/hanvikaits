@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const test = require('node:test');
 const createApp = require('../src/app');
-const { gallery, services, site } = require('../src/data/siteData');
+const { services, site } = require('../src/data/siteData');
 
 function escapeHtml(value) {
     return String(value)
@@ -35,9 +35,14 @@ test('renders the website, serves public assets, and exposes health and 404 rout
     assert.match(html, /id="estimate-form"/);
     assert.match(html, /id="contact-form"/);
     assert.match(html, new RegExp(site.phone.replace(/[+]/g, '\\+')));
+    assert.match(html, /Custom service illustrations/);
+    assert.match(html, /id="image-lightbox"/);
+    assert.match(html, /data-lightbox-previous/);
+    assert.match(html, /data-lightbox-next/);
 
     for (const service of services) {
         assert.ok(html.includes(escapeHtml(service.title)), `Expected service "${service.title}" in the page`);
+        assert.ok(html.includes(`id="service-dialog-${service.id}"`), `Expected a details dialog for "${service.title}"`);
         for (const feature of service.features) {
             assert.ok(html.includes(escapeHtml(feature.title)), `Expected feature "${feature.title}" in the page`);
             if (feature.description) {
@@ -47,13 +52,13 @@ test('renders the website, serves public assets, and exposes health and 404 rout
                 assert.ok(html.includes(escapeHtml(item)), `Expected item "${item}" in the page`);
             }
         }
+        for (const image of service.images) {
+            assert.ok(html.includes(`/images/${image.image}`), `Expected an image for "${service.title}"`);
+            assert.ok(html.includes(escapeHtml(image.alt)), `Expected accessible image text for "${service.title}"`);
+        }
     }
 
     assert.doesNotMatch(html, /<script[^>]+src="https?:\/\//);
-
-    for (const image of gallery) {
-        assert.ok(html.includes(`/images/${image.image}`), `Expected gallery image "${image.image}" in the page`);
-    }
 
     const assets = [
         '/css/site.css',
@@ -63,7 +68,7 @@ test('renders the website, serves public assets, and exposes health and 404 rout
         '/sitemap.xml',
         '/BingSiteAuth.xml',
         '/google45747fe6133412e8.html',
-        ...gallery.map((image) => `/images/${image.image}`),
+        ...new Set(services.flatMap((service) => service.images.map((image) => `/images/${image.image}`))),
     ];
     const assetResponses = await Promise.all(assets.map((asset) => fetch(`${baseUrl}${asset}`)));
     assetResponses.forEach((response, index) => {

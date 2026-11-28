@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" role="img">
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#09172b"/><stop offset="1" stop-color="#102442"/></linearGradient>
+    <linearGradient id="blue" x2="1"><stop stop-color="#49d6e7"/><stop offset="1" stop-color="#628bff"/></linearGradient>
+  </defs>
+  <rect width="800" height="520" rx="28" fill="url(#bg)"/>
+  <path d="M112 202 400 98l288 104v187L400 474 112 389z" fill="#0c1e35" stroke="#315477" stroke-width="3"/>
+  <path d="m112 202 288 104 288-104M400 306v168" fill="none" stroke="#315477" stroke-width="3"/>
+  <g fill="#152d49" stroke="url(#blue)" stroke-width="3">
+    <rect x="337" y="225" width="126" height="61" rx="12"/>
+    <rect x="185" y="325" width="78" height="54" rx="8"/><rect x="361" y="357" width="78" height="54" rx="8"/><rect x="537" y="325" width="78" height="54" rx="8"/>
+  </g>
+  <g fill="none" stroke="#54dce3" stroke-width="4">
+    <path d="M400 286v42M224 325v-34l176-63 176 63v34M400 328v29"/>
+  </g>
+  <g fill="#e1f4ff"><rect x="200" y="338" width="48" height="28" rx="4"/><rect x="376" y="370" width="48" height="28" rx="4"/><rect x="552" y="338" width="48" height="28" rx="4"/></g>
+  <g fill="#4de1da"><circle cx="353" cy="247" r="5"/><circle cx="371" cy="247" r="5"/><circle cx="389" cy="247" r="5"/></g>
+  <text x="48" y="58" fill="#77e9ec" font-family="Arial,sans-serif" font-size="13" font-weight="700" letter-spacing="2">HANVIKA / SERVICE CONCEPT</text>
+  <text x="48" y="112" fill="#f3f7ff" font-family="Arial,sans-serif" font-size="34" font-weight="700">Small Office LAN</text>
+  <text x="48" y="455" fill="#a8bed2" font-family="Arial,sans-serif" font-size="18">A reliable, structured connection for every workstation.</text>
+</svg>

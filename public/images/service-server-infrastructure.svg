@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" role="img">
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#0a152b"/><stop offset="1" stop-color="#171c3b"/></linearGradient>
+    <linearGradient id="indigo" x2="1"><stop stop-color="#778dff"/><stop offset="1" stop-color="#54dfe0"/></linearGradient>
+  </defs>
+  <rect width="800" height="520" rx="28" fill="url(#bg)"/>
+  <g fill="#101d36" stroke="#536796" stroke-width="3">
+    <rect x="142" y="142" width="225" height="97" rx="14"/><rect x="142" y="258" width="225" height="97" rx="14"/><rect x="142" y="374" width="225" height="58" rx="14"/>
+  </g>
+  <g fill="#59deda"><circle cx="179" cy="181" r="8"/><circle cx="179" cy="297" r="8"/><circle cx="179" cy="403" r="8"/></g>
+  <g stroke="#748bb7" stroke-width="6" stroke-linecap="round"><path d="M210 181h121M210 297h121M210 403h121"/></g>
+  <path d="M367 190h109v95h100M367 306h109v90h100" fill="none" stroke="url(#indigo)" stroke-width="4"/>
+  <g fill="#162844" stroke="#62a4d6" stroke-width="3"><rect x="576" y="236" width="92" height="92" rx="16"/><rect x="576" y="350" width="92" height="92" rx="16"/></g>
+  <path d="M599 274h46m-46 20h46m-46 74h46m-46 20h46" stroke="#c6dfff" stroke-width="5" stroke-linecap="round"/>
+  <text x="48" y="58" fill="#9baaff" font-family="Arial,sans-serif" font-size="13" font-weight="700" letter-spacing="2">HANVIKA / SERVICE CONCEPT</text>
+  <text x="48" y="112" fill="#f3f7ff" font-family="Arial,sans-serif" font-size="34" font-weight="700">Windows &amp; Linux Servers</text>
+  <text x="48" y="480" fill="#b2bfd7" font-family="Arial,sans-serif" font-size="18">Server setup, identity, storage and secure access.</text>
+</svg>
