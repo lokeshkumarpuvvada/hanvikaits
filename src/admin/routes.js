@@ -1,0 +1,399 @@
+const crypto = require('node:crypto');
+const express = require('express');
+const rateLimit = require('express-rate-limit');
+const siteData = require('../data/siteData');
+const { withTransaction, writeAuditLog } = require('./audit');
+const { sanitizeContent } = require('./content');
+const { getPool } = require('./database');
+const { getSmtpConfig, sendLoginCode } = require('./mailer');
+const {
+    asyncHandler,
+    authenticate,
+    requireRoles,
+    requireSameOrigin,
+} = require('./middleware');
+const {
+    ROLES,
+    clearAuthCookie,
+    generateLoginCode,
+    getJwtSecret,
+    hashLoginCode,
+    setAuthCookie,
+} = require('./security');
+
+const router = express.Router();
+const maxCodeAttempts = 5;
+const otpRequestLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 5,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'Too many code requests. Try again in 15 minutes.' },
+});
+const otpVerifyLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 8,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'Too many verification attempts. Try again in 15 minutes.' },
+});
+
+router.use((req, res, next) => {
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+        return requireSameOrigin(req, res, next);
+    }
+    return next();
+});
+
+router.post('/auth/request-code', otpRequestLimiter, asyncHandler(async (req, res) => {
+    getJwtSecret();
+    const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+        return res.status(400).json({ error: 'Enter a valid email address.' });
+    }
+
+    const pool = getPool();
+    const mailConfig = getSmtpConfig();
+    const result = await pool.query(
+        'SELECT id, email FROM admin_users WHERE email = $1 AND active = TRUE',
+        [email],
+    );
+    const user = result.rows[0];
+
+    if (!user) {
+        return res.status(202).json({
+            message: 'If this email belongs to an active admin, a sign-in code has been sent.',
+        });
+    }
+
+    const code = generateLoginCode();
+    const codeHash = hashLoginCode(user.id, code);
+    const challengeId = await withTransaction(pool, async (client) => {
+        const activeUser = await client.query(
+            'SELECT id FROM admin_users WHERE id = $1 AND active = TRUE FOR UPDATE',
+            [user.id],
+        );
+        if (!activeUser.rows[0]) {
+            return null;
+        }
+
+        const recentChallenges = await client.query(
+            `SELECT COUNT(*)::int AS count
+             FROM admin_login_otps
+             WHERE user_id = $1 AND created_at >= NOW() - INTERVAL '15 minutes'`,
+            [user.id],
+        );
+        if (recentChallenges.rows[0].count >= 3) {
+            return null;
+        }
+
+        await client.query(
+            `UPDATE admin_login_otps SET consumed_at = NOW()
+             WHERE user_id = $1 AND consumed_at IS NULL`,
+            [user.id],
+        );
+        const created = await client.query(
+            `INSERT INTO admin_login_otps (user_id, code_hash, expires_at)
+             VALUES ($1, $2, NOW() + INTERVAL '10 minutes')
+             RETURNING id`,
+            [user.id, codeHash],
+        );
+        await writeAuditLog(client, user.id, 'auth.otp_requested');
+        return created.rows[0].id;
+    });
+
+    if (challengeId) {
+        try {
+            await sendLoginCode(mailConfig, email, code);
+        } catch (error) {
+            await pool.query(
+                'UPDATE admin_login_otps SET consumed_at = NOW() WHERE id = $1 AND consumed_at IS NULL',
+                [challengeId],
+            );
+            console.error('Admin sign-in code email delivery failed:', error);
+            const deliveryError = new Error('Could not send the sign-in code. Check the SMTP settings and try again.');
+            deliveryError.status = 503;
+            throw deliveryError;
+        }
+    }
+
+    return res.status(202).json({
+        message: 'If this email belongs to an active admin, a sign-in code has been sent.',
+    });
+}));
+
+router.post('/auth/verify-code', otpVerifyLimiter, asyncHandler(async (req, res) => {
+    getJwtSecret();
+    const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const code = typeof req.body.code === 'string' ? req.body.code.trim() : '';
+    const invalidCode = () => res.status(401).json({ error: 'Invalid or expired sign-in code.' });
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+        return invalidCode();
+    }
+
+    const pool = getPool();
+    const result = await pool.query(
+        `SELECT otp.id, otp.code_hash, users.id AS user_id
+         FROM admin_login_otps AS otp
+         JOIN admin_users AS users ON users.id = otp.user_id
+         WHERE users.email = $1 AND users.active = TRUE
+           AND otp.consumed_at IS NULL AND otp.expires_at > NOW()
+           AND otp.attempts < $2
+         ORDER BY otp.created_at DESC
+         LIMIT 1`,
+        [email, maxCodeAttempts],
+    );
+    const challenge = result.rows[0];
+    if (!challenge) {
+        return invalidCode();
+    }
+
+    let codeMatches = false;
+    if (/^\d{6}$/.test(code)) {
+        const candidateHash = Buffer.from(hashLoginCode(challenge.user_id, code), 'hex');
+        const storedHash = Buffer.from(challenge.code_hash, 'hex');
+        codeMatches = candidateHash.length === storedHash.length
+            && crypto.timingSafeEqual(candidateHash, storedHash);
+    }
+
+    if (!codeMatches) {
+        await pool.query(
+            `UPDATE admin_login_otps
+             SET attempts = attempts + 1,
+                 consumed_at = CASE WHEN attempts + 1 >= $2 THEN NOW() ELSE consumed_at END
+             WHERE id = $1 AND consumed_at IS NULL
+               AND expires_at > NOW() AND attempts < $2`,
+            [challenge.id, maxCodeAttempts],
+        );
+        await pool.query(
+            `INSERT INTO security_logs (actor_id, event, details)
+             VALUES ($1, 'auth.otp_failed', '{}'::jsonb)`,
+            [challenge.user_id],
+        );
+        return invalidCode();
+    }
+
+    const consumed = await pool.query(
+        `UPDATE admin_login_otps AS otp SET consumed_at = NOW()
+         FROM admin_users AS users
+         WHERE otp.id = $1 AND otp.user_id = users.id
+           AND users.active = TRUE AND otp.code_hash = $2
+           AND otp.consumed_at IS NULL AND otp.expires_at > NOW()
+           AND otp.attempts < $3
+         RETURNING users.id, users.email, users.role`,
+        [challenge.id, hashLoginCode(challenge.user_id, code), maxCodeAttempts],
+    );
+    const authenticatedUser = consumed.rows[0];
+    if (!authenticatedUser) {
+        return invalidCode();
+    }
+
+    await pool.query(
+        `INSERT INTO security_logs (actor_id, event, details)
+         VALUES ($1, 'auth.login_succeeded', '{}'::jsonb)`,
+        [authenticatedUser.id],
+    );
+    setAuthCookie(res, authenticatedUser.id);
+    return res.json({
+        user: {
+            id: authenticatedUser.id,
+            email: authenticatedUser.email,
+            role: authenticatedUser.role,
+        },
+    });
+}));
+
+router.post('/auth/logout', (req, res) => {
+    clearAuthCookie(res);
+    res.status(204).end();
+});
+
+router.get('/auth/me', authenticate, (req, res) => {
+    res.json({ user: req.adminUser });
+});
+
+router.get('/dashboard', authenticate, requireRoles('super_admin', 'admin', 'editor', 'viewer'), asyncHandler(async (req, res) => {
+    const pool = getPool();
+    const daysValue = Number.parseInt(req.query.days, 10);
+    const days = [7, 30, 90].includes(daysValue) ? daysValue : 30;
+    const [summary, timeseries, popularPages] = await Promise.all([
+        pool.query(
+            `SELECT
+                COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '30 days')::int AS views_30_days,
+                COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '1 day')::int AS views_24_hours,
+                COUNT(DISTINCT path)::int AS tracked_pages
+             FROM page_views`,
+        ),
+        pool.query(
+            `SELECT to_char(days.day, 'YYYY-MM-DD') AS date, COALESCE(views.count, 0)::int AS views
+             FROM generate_series(CURRENT_DATE - ($1::int - 1), CURRENT_DATE, INTERVAL '1 day') AS days(day)
+             LEFT JOIN (
+                SELECT created_at::date AS day, COUNT(*) AS count
+                FROM page_views
+                WHERE created_at >= CURRENT_DATE - ($1::int - 1)
+                GROUP BY created_at::date
+             ) AS views ON views.day = days.day
+             ORDER BY days.day`,
+            [days],
+        ),
+        pool.query(
+            `SELECT path, COUNT(*)::int AS views
+             FROM page_views
+             WHERE created_at >= NOW() - INTERVAL '30 days'
+             GROUP BY path
+             ORDER BY views DESC
+             LIMIT 8`,
+        ),
+    ]);
+
+    res.json({
+        summary: summary.rows[0],
+        timeseries: timeseries.rows,
+        popularPages: popularPages.rows,
+        rangeDays: days,
+    });
+}));
+
+router.get('/content', authenticate, requireRoles('super_admin', 'admin', 'editor', 'viewer'), asyncHandler(async (req, res) => {
+    const result = await getPool().query(
+        'SELECT payload, updated_at FROM site_content WHERE id = $1',
+        ['main'],
+    );
+    res.json({
+        content: result.rows[0] ? result.rows[0].payload : siteData,
+        updatedAt: result.rows[0] ? result.rows[0].updated_at : null,
+    });
+}));
+
+router.put('/content', authenticate, requireRoles('super_admin', 'admin', 'editor'), asyncHandler(async (req, res) => {
+    const content = sanitizeContent(req.body);
+    const pool = getPool();
+
+    await withTransaction(pool, async (client) => {
+        await client.query(
+            `INSERT INTO site_content (id, payload, updated_by, updated_at)
+             VALUES ('main', $1::jsonb, $2, NOW())
+             ON CONFLICT (id) DO UPDATE
+             SET payload = EXCLUDED.payload, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+            [JSON.stringify(content), req.adminUser.id],
+        );
+        await writeAuditLog(client, req.adminUser.id, 'content.updated', {
+            serviceCount: content.services.length,
+        });
+    });
+
+    res.json({ content, saved: true });
+}));
+
+router.get('/logs', authenticate, requireRoles('super_admin', 'admin'), asyncHandler(async (req, res) => {
+    const result = await getPool().query(
+        `SELECT logs.id, logs.event, logs.details, logs.created_at,
+                users.email AS actor_email
+         FROM security_logs AS logs
+         LEFT JOIN admin_users AS users ON users.id = logs.actor_id
+         ORDER BY logs.created_at DESC
+         LIMIT 100`,
+    );
+    res.json({ logs: result.rows });
+}));
+
+router.get('/users', authenticate, requireRoles('super_admin'), asyncHandler(async (req, res) => {
+    const result = await getPool().query(
+        `SELECT id, email, role, active, created_at
+         FROM admin_users
+         ORDER BY created_at ASC`,
+    );
+    res.json({ users: result.rows });
+}));
+
+router.post('/users', authenticate, requireRoles('super_admin'), asyncHandler(async (req, res) => {
+    const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const role = req.body.role;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || !ROLES.includes(role)) {
+        return res.status(400).json({ error: 'Provide a valid email address and role.' });
+    }
+
+    const pool = getPool();
+    const created = await withTransaction(pool, async (client) => {
+        const result = await client.query(
+            `INSERT INTO admin_users (email, role)
+             VALUES ($1, $2)
+             RETURNING id, email, role, active, created_at`,
+            [email, role],
+        );
+        await writeAuditLog(client, req.adminUser.id, 'user.created', {
+            userId: result.rows[0].id,
+            role,
+        });
+        return result.rows[0];
+    });
+
+    res.status(201).json({ user: created });
+}));
+
+router.patch('/users/:id', authenticate, requireRoles('super_admin'), asyncHandler(async (req, res) => {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(req.params.id)) {
+        return res.status(400).json({ error: 'Admin user ID is invalid.' });
+    }
+
+    if (req.params.id === req.adminUser.id) {
+        return res.status(400).json({ error: 'You cannot change your own account role or status.' });
+    }
+
+    const { role, active } = req.body;
+    if (role === undefined && active === undefined) {
+        return res.status(400).json({ error: 'Provide a role or active status to update.' });
+    }
+    if ((role !== undefined && !ROLES.includes(role)) || (active !== undefined && typeof active !== 'boolean')) {
+        return res.status(400).json({ error: 'Provide a valid role and active status.' });
+    }
+
+    const pool = getPool();
+    const updated = await withTransaction(pool, async (client) => {
+        const current = await client.query(
+            'SELECT id, email, role, active FROM admin_users WHERE id = $1 FOR UPDATE',
+            [req.params.id],
+        );
+        if (!current.rows[0]) {
+            const error = new Error('Admin user not found.');
+            error.status = 404;
+            throw error;
+        }
+
+        const nextRole = role === undefined ? current.rows[0].role : role;
+        const nextActive = active === undefined ? current.rows[0].active : active;
+        if (current.rows[0].role === 'super_admin'
+            && current.rows[0].active
+            && (nextRole !== 'super_admin' || !nextActive)) {
+            const activeSuperAdmins = await client.query(
+                `SELECT COUNT(*)::int AS count
+                 FROM admin_users
+                 WHERE role = 'super_admin' AND active = TRUE`,
+            );
+            if (activeSuperAdmins.rows[0].count <= 1) {
+                const error = new Error('At least one active super administrator must remain.');
+                error.status = 409;
+                throw error;
+            }
+        }
+        const result = await client.query(
+            `UPDATE admin_users
+             SET role = $1, active = $2, updated_at = NOW()
+             WHERE id = $3
+             RETURNING id, email, role, active, created_at`,
+            [nextRole, nextActive, req.params.id],
+        );
+        await writeAuditLog(client, req.adminUser.id, 'user.updated', {
+            userId: result.rows[0].id,
+            role: nextRole,
+            active: nextActive,
+        });
+        return result.rows[0];
+    });
+
+    res.json({ user: updated });
+}));
+
+module.exports = router;

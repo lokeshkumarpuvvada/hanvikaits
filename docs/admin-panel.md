@@ -1,0 +1,283 @@
+# Hanvika Admin Panel — Single Source of Truth
+
+> **గమనిక:** ఈ ఫైల్ admin panel లక్ష్యం, features, security rules, setup, deployment,
+> మరియు ఇంకా చేయాల్సిన పనులను ఒకేచోట ఉంచుతుంది. భవిష్యత్తులో admin panel మార్చే
+> ముందు Copilot‌కి ఈ ఫైల్ చదివి, దీనికి అనుగుణంగా code మరియు documentation update
+> చేయమని చెప్పండి.
+
+## Copilot instructions for future changes
+
+Before changing the admin panel, read this entire file and inspect the affected
+code. Treat this document as the requirements and operational reference. Keep
+it accurate when architecture, permissions, environment variables, deployment,
+or editable website content changes. Do not expose, copy, or commit secrets.
+Run the relevant tests and build before reporting completion. Do not push or
+deploy unless the user explicitly asks.
+
+## Goal
+
+Provide one professional, secure control center for managing the Hanvika IT
+Solutions website: review website activity, maintain public service content,
+control administrator access, and review security events. The public website
+must remain available and keep its existing Render address.
+
+## Architecture and current status
+
+- **Public website:** Express/EJS in the repository root; currently deployed at
+  `https://hanvika-it-solutions.onrender.com`.
+- **Admin frontend:** separate Next.js application in `admin/`.
+- **Admin API:** Express endpoints under `/api/admin` on the existing website
+  service.
+- **Browser URL:** production dashboard is intended to appear at
+  `https://hanvika-it-solutions.onrender.com/admin`. The Express app proxies
+  this path to the separate Next.js service so browser requests and the
+  HttpOnly session cookie stay same-origin.
+- **Persistent data:** PostgreSQL stores edited content, admin accounts, page
+  view totals, and audit events. Do not use in-memory state for these records.
+- **Current implementation status:** code and documentation are in this
+  repository, but the admin service and database have not been provisioned or
+  deployed. The public Render site is not changed until production environment
+  variables are configured.
+- **CMS scope:** business/SEO details, phone and WhatsApp numbers, service
+  area/location, homepage quick links, service navigation labels/titles/
+  summaries/feature groups, approved illustration selection/alt text, and
+  estimator defaults/rates are editable. The public EJS page renders those
+  saved values when PostgreSQL is configured.
+- **Not included:** uploading arbitrary image files, logging WhatsApp messages
+  as leads (the current form only opens WhatsApp), and editing fixed interface
+  labels/headings that remain in EJS. These require explicit product decisions
+  and storage/retention rules before implementation.
+
+## Admin sections
+
+### 1. Overview and analytics
+
+- Show total page views for the last 24 hours and 30 days.
+- Allow a 7-, 30-, or 90-day chart range.
+- Show popular page paths.
+- Track the public homepage path and timestamp only; do not store visitor IP
+  addresses or identity.
+- Analytics require the PostgreSQL database to be configured and migrated.
+
+### 2. Website content management
+
+- Edit business name, SEO description, phone, WhatsApp number, location, and
+  service area.
+- Edit the homepage's four capability quick links.
+- Edit every service's navigation label, section label, title, summary, feature
+  headings/details/list items.
+- Choose illustrations only from the approved static SVG library and edit
+  their accessible descriptions. Arbitrary uploads are not accepted.
+- Edit calculator defaults and INR rates; the public estimator uses these
+  values when calculating quotes.
+- Validate content on the server and only accept approved text fields.
+- Preserve service IDs, image references, contact links, and other application
+  data from mass assignment or arbitrary edits.
+- Save content and its audit event in one database transaction.
+- Once the database is enabled, edits are rendered by the public EJS website.
+- **Future scope, not implemented yet:** arbitrary image uploads, managing
+  WhatsApp inquiries as stored leads, and editing fixed UI labels/headings. Do
+  not claim these can be managed until UI, API validation, persistence, public
+  rendering, tests, and this document all support them.
+
+### 3. Team and role management
+
+- A super administrator can create accounts, assign roles, and disable or
+  reactivate other accounts.
+- An administrator cannot change their own role or disable their own account.
+- At least one active super administrator must always remain.
+- The first super administrator is created through the protected local
+  bootstrap command, not a public registration page.
+
+### 4. Security and audit logs
+
+Record:
+
+- Sign-in-code requests, failed verification, and successful sign-ins (never
+  record codes or JWTs).
+- Website content publishing.
+- Admin account creation and role/status changes.
+
+Logs are timestamped, retained in PostgreSQL, and visible only to `admin` and
+`super_admin` roles. Do not store unnecessary personal data in event details.
+
+## Roles and permissions
+
+| Role | Analytics | View content | Edit content | Security logs | Manage team |
+|---|---:|---:|---:|---:|---:|
+| `super_admin` | Yes | Yes | Yes | Yes | Yes |
+| `admin` | Yes | Yes | Yes | Yes | No |
+| `editor` | Yes | Yes | Yes | No | No |
+| `viewer` | Yes | Yes | No | No | No |
+
+Enforce permissions in the Express API for every request. Frontend navigation
+visibility is only a usability feature, never the authorization boundary.
+
+## Security rules
+
+- Admins sign in with a six-digit email code that expires after 10 minutes.
+- Codes are stored as HMAC hashes, are single-use, and allow at most five
+  verification attempts. Requests and verification are rate-limited; only
+  three codes per account may be sent within 15 minutes.
+- The database migration removes stored password hashes; password login is no
+  longer supported.
+- JWTs are signed with `JWT_SECRET`, expire after two hours, and are stored only
+  in an HttpOnly, SameSite cookie (`Secure` in production).
+- Load the user's current active status and role from PostgreSQL on each
+  authenticated API request; do not trust a role supplied by the browser.
+- Email delivery uses the website/API service's configured SMTP provider.
+- Login-code requests use a generic response so the API does not reveal
+  whether an email belongs to an active admin.
+- Mutating API requests require an exact `Origin` match with `ADMIN_ORIGIN`;
+  CORS also allows only that origin.
+- Use parameterized SQL, server-side content allowlists, and database
+  transactions for content/account changes and their audit records.
+- Require HTTPS for production admin/API origins and admin proxy targets.
+- `JWT_SECRET`, `DATABASE_URL`, and `ADMIN_APP_URL` are secrets/configuration;
+  keep them out of source control. `.env` and `.env.local` are local-only and
+  ignored by Git.
+- If security rules or auth behavior change, update this section and add
+  regression tests.
+
+## Main API routes
+
+- `POST /api/admin/auth/request-code` — rate-limited email-code request.
+- `POST /api/admin/auth/verify-code` — rate-limited, single-use code check.
+- `POST /api/admin/auth/logout` — clear session cookie.
+- `GET /api/admin/auth/me` — current active user and role.
+- `GET /api/admin/dashboard?days=7|30|90` — analytics.
+- `GET /api/admin/content` and `PUT /api/admin/content` — view/publish website
+  settings, quick links, services, approved images, and estimator values.
+- `GET /api/admin/logs` — latest security events.
+- `GET /api/admin/users`, `POST /api/admin/users`, `PATCH /api/admin/users/:id`
+  — super-admin-only team controls.
+
+## Environment variables
+
+| Variable | Used by | Purpose |
+|---|---|---|
+| `DATABASE_URL` | Express/API and setup scripts | PostgreSQL connection string |
+| `DATABASE_SSL=true` | Express/API and setup scripts | Enable verified TLS when required by the provider |
+| `DATABASE_SSL_CA` | Express/API and setup scripts | Optional trusted CA certificate |
+| `JWT_SECRET` | Express/API | Random signing key of at least 32 bytes |
+| `ADMIN_ORIGIN` | Express/API | Exact browser origin allowed to sign in and make admin changes |
+| `ADMIN_APP_URL` | Express website | HTTPS origin of the separately deployed Next.js service |
+| `NEXT_PUBLIC_API_URL` | Next.js build/runtime | Public website/API origin; use `http://localhost:3000` locally |
+| `NEXT_BASE_PATH` | Next.js build/runtime | `/admin` in production; leave empty for local port 3001 |
+| `ADMIN_EMAIL` | Bootstrap script | Initial admin email |
+| `SMTP_HOST` | Express/API | SMTP server hostname for sign-in email |
+| `SMTP_PORT` | Express/API | SMTP port (typically 465 or 587) |
+| `SMTP_SECURE` | Express/API | `true` for implicit TLS (usually port 465); otherwise STARTTLS (usually 587) |
+| `SMTP_USER` | Express/API | SMTP account username |
+| `SMTP_PASSWORD` | Express/API | SMTP credential or provider app password; keep secret |
+| `SMTP_FROM` | Express/API | Authorized sender name and email address |
+
+Generate a signing secret locally with:
+
+```sh
+node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"
+```
+
+## Local setup
+
+1. Install root dependencies. Fill in the ignored `.env.local` file in the
+   repository root (copy `.env.example` there if it is missing). The root
+   service and admin setup scripts load `.env.local` first, then `.env`;
+   existing process environment variables take precedence.
+2. Set `DATABASE_URL`, `DATABASE_SSL` as needed, `JWT_SECRET`,
+   `ADMIN_ORIGIN=http://localhost:3001`, and `ADMIN_EMAIL` in `.env.local`.
+3. For Gmail delivery, enable two-step verification, then create an App
+   Password in the Google Account's **Security → App passwords** settings.
+   Copy the generated value privately; do not use your regular Gmail password.
+4. Add these SMTP settings to the repository-root `.env.local`, replacing
+   both email placeholders and the app-password placeholder locally:
+
+   ```dotenv
+   SMTP_HOST=smtp.gmail.com
+   SMTP_PORT=465
+   SMTP_SECURE=true
+   SMTP_USER=your-address@gmail.com
+   SMTP_PASSWORD=your-google-app-password
+   SMTP_FROM="Hanvika Admin <your-address@gmail.com>"
+   ```
+
+   Do not paste the app password into chat or commit `.env.local`. For another
+   provider, use its SMTP hostname, port, TLS mode, username, password, and an
+   authorized sender address.
+5. Run `npm run admin:migrate` to create/update the schema and seed current
+   website content. This migration removes legacy admin password hashes.
+6. Run `npm run admin:create-user` to create the initial admin account; no
+   password is needed. The email must be able to receive sign-in codes.
+7. In another terminal, enter `admin/`, install its dependencies, copy
+   `admin/.env.example` to `admin/.env.local`, and run `npm run dev`.
+8. Open `http://localhost:3001` for the dashboard and
+   `http://localhost:3000` for the public site.
+
+The root `server.js` and setup scripts load the ignored root `.env.local` (or
+`.env`); Next.js loads `admin/.env.local` (or `admin/.env`). Without `DATABASE_URL`, the public site uses its checked-in
+content and admin API requests report the missing database configuration.
+
+### Database URL troubleshooting
+
+If `npm run admin:migrate` reports a missing password or URL, set the complete
+Neon connection string in `DATABASE_URL` inside the repository-root
+`.env.local`. Copy it from Neon **Connect → Connection string**; do not copy
+only the `psql` command, host, or sample placeholder. Keep the string private.
+The migration command validates the URL before connecting and reports a
+non-secret setup error when required parts are missing.
+
+## Render deployment and free-account guidance
+
+Free plans, quotas, and product terms change; verify current availability before
+creating accounts or services. GitHub hosts the source repository; Render hosts
+the website/admin services; a PostgreSQL provider such as Neon may provide the
+database.
+
+1. **Render account:** visit `https://render.com/`, choose **Get Started**, and
+   sign in with the GitHub account that can access this repository. Approve
+   repository access if prompted. Keep the existing
+   `hanvika-it-solutions` Node service.
+2. **PostgreSQL account:** create a free account with a PostgreSQL provider
+   whose current plan meets the project's needs (for example
+   `https://neon.tech/`), verify the email, create a project, and copy its
+   private connection string. Never add that string to GitHub.
+3. **Initialize the database first:** set its connection string and required
+   TLS options in local `.env.local`, run `npm run admin:migrate`, set
+   `ADMIN_EMAIL`, then run `npm run admin:create-user`.
+4. **Create the Next.js service in Render:** select this repository and branch,
+   set **Root Directory** to `admin`, **Build Command** to
+   `npm ci && npm run build`, and **Start Command** to `node server.js`. Use a
+   free plan if currently available. Set
+   `NEXT_PUBLIC_API_URL=https://hanvika-it-solutions.onrender.com` and
+   `NEXT_BASE_PATH=/admin`; deploy and copy the new service's HTTPS origin.
+5. **Configure the existing website/API service:** set `DATABASE_URL`,
+   `DATABASE_SSL=true` when needed, a newly generated `JWT_SECRET`,
+   `ADMIN_ORIGIN=https://hanvika-it-solutions.onrender.com`, `ADMIN_APP_URL`
+   to the new admin service's HTTPS origin, and the six `SMTP_*` values for
+   your email provider. Keep `SMTP_PASSWORD` secret. These SMTP settings
+   belong on the website/API service, not only the Next.js service.
+6. Save and redeploy both services. Open
+   `https://hanvika-it-solutions.onrender.com/admin`. The domain remains the
+   existing Render subdomain; no purchased custom domain is required.
+
+If GitHub is not used as the code host, create an account with a platform that
+supports GitLab or deployable builds, connect/upload the repository, and use
+the same build commands and environment variables. Free private-repository
+support and quotas vary; check the provider's current account and plan screens.
+
+## Change checklist
+
+For any future admin feature:
+
+1. Update this document first if the requested behavior changes the agreed
+   scope, access rules, data, or deployment.
+2. Implement the API permission check and input validation before relying on
+   the UI.
+3. Persist important settings/events in PostgreSQL; avoid ephemeral memory.
+4. Keep public website rendering consistent with editable content.
+5. Add focused tests for authorization, validation, persistence, and failure
+   behavior.
+6. Run `npm run check`, `npm run admin:build`, and `npm audit`.
+7. Update this file so the next Copilot session has the complete context.
+8. Do not push/deploy or set production secrets without the user's explicit
+   instruction and approval.

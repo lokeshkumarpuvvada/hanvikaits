@@ -1,10 +1,11 @@
 # Hanvika IT Solutions
 
-Production website built with Node.js, Express, and EJS.
+Responsive IT services website for Hanvika IT Solutions in Guntur, built with
+Node.js, Express, and EJS.
 
 ## Requirements
 
-- Node.js 20 or newer
+- Node.js 20.9 or newer
 - npm
 
 ## Run locally
@@ -14,7 +15,7 @@ npm ci
 npm start
 ```
 
-Open `http://localhost:3000`. For automatic restarts during development, use
+Open `http://localhost:3000`. For automatic restarts during development, run
 `npm run dev`.
 
 ## Tests
@@ -23,16 +24,15 @@ Open `http://localhost:3000`. For automatic restarts during development, use
 npm test
 ```
 
-## Architecture
+## Render
 
-- `src/routes` defines HTTP routes.
-- `src/controllers` handles page and health-check requests.
-- `src/data` contains business, service, gallery, and estimator data.
-- `views` contains the EJS pages and shared partials.
-- `public` contains CSS, JavaScript, images, sitemap, and verification files.
+The public website is deployed at
+[`https://hanvika-it-solutions.onrender.com`](https://hanvika-it-solutions.onrender.com).
+The root `render.yaml` contains the Node web service and health-check settings.
 
-## Render deployment
+## Website structure
 
-The root `render.yaml` configures the Node web service, health check, and
-deployment commands. Connect this repository to Render as a Blueprint; Render
-runs `npm ci` and `npm start`.
+- `src/routes` and `src/controllers` — website routes and page rendering
+- `src/data` — business details, services, and estimator values
+- `views` — EJS pages and shared website layout
+- `public` — CSS, JavaScript, images, and site metadata

@@ -7,15 +7,27 @@
     "start": "node server.js",
     "dev": "node --watch server.js",
     "test": "node --test",
-    "check": "node --check server.js && node --test"
+    "check": "node --check server.js && node --test",
+    "admin:migrate": "node scripts/migrate-admin.js",
+    "admin:create-user": "node scripts/bootstrap-admin.js",
+    "admin:dev": "npm --prefix admin run dev",
+    "admin:build": "npm --prefix admin run build",
+    "admin:start": "npm --prefix admin start"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=20.9.0"
   },
   "dependencies": {
     "compression": "^1.8.1",
+    "cookie-parser": "^1.4.7",
+    "dotenv": "^18.0.10",
     "ejs": "^3.1.10",
     "express": "^4.21.2",
-    "helmet": "^8.1.0"
+    "express-rate-limit": "^7.5.1",
+    "helmet": "^8.1.0",
+    "http-proxy-middleware": "^4.2.2",
+    "jsonwebtoken": "^9.0.3",
+    "nodemailer": "^10.6.1",
+    "pg": "^8.23.1"
   }
 }

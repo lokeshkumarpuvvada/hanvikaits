@@ -1,0 +1,35 @@
+const API_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000').replace(/\/$/, '');
+
+export async function apiRequest(path, options = {}) {
+    let response;
+    try {
+        response = await fetch(`${API_URL}/api/admin${path}`, {
+            ...options,
+            credentials: 'include',
+            headers: {
+                ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+                ...options.headers,
+            },
+            cache: 'no-store',
+        });
+    } catch {
+        throw new Error('Cannot reach the admin API. Check the API URL and server status.');
+    }
+
+    if (response.status === 204) {
+        return null;
+    }
+
+    let data;
+    try {
+        data = await response.json();
+    } catch {
+        throw new Error('The admin API returned an invalid response.');
+    }
+
+    if (!response.ok) {
+        throw new Error(data.error || `Request failed with status ${response.status}.`);
+    }
+
+    return data;
+}

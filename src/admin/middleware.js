@@ -1,0 +1,89 @@
+const { COOKIE_NAME, getAdminOrigin, verifyToken } = require('./security');
+const { getPool } = require('./database');
+
+function asyncHandler(handler) {
+    return (req, res, next) => {
+        Promise.resolve(handler(req, res, next)).catch(next);
+    };
+}
+
+function cors(req, res, next) {
+    const origin = req.get('origin');
+    let allowedOrigin;
+    try {
+        allowedOrigin = getAdminOrigin();
+    } catch (error) {
+        return next(error);
+    }
+
+    if (origin && origin !== allowedOrigin) {
+        return res.status(403).json({ error: 'Origin is not allowed.' });
+    }
+
+    if (origin === allowedOrigin) {
+        res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, OPTIONS');
+    }
+
+    if (req.method === 'OPTIONS') {
+        return res.sendStatus(origin === allowedOrigin ? 204 : 403);
+    }
+
+    return next();
+}
+
+function requireSameOrigin(req, res, next) {
+    try {
+        if (req.get('origin') !== getAdminOrigin()) {
+            return res.status(403).json({ error: 'A valid admin origin is required.' });
+        }
+        return next();
+    } catch (error) {
+        return next(error);
+    }
+}
+
+const authenticate = asyncHandler(async (req, res, next) => {
+    const token = req.cookies && req.cookies[COOKIE_NAME];
+    if (!token) {
+        return res.status(401).json({ error: 'Authentication required.' });
+    }
+
+    let payload;
+    try {
+        payload = verifyToken(token);
+    } catch {
+        return res.status(401).json({ error: 'Session is invalid or expired.' });
+    }
+
+    const result = await getPool().query(
+        'SELECT id, email, role FROM admin_users WHERE id = $1 AND active = TRUE',
+        [payload.sub],
+    );
+    if (!result.rows[0]) {
+        return res.status(401).json({ error: 'Account is inactive or no longer exists.' });
+    }
+
+    req.adminUser = result.rows[0];
+    return next();
+});
+
+function requireRoles(...roles) {
+    return (req, res, next) => {
+        if (!req.adminUser || !roles.includes(req.adminUser.role)) {
+            return res.status(403).json({ error: 'Your role is not permitted to perform this action.' });
+        }
+        return next();
+    };
+}
+
+module.exports = {
+    asyncHandler,
+    authenticate,
+    cors,
+    requireRoles,
+    requireSameOrigin,
+};

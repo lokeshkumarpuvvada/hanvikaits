@@ -1,3 +1,5 @@
+require('./scripts/load-env');
+
 const createApp = require('./src/app');
 
 const port = Number.parseInt(process.env.PORT || '3000', 10);

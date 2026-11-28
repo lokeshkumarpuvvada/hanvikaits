@@ -1,9 +1,22 @@
 const express = require('express');
+const { asyncHandler } = require('../admin/middleware');
+const { getPool } = require('../admin/database');
+const adminRoutes = require('../admin/routes');
 const { showHealth, showHome } = require('../controllers/homeController');
 
 const router = express.Router();
 
-router.get('/', showHome);
+router.get('/', asyncHandler(async (req, res, next) => {
+    if (process.env.DATABASE_URL) {
+        try {
+            await getPool().query('INSERT INTO page_views (path) VALUES ($1)', ['/']);
+        } catch (error) {
+            console.error('Page-view analytics could not be recorded:', error);
+        }
+    }
+    showHome(req, res, next);
+}));
 router.get('/healthz', showHealth);
+router.use('/api/admin', adminRoutes);
 
 module.exports = router;
