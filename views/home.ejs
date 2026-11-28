@@ -1,4 +1,4 @@
-<%- include('partials/head', { site: site, pageTitle: pageTitle }) %>
+<%- include('partials/head', { site: site, pageTitle: pageTitle, assetsVersion: assetsVersion }) %>
 <body>
     <%- include('partials/header', { site: site, services: services }) %>
 
@@ -230,6 +230,6 @@
         </section>
     </main>
 
-    <%- include('partials/footer', { site: site, services: services, currentYear: currentYear }) %>
+    <%- include('partials/footer', { site: site, services: services, currentYear: currentYear, assetsVersion: assetsVersion }) %>
 </body>
 </html>

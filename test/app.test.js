@@ -39,6 +39,11 @@ test('renders the website, serves public assets, and exposes health and 404 rout
     assert.match(html, /id="image-lightbox"/);
     assert.match(html, /data-lightbox-previous/);
     assert.match(html, /data-lightbox-next/);
+    const cssAsset = html.match(/href="\/css\/site\.css\?v=([a-f0-9]{12})"/);
+    const jsAsset = html.match(/src="\/js\/site\.js\?v=([a-f0-9]{12})"/);
+    assert.ok(cssAsset, 'Expected a versioned stylesheet URL');
+    assert.ok(jsAsset, 'Expected a versioned JavaScript URL');
+    assert.equal(cssAsset[1], jsAsset[1], 'Expected matching asset versions');
 
     for (const service of services) {
         assert.ok(html.includes(escapeHtml(service.title)), `Expected service "${service.title}" in the page`);

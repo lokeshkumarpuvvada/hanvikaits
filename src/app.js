@@ -1,5 +1,7 @@
+const { createHash } = require('node:crypto');
 const compression = require('compression');
 const express = require('express');
+const fs = require('node:fs');
 const helmet = require('helmet');
 const path = require('path');
 const siteData = require('./data/siteData');
@@ -13,6 +15,11 @@ function createApp() {
     app.set('trust proxy', 1);
     app.set('view engine', 'ejs');
     app.set('views', path.join(__dirname, '..', 'views'));
+    app.locals.assetsVersion = createHash('sha256')
+        .update(fs.readFileSync(path.join(publicDirectory, 'css', 'site.css')))
+        .update(fs.readFileSync(path.join(publicDirectory, 'js', 'site.js')))
+        .digest('hex')
+        .slice(0, 12);
 
     app.use(helmet({
         contentSecurityPolicy: {
