@@ -1,5 +1,3 @@
-ALTER TABLE admin_users DROP COLUMN IF EXISTS password_hash;
-
 CREATE TABLE IF NOT EXISTS admin_login_otps (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id uuid NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE,

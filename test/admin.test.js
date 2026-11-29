@@ -5,8 +5,13 @@ const test = require('node:test');
 const createApp = require('../src/app');
 const { sanitizeContent } = require('../src/admin/content');
 const { getPool } = require('../src/admin/database');
-const { getSmtpConfig } = require('../src/admin/mailer');
-const { generateLoginCode, hashLoginCode } = require('../src/admin/security');
+const { getMailConfig, sendLoginCode } = require('../src/admin/mailer');
+const {
+    generateLoginCode,
+    hashLoginCode,
+    hashPassword,
+    verifyPassword,
+} = require('../src/admin/security');
 const siteData = require('../src/data/siteData');
 
 test('content updates support approved fields and preserve structural data', () => {
@@ -105,31 +110,130 @@ test('email sign-in codes are six digits and are bound to their admin account', 
     }
 });
 
+test('admin passwords are salted scrypt hashes and verify without exposing plaintext', async () => {
+    const password = 'correct-horse-battery-staple';
+    const encodedHash = await hashPassword(password);
+
+    assert.match(encodedHash, /^scrypt\$[a-f0-9]{32}\$[a-f0-9]{128}$/);
+    assert.notEqual(encodedHash, password);
+    assert.notEqual(await hashPassword(password), encodedHash);
+    assert.equal(await verifyPassword(password, encodedHash), true);
+    assert.equal(await verifyPassword('wrong-password', encodedHash), false);
+    assert.equal(await verifyPassword(password, 'invalid-hash'), false);
+    await assert.rejects(hashPassword('short'), /12 to 128 characters/i);
+});
+
 test('SMTP login email configuration requires valid settings and encrypted transport', () => {
-    const names = ['SMTP_HOST', 'SMTP_PORT', 'SMTP_SECURE', 'SMTP_USER', 'SMTP_PASSWORD', 'SMTP_FROM'];
-    const previousValues = new Map(names.map((name) => [name, process.env[name]]));
-    Object.assign(process.env, {
+    const env = {
+        ADMIN_EMAIL_PROVIDER: 'smtp',
         SMTP_HOST: 'smtp.example.test',
         SMTP_PORT: '587',
         SMTP_SECURE: 'false',
         SMTP_USER: 'admin@example.test',
         SMTP_PASSWORD: 'test-credential',
         SMTP_FROM: 'Hanvika Admin <admin@example.test>',
+    };
+
+    const config = getMailConfig(env);
+    assert.equal(config.provider, 'smtp');
+    assert.equal(config.port, 587);
+    assert.equal(config.secure, false);
+    assert.equal(config.requireTLS, true);
+
+    assert.throws(
+        () => getMailConfig({ ...env, SMTP_SECURE: 'maybe' }),
+        /SMTP_SECURE must be either true or false/i,
+    );
+});
+
+test('Gmail API configuration requires OAuth credentials and a sender', () => {
+    assert.deepEqual(getMailConfig({
+        ADMIN_EMAIL_PROVIDER: 'gmail-api',
+        GOOGLE_OAUTH_CLIENT_ID: 'test-client-id',
+        GOOGLE_OAUTH_CLIENT_SECRET: 'test-client-secret',
+        GOOGLE_OAUTH_REFRESH_TOKEN: 'test-refresh-token',
+        GMAIL_FROM: 'admin@example.test',
+    }), {
+        provider: 'gmail-api',
+        clientId: 'test-client-id',
+        clientSecret: 'test-client-secret',
+        refreshToken: 'test-refresh-token',
+        from: 'admin@example.test',
     });
+    assert.throws(
+        () => getMailConfig({ ADMIN_EMAIL_PROVIDER: 'gmail-api' }),
+        /GOOGLE_OAUTH_CLIENT_ID.*GMAIL_FROM must be configured/i,
+    );
+    assert.throws(
+        () => getMailConfig({ ADMIN_EMAIL_PROVIDER: 'unknown' }),
+        /ADMIN_EMAIL_PROVIDER must be either smtp or gmail-api/i,
+    );
+    assert.throws(
+        () => getMailConfig({
+            ADMIN_EMAIL_PROVIDER: 'gmail-api',
+            GOOGLE_OAUTH_CLIENT_ID: 'test-client-id',
+            GOOGLE_OAUTH_CLIENT_SECRET: 'test-client-secret',
+            GOOGLE_OAUTH_REFRESH_TOKEN: 'test-refresh-token',
+            GMAIL_FROM: 'admin@example.test\r\nBcc: other@example.test',
+        }),
+        /GMAIL_FROM must not contain line breaks/i,
+    );
+});
+
+test('Gmail API sends login email over HTTPS and reports delivery failures', async () => {
+    const config = getMailConfig({
+        ADMIN_EMAIL_PROVIDER: 'gmail-api',
+        GOOGLE_OAUTH_CLIENT_ID: 'test-client-id',
+        GOOGLE_OAUTH_CLIENT_SECRET: 'test-client-secret',
+        GOOGLE_OAUTH_REFRESH_TOKEN: 'test-refresh-token',
+        GMAIL_FROM: 'admin@example.test',
+    });
+    const originalFetch = global.fetch;
+    const requests = [];
 
     try {
-        const config = getSmtpConfig();
-        assert.equal(config.port, 587);
-        assert.equal(config.secure, false);
-        assert.equal(config.requireTLS, true);
+        global.fetch = async (url, options) => {
+            requests.push({ url, options });
+            if (url === 'https://oauth2.googleapis.com/token') {
+                return {
+                    ok: true,
+                    status: 200,
+                    json: async () => ({ access_token: 'test-access-token' }),
+                };
+            }
+            return { ok: true, status: 200 };
+        };
+        await sendLoginCode(config, 'admin@example.test', '123456');
+        assert.equal(requests.length, 2);
+        assert.equal(requests[0].url, 'https://oauth2.googleapis.com/token');
+        assert.equal(requests[0].options.method, 'POST');
+        assert.equal(new URLSearchParams(requests[0].options.body).get('grant_type'), 'refresh_token');
+        assert.equal(requests[1].url, 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send');
+        assert.equal(requests[1].options.headers.Authorization, 'Bearer test-access-token');
+        const rawMessage = Buffer.from(
+            JSON.parse(requests[1].options.body).raw,
+            'base64url',
+        ).toString('utf8');
+        assert.match(rawMessage, /^From: admin@example\.test\r\n/m);
+        assert.match(rawMessage, /^To: admin@example\.test\r\n/m);
+        assert.match(rawMessage, /Your Hanvika admin sign-in code is 123456/);
 
-        process.env.SMTP_SECURE = 'maybe';
-        assert.throws(() => getSmtpConfig(), /SMTP_SECURE must be either true or false/i);
+        global.fetch = async (url) => {
+            if (url === 'https://oauth2.googleapis.com/token') {
+                return {
+                    ok: true,
+                    status: 200,
+                    json: async () => ({ access_token: 'test-access-token' }),
+                };
+            }
+            return { ok: false, status: 403 };
+        };
+        await assert.rejects(
+            sendLoginCode(config, 'admin@example.test', '123456'),
+            /Gmail API send request returned HTTP 403/i,
+        );
     } finally {
-        for (const [name, value] of previousValues) {
-            if (value === undefined) delete process.env[name];
-            else process.env[name] = value;
-        }
+        global.fetch = originalFetch;
     }
 });
 

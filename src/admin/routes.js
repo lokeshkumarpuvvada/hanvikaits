@@ -5,7 +5,7 @@ const siteData = require('../data/siteData');
 const { withTransaction, writeAuditLog } = require('./audit');
 const { sanitizeContent } = require('./content');
 const { getPool } = require('./database');
-const { getSmtpConfig, sendLoginCode } = require('./mailer');
+const { getMailConfig, sendLoginCode } = require('./mailer');
 const {
     asyncHandler,
     authenticate,
@@ -18,6 +18,7 @@ const {
     generateLoginCode,
     getJwtSecret,
     hashLoginCode,
+    verifyPassword,
     setAuthCookie,
 } = require('./security');
 
@@ -37,6 +38,13 @@ const otpVerifyLimiter = rateLimit({
     legacyHeaders: false,
     message: { error: 'Too many verification attempts. Try again in 15 minutes.' },
 });
+const passwordLoginLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 8,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'Too many sign-in attempts. Try again in 15 minutes.' },
+});
 
 router.use((req, res, next) => {
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
@@ -44,6 +52,56 @@ router.use((req, res, next) => {
     }
     return next();
 });
+
+router.post('/auth/password', passwordLoginLimiter, asyncHandler(async (req, res) => {
+    getJwtSecret();
+    const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const password = typeof req.body.password === 'string' ? req.body.password : '';
+    const invalidCredentials = () => res.status(401).json({ error: 'Invalid email or password.' });
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+        || email.length > 254
+        || password.length === 0
+        || password.length > 128
+        || Buffer.byteLength(password, 'utf8') > 512) {
+        return invalidCredentials();
+    }
+
+    const pool = getPool();
+    const result = await pool.query(
+        'SELECT id, email, role, password_hash FROM admin_users WHERE email = $1 AND active = TRUE',
+        [email],
+    );
+    const user = result.rows[0];
+    const passwordMatches = user && user.password_hash
+        ? await verifyPassword(password, user.password_hash)
+        : false;
+
+    if (!passwordMatches) {
+        if (user) {
+            await pool.query(
+                `INSERT INTO security_logs (actor_id, event, details)
+                 VALUES ($1, 'auth.password_login_failed', '{}'::jsonb)`,
+                [user.id],
+            );
+        }
+        return invalidCredentials();
+    }
+
+    await pool.query(
+        `INSERT INTO security_logs (actor_id, event, details)
+         VALUES ($1, 'auth.password_login_succeeded', '{}'::jsonb)`,
+        [user.id],
+    );
+    setAuthCookie(res, user.id);
+    return res.json({
+        user: {
+            id: user.id,
+            email: user.email,
+            role: user.role,
+        },
+    });
+}));
 
 router.post('/auth/request-code', otpRequestLimiter, asyncHandler(async (req, res) => {
     getJwtSecret();
@@ -54,7 +112,7 @@ router.post('/auth/request-code', otpRequestLimiter, asyncHandler(async (req, re
     }
 
     const pool = getPool();
-    const mailConfig = getSmtpConfig();
+    const mailConfig = getMailConfig();
     const result = await pool.query(
         'SELECT id, email FROM admin_users WHERE email = $1 AND active = TRUE',
         [email],
@@ -112,7 +170,7 @@ router.post('/auth/request-code', otpRequestLimiter, asyncHandler(async (req, re
                 [challengeId],
             );
             console.error('Admin sign-in code email delivery failed:', error);
-            const deliveryError = new Error('Could not send the sign-in code. Check the SMTP settings and try again.');
+            const deliveryError = new Error('Could not send the sign-in code. Check the email provider settings and try again.');
             deliveryError.status = 503;
             throw deliveryError;
         }

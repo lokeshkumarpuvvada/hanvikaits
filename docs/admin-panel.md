@@ -115,12 +115,17 @@ visibility is only a usability feature, never the authorization boundary.
 
 ## Security rules
 
-- Admins sign in with a six-digit email code that expires after 10 minutes.
+- Admins can sign in with either a password or a six-digit email code that
+  expires after 10 minutes.
 - Codes are stored as HMAC hashes, are single-use, and allow at most five
   verification attempts. Requests and verification are rate-limited; only
   three codes per account may be sent within 15 minutes.
-- The database migration removes stored password hashes; password login is no
-  longer supported.
+- Passwords are stored as salted scrypt hashes and password sign-in attempts
+  are rate-limited. Set or reset an admin password through the local
+  `npm run admin:set-password` command; never store the plaintext password in
+  source control or permanent production environment settings.
+- Older database migrations removed the previous password hashes. Those old
+  passwords cannot be recovered; set a new password with the setup command.
 - JWTs are signed with `JWT_SECRET`, expire after two hours, and are stored only
   in an HttpOnly, SameSite cookie (`Secure` in production).
 - Load the user's current active status and role from PostgreSQL on each
@@ -143,6 +148,7 @@ visibility is only a usability feature, never the authorization boundary.
 
 - `POST /api/admin/auth/request-code` — rate-limited email-code request.
 - `POST /api/admin/auth/verify-code` — rate-limited, single-use code check.
+- `POST /api/admin/auth/password` — rate-limited password sign-in.
 - `POST /api/admin/auth/logout` — clear session cookie.
 - `GET /api/admin/auth/me` — current active user and role.
 - `GET /api/admin/dashboard?days=7|30|90` — analytics.
@@ -165,12 +171,18 @@ visibility is only a usability feature, never the authorization boundary.
 | `NEXT_PUBLIC_API_URL` | Next.js build/runtime | Public website/API origin; use `http://localhost:3000` locally |
 | `NEXT_BASE_PATH` | Next.js build/runtime | `/admin` in production; leave empty for local port 3001 |
 | `ADMIN_EMAIL` | Bootstrap script | Initial admin email |
-| `SMTP_HOST` | Express/API | SMTP server hostname for sign-in email |
+| `ADMIN_PASSWORD` | Password setup script | Temporary password for `admin:set-password`; remove after use |
+| `ADMIN_EMAIL_PROVIDER` | Express/API | `smtp` (default) or `gmail-api` |
+| `GOOGLE_OAUTH_CLIENT_ID` | Express/API | Google OAuth client ID |
+| `GOOGLE_OAUTH_CLIENT_SECRET` | Express/API | Google OAuth client secret; keep secret |
+| `GOOGLE_OAUTH_REFRESH_TOKEN` | Express/API | Gmail API refresh token; keep secret |
+| `GMAIL_FROM` | Express/API | Authorized Gmail sender address |
+| `SMTP_HOST` | Express/API | SMTP server hostname when using SMTP |
 | `SMTP_PORT` | Express/API | SMTP port (typically 465 or 587) |
 | `SMTP_SECURE` | Express/API | `true` for implicit TLS (usually port 465); otherwise STARTTLS (usually 587) |
 | `SMTP_USER` | Express/API | SMTP account username |
 | `SMTP_PASSWORD` | Express/API | SMTP credential or provider app password; keep secret |
-| `SMTP_FROM` | Express/API | Authorized sender name and email address |
+| `SMTP_FROM` | Express/API | Authorized sender name and email address when using SMTP |
 
 Generate a signing secret locally with:
 
@@ -204,13 +216,35 @@ node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'
    Do not paste the app password into chat or commit `.env.local`. For another
    provider, use its SMTP hostname, port, TLS mode, username, password, and an
    authorized sender address.
+
+   Render Free web services block outbound SMTP traffic on ports 25, 465, and
+   587. To keep the Free plan and send through Google, use Gmail API over HTTPS:
+
+   ```dotenv
+   ADMIN_EMAIL_PROVIDER=gmail-api
+   GOOGLE_OAUTH_CLIENT_ID=your-google-oauth-client-id
+   GOOGLE_OAUTH_CLIENT_SECRET=your-google-oauth-client-secret
+   GOOGLE_OAUTH_REFRESH_TOKEN=your-google-oauth-refresh-token
+   GMAIL_FROM=your-address@gmail.com
+   ```
+
+   In Google Cloud, enable the Gmail API, create an OAuth client, and authorize
+   the `https://www.googleapis.com/auth/gmail.send` scope for the sending
+   account to obtain a refresh token. Keep all OAuth credentials private and
+   store them only in environment settings.
 5. Run `npm run admin:migrate` to create/update the schema and seed current
-   website content. This migration removes legacy admin password hashes.
-6. Run `npm run admin:create-user` to create the initial admin account; no
-   password is needed. The email must be able to receive sign-in codes.
-7. In another terminal, enter `admin/`, install its dependencies, copy
+   website content.
+6. Run `npm run admin:create-user` to create the initial admin account if it
+   does not already exist. The email must be able to receive sign-in codes.
+7. To enable password sign-in for an active account, temporarily set
+   `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the ignored repository-root
+   `.env.local`, then run `npm run admin:set-password`. Choose a new password
+   of 12–128 characters. Remove `ADMIN_PASSWORD` from `.env.local` afterward.
+   The command hashes the password before saving it. Passwords removed by an
+   older migration cannot be restored; choose a new one.
+8. In another terminal, enter `admin/`, install its dependencies, copy
    `admin/.env.example` to `admin/.env.local`, and run `npm run dev`.
-8. Open `http://localhost:3001` for the dashboard and
+9. Open `http://localhost:3001` for the dashboard and
    `http://localhost:3000` for the public site.
 
 The root `server.js` and setup scripts load the ignored root `.env.local` (or
@@ -253,9 +287,9 @@ database.
 5. **Configure the existing website/API service:** set `DATABASE_URL`,
    `DATABASE_SSL=true` when needed, a newly generated `JWT_SECRET`,
    `ADMIN_ORIGIN=https://hanvika-it-solutions.onrender.com`, `ADMIN_APP_URL`
-   to the new admin service's HTTPS origin, and the six `SMTP_*` values for
-   your email provider. Keep `SMTP_PASSWORD` secret. These SMTP settings
-   belong on the website/API service, not only the Next.js service.
+   to the new admin service's HTTPS origin, and the Gmail API OAuth variables
+   listed above. These email settings belong on the website/API service, not
+   only the Next.js service.
 6. Save and redeploy both services. Open
    `https://hanvika-it-solutions.onrender.com/admin`. The domain remains the
    existing Render subdomain; no purchased custom domain is required.

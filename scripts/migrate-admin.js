@@ -7,7 +7,11 @@ const { closePool, getPool } = require('../src/admin/database');
 
 async function main() {
     const pool = getPool();
-    for (const migrationName of ['001-admin.sql', '002-admin-email-otp.sql']) {
+    for (const migrationName of [
+        '001-admin.sql',
+        '002-admin-email-otp.sql',
+        '003-admin-password-login.sql',
+    ]) {
         const migration = await fs.readFile(
             path.join(__dirname, '..', 'migrations', migrationName),
             'utf8',

@@ -143,6 +143,8 @@ export default function AdminPage() {
 
 function LoginScreen({ onLogin, notice, error, setError }) {
     const [email, setEmail] = useState('');
+    const [password, setPassword] = useState('');
+    const [method, setMethod] = useState('password');
     const [code, setCode] = useState('');
     const [codeRequested, setCodeRequested] = useState(false);
     const [message, setMessage] = useState('');
@@ -153,6 +155,15 @@ function LoginScreen({ onLogin, notice, error, setError }) {
         setSubmitting(true);
         setError('');
         try {
+            if (method === 'password') {
+                const result = await apiRequest('/auth/password', {
+                    method: 'POST',
+                    body: JSON.stringify({ email, password }),
+                });
+                onLogin(result.user);
+                return;
+            }
+
             if (!codeRequested) {
                 const result = await apiRequest('/auth/request-code', {
                     method: 'POST',
@@ -200,6 +211,15 @@ function LoginScreen({ onLogin, notice, error, setError }) {
         setError('');
     }
 
+    function chooseMethod(nextMethod) {
+        setMethod(nextMethod);
+        setPassword('');
+        setCodeRequested(false);
+        setCode('');
+        setMessage('');
+        setError('');
+    }
+
     return (
         <main className="login-shell">
             <div className="login-orbit orbit-a" /><div className="login-orbit orbit-b" />
@@ -207,13 +227,23 @@ function LoginScreen({ onLogin, notice, error, setError }) {
                 <a className="brand login-brand" href="#"><span className="brand-mark">H</span><span><strong>HANVIKA</strong><small>CONTROL CENTER</small></span></a>
                 <div className="login-eyebrow"><span className="status-indicator" /> PRIVATE ADMINISTRATOR ACCESS</div>
                 <h1>Welcome back<span>.</span></h1>
-                <p className="login-description">Sign in with a one-time code sent to your administrator email.</p>
+                <p className="login-description">Choose password or email-code sign-in.</p>
                 {(message || notice) && <div className="form-message success" role="status">{message || notice}</div>}
                 {error && <div className="form-message error" role="alert">{error}</div>}
+                <div className="login-methods" aria-label="Sign-in method">
+                    <button className={method === 'password' ? 'active' : ''} type="button" aria-pressed={method === 'password'} onClick={() => chooseMethod('password')} disabled={submitting}>Password</button>
+                    <button className={method === 'email-code' ? 'active' : ''} type="button" aria-pressed={method === 'email-code'} onClick={() => chooseMethod('email-code')} disabled={submitting}>Email code</button>
+                </div>
                 <form className="login-form" onSubmit={submit}>
                     <label htmlFor="email">Email address</label>
-                    <input id="email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={254} disabled={codeRequested} />
-                    {codeRequested && (
+                    <input id="email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={254} disabled={method === 'email-code' && codeRequested} />
+                    {method === 'password' && (
+                        <>
+                            <label htmlFor="sign-in-password">Password</label>
+                            <input id="sign-in-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required maxLength={128} />
+                        </>
+                    )}
+                    {method === 'email-code' && codeRequested && (
                         <>
                             <label htmlFor="sign-in-code">Email verification code</label>
                             <input id="sign-in-code" type="text" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} required pattern="[0-9]{6}" maxLength={6} />
@@ -223,7 +253,7 @@ function LoginScreen({ onLogin, notice, error, setError }) {
                             </div>
                         </>
                     )}
-                    <button className="button-primary" type="submit" disabled={submitting}>{submitting ? (codeRequested ? 'Verifying code…' : 'Sending code…') : (codeRequested ? 'Verify code' : 'Send sign-in code')} <span aria-hidden="true">→</span></button>
+                    <button className="button-primary" type="submit" disabled={submitting}>{submitting ? (method === 'password' ? 'Signing in…' : (codeRequested ? 'Verifying code…' : 'Sending code…')) : (method === 'password' ? 'Sign in with password' : (codeRequested ? 'Verify code' : 'Send sign-in code'))} <span aria-hidden="true">→</span></button>
                 </form>
                 <div className="login-foot"><span>◈</span> Access is monitored and protected.</div>
             </section>

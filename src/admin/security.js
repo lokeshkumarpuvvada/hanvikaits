@@ -1,8 +1,10 @@
 const crypto = require('node:crypto');
+const { promisify } = require('node:util');
 const jwt = require('jsonwebtoken');
 
 const COOKIE_NAME = 'hanvika_admin_token';
 const ROLES = ['super_admin', 'admin', 'editor', 'viewer'];
+const scrypt = promisify(crypto.scrypt);
 
 function getJwtSecret() {
     const secret = process.env.JWT_SECRET;
@@ -89,6 +91,38 @@ function hashLoginCode(userId, code) {
         .digest('hex');
 }
 
+async function hashPassword(password) {
+    if (typeof password !== 'string'
+        || password.length < 12
+        || password.length > 128
+        || Buffer.byteLength(password, 'utf8') > 512) {
+        throw new Error('Password must be 12 to 128 characters long.');
+    }
+
+    const salt = crypto.randomBytes(16);
+    const derivedKey = await scrypt(password, salt, 64);
+    return `scrypt$${salt.toString('hex')}$${derivedKey.toString('hex')}`;
+}
+
+async function verifyPassword(password, encodedHash) {
+    if (typeof password !== 'string'
+        || password.length > 128
+        || Buffer.byteLength(password, 'utf8') > 512
+        || typeof encodedHash !== 'string') {
+        return false;
+    }
+
+    const match = /^scrypt\$([a-f0-9]{32})\$([a-f0-9]{128})$/.exec(encodedHash);
+    if (!match) {
+        return false;
+    }
+
+    const salt = Buffer.from(match[1], 'hex');
+    const storedKey = Buffer.from(match[2], 'hex');
+    const candidateKey = await scrypt(password, salt, storedKey.length);
+    return crypto.timingSafeEqual(candidateKey, storedKey);
+}
+
 module.exports = {
     COOKIE_NAME,
     ROLES,
@@ -97,6 +131,8 @@ module.exports = {
     getAdminOrigin,
     getJwtSecret,
     hashLoginCode,
+    hashPassword,
     setAuthCookie,
+    verifyPassword,
     verifyToken,
 };
