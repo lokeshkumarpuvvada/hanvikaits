@@ -116,7 +116,7 @@ async function startPgDump() {
     try {
         const child = spawn('pg_dump', config.args, {
             env: config.env,
-            stdio: ['ignore', 'pipe', 'ignore'],
+            stdio: ['ignore', 'pipe', 'pipe'],
         });
         return { child, cleanup: config.cleanup };
     } catch (error) {
@@ -129,6 +129,10 @@ function streamPgDump(child, response) {
     return new Promise((resolve, reject) => {
         let clientDisconnected = false;
         let settled = false;
+        let failureReported = false;
+        let stderrSize = 0;
+        const stderrChunks = [];
+        const maxStderrBytes = 8192;
 
         const finish = (error) => {
             if (settled) return;
@@ -137,15 +141,28 @@ function streamPgDump(child, response) {
             else resolve();
         };
 
-        const failDump = () => {
-            const error = new Error('Database backup failed. Check pg_dump availability and database version compatibility.');
+        const failDump = (processError) => {
+            if (failureReported) return;
+            failureReported = true;
+
+            const stderr = Buffer.concat(stderrChunks).toString('utf8');
+            const error = new Error(getPgDumpFailureMessage(stderr, processError));
             error.status = 502;
+            error.publicMessage = error.message;
             child.kill('SIGTERM');
             if (response.headersSent) response.destroy();
             finish(clientDisconnected ? null : error);
         };
 
         child.stdout.pipe(response, { end: false });
+        child.stderr?.on('data', (chunk) => {
+            if (stderrSize >= maxStderrBytes) return;
+            const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+            const remaining = maxStderrBytes - stderrSize;
+            const boundedChunk = buffer.subarray(0, remaining);
+            stderrChunks.push(boundedChunk);
+            stderrSize += boundedChunk.length;
+        });
         child.once('error', failDump);
         child.stdout.once('error', failDump);
         child.once('close', (code) => {
@@ -172,6 +189,30 @@ function streamPgDump(child, response) {
             }
         });
     });
+}
+
+function getPgDumpFailureMessage(stderr, processError) {
+    if (processError?.code === 'ENOENT') {
+        return 'Database backup failed: pg_dump is not installed on the server.';
+    }
+
+    const output = stderr.toLowerCase();
+    if (/server version:.*pg_dump version:.*version mismatch/is.test(output)) {
+        return 'Database backup failed: the pg_dump client version is incompatible with the database server.';
+    }
+    if (/ssl|certificate|root certificate/i.test(output)) {
+        return 'Database backup failed: PostgreSQL SSL verification failed. Check the database certificate settings.';
+    }
+    if (/password authentication failed|no password supplied|sasl authentication failed/i.test(output)) {
+        return 'Database backup failed: PostgreSQL rejected the database credentials.';
+    }
+    if (/permission denied|must be (?:owner|superuser)|insufficient privilege/i.test(output)) {
+        return 'Database backup failed: the database user lacks permission to export required data.';
+    }
+    if (/could not connect|connection refused|connection timed out|could not translate host name|no route to host|timeout expired/i.test(output)) {
+        return 'Database backup failed: the Render service could not connect to PostgreSQL.';
+    }
+    return 'Database backup failed. Check the Render service logs for the PostgreSQL error.';
 }
 
 module.exports = {

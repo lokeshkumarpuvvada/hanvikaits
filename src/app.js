@@ -110,7 +110,7 @@ function createApp() {
         const message = error.code === '23505'
             ? 'A record with that value already exists.'
             : status >= 500
-                ? (status === 503 ? error.message : 'Admin API request failed.')
+                ? (status === 503 ? error.message : error.publicMessage || 'Admin API request failed.')
                 : error.message;
         return res.status(status).json({ error: message });
     });

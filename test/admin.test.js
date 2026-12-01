@@ -118,14 +118,35 @@ test('database backup stream ends only after pg_dump exits successfully', async 
 test('database backup stream reports pg_dump failures', async () => {
     const child = new EventEmitter();
     child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    child.kill = () => true;
+    const response = new PassThrough();
+    const completed = streamPgDump(child, response);
+    child.stderr.end('pg_dump: error: server version: 17.5; pg_dump version: 16.5; aborting because of server version mismatch');
+    await once(child.stderr, 'end');
+    child.stdout.end();
+    await once(child.stdout, 'end');
+    await new Promise((resolve) => setImmediate(resolve));
+    child.emit('close', 1);
+    await assert.rejects(completed, (error) => {
+        assert.match(error.message, /client version is incompatible/i);
+        assert.equal(error.publicMessage, error.message);
+        assert.equal(error.message.includes('17.5'), false);
+        return true;
+    });
+});
+
+test('database backup stream identifies a missing pg_dump executable', async () => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
     child.kill = () => true;
     const response = new PassThrough();
     const completed = streamPgDump(child, response);
     child.stdout.end();
     await once(child.stdout, 'end');
-    await new Promise((resolve) => setImmediate(resolve));
-    child.emit('close', 1);
-    await assert.rejects(completed, /database backup failed/i);
+    child.emit('error', Object.assign(new Error('spawn pg_dump ENOENT'), { code: 'ENOENT' }));
+    await assert.rejects(completed, /pg_dump is not installed/i);
 });
 
 test('database backup endpoint rejects cross-origin and unauthenticated requests', async (t) => {
