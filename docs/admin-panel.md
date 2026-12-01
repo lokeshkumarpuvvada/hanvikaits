@@ -43,6 +43,8 @@ must remain available and keep its existing Render address.
   summaries/feature groups, approved illustration selection/alt text, and
   estimator defaults/rates are editable. The public EJS page renders those
   saved values when PostgreSQL is configured.
+- **Database resources:** the admin discovers explicitly opted-in PostgreSQL
+  tables and columns at runtime. It never exposes arbitrary tables by default.
 - **Not included:** uploading arbitrary image files, logging WhatsApp messages
   as leads (the current form only opens WhatsApp), and editing fixed interface
   labels/headings that remain in EJS. These require explicit product decisions
@@ -80,7 +82,38 @@ must remain available and keep its existing Render address.
   not claim these can be managed until UI, API validation, persistence, public
   rendering, tests, and this document all support them.
 
-### 3. Team and role management
+### 3. Database resources
+
+- The admin discovers base tables in the PostgreSQL `public` schema that have
+  an `admin-ui:<label>` table comment and at least one explicitly marked
+  column. New opted-in tables and column changes appear in the dashboard
+  without an application restart; the navigation refreshes every 60 seconds.
+- Columns are hidden unless their comment is `admin-ui:read`,
+  `admin-ui:read:<label>`, `admin-ui:write`, or
+  `admin-ui:write:<label>`. Unmarked columns are never returned by the API.
+- Tables and columns are read-only unless an individual column is marked
+  `admin-ui:write:<label>`. Updates require a marked single-column primary
+  key, are restricted to `super_admin`, `admin`, and `editor`, and are written
+  to the security audit log. The interface does not create/delete records or
+  run DDL.
+- Only the first 100 rows are shown. System schemas and the core
+  `admin_*`, `page_views`, `security_logs`, and `site_content` tables are
+  excluded even if someone adds comments to them.
+- Example opt-in for a new table:
+
+  ```sql
+  COMMENT ON TABLE public.projects IS 'admin-ui:Projects';
+  COMMENT ON COLUMN public.projects.id IS 'admin-ui:read:Project ID';
+  COMMENT ON COLUMN public.projects.title IS 'admin-ui:write:Title';
+  COMMENT ON COLUMN public.projects.description IS 'admin-ui:write:Description';
+  ```
+
+- Opt in only data that is appropriate for dashboard users to view. Never
+  mark secrets, credentials, authentication tokens, or sensitive personal
+  data for display. Keep schema changes in reviewed migrations; comments only
+  control which existing fields the dashboard may display/edit.
+
+### 4. Team and role management
 
 - A super administrator can create accounts, assign roles, and disable or
   reactivate other accounts.
@@ -89,7 +122,7 @@ must remain available and keep its existing Render address.
 - The first super administrator is created through the protected local
   bootstrap command, not a public registration page.
 
-### 4. Security and audit logs
+### 5. Security and audit logs
 
 Record:
 
@@ -154,6 +187,10 @@ visibility is only a usability feature, never the authorization boundary.
 - `GET /api/admin/dashboard?days=7|30|90` — analytics.
 - `GET /api/admin/content` and `PUT /api/admin/content` — view/publish website
   settings, quick links, services, approved images, and estimator values.
+- `GET /api/admin/resources` and `GET /api/admin/resources/:resourceId` —
+  list opted-in database resources and view their approved columns.
+- `PUT /api/admin/resources/:resourceId/:rowId` — update explicitly writable
+  fields on an opted-in record.
 - `GET /api/admin/logs` — latest security events.
 - `GET /api/admin/users`, `POST /api/admin/users`, `PATCH /api/admin/users/:id`
   — super-admin-only team controls.

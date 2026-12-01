@@ -21,6 +21,7 @@ const numberFormat = new Intl.NumberFormat('en-IN');
 
 export default function AdminPage() {
     const [user, setUser] = useState(null);
+    const [resources, setResources] = useState([]);
     const [activeSection, setActiveSection] = useState('overview');
     const [loading, setLoading] = useState(true);
     const [notice, setNotice] = useState('');
@@ -44,10 +45,41 @@ export default function AdminPage() {
         refreshUser();
     }, [refreshUser]);
 
-    const allowedNavigation = useMemo(
-        () => navigation.filter((item) => !item.roles || item.roles.includes(user?.role)),
-        [user],
-    );
+    useEffect(() => {
+        if (!user) {
+            setResources([]);
+            return undefined;
+        }
+
+        let current = true;
+        const loadResources = async () => {
+            try {
+                const result = await apiRequest('/resources');
+                if (current) setResources(result.resources);
+            } catch (requestError) {
+                if (current) setError(requestError.message);
+            }
+        };
+
+        loadResources();
+        const interval = window.setInterval(loadResources, 60000);
+        return () => {
+            current = false;
+            window.clearInterval(interval);
+        };
+    }, [user?.id, user?.role]);
+
+    const allowedNavigation = useMemo(() => {
+        const items = [
+            ...navigation,
+            ...resources.map((resource) => ({
+                id: `resource:${resource.id}`,
+                label: resource.label,
+                icon: '▦',
+            })),
+        ];
+        return items.filter((item) => !item.roles || item.roles.includes(user?.role));
+    }, [resources, user]);
 
     useEffect(() => {
         const handleNavigation = (event) => {
@@ -134,6 +166,14 @@ export default function AdminPage() {
                     {activeSection === 'content' && <ContentManager user={user} setError={setError} setNotice={setNotice} />}
                     {activeSection === 'users' && user.role === 'super_admin' && <UserManager setError={setError} setNotice={setNotice} />}
                     {activeSection === 'logs' && ['super_admin', 'admin'].includes(user.role) && <SecurityLogs setError={setError} />}
+                    {activeSection.startsWith('resource:') && (
+                        <DatabaseResource
+                            resourceId={activeSection.slice('resource:'.length)}
+                            user={user}
+                            setError={setError}
+                            setNotice={setNotice}
+                        />
+                    )}
                     <footer className="page-footer"><span>HANVIKA IT SOLUTIONS</span><span>Protected admin workspace · Session expires automatically</span></footer>
                 </div>
             </section>
@@ -339,6 +379,157 @@ function Overview({ user, setError }) {
 
 function MetricCard({ label, value, icon, tone, trend }) {
     return <article className="metric-card"><div className={`metric-icon ${tone}`}>{icon}</div><div className="metric-label">{label}</div><div className="metric-value">{value}</div><div className="metric-trend"><span>•</span> {trend}</div></article>;
+}
+
+function formatResourceValue(value) {
+    if (value === null || value === undefined) return '—';
+    if (typeof value === 'object') return JSON.stringify(value);
+    return String(value);
+}
+
+function DatabaseResource({ resourceId, user, setError, setNotice }) {
+    const [data, setData] = useState(null);
+    const [selectedRow, setSelectedRow] = useState(null);
+    const [updates, setUpdates] = useState({});
+    const [loading, setLoading] = useState(true);
+    const [saving, setSaving] = useState(false);
+    const canEdit = ['super_admin', 'admin', 'editor'].includes(user.role);
+
+    useEffect(() => {
+        let current = true;
+        setLoading(true);
+        setData(null);
+        setSelectedRow(null);
+        const loadResource = async () => {
+            try {
+                const result = await apiRequest(`/resources/${encodeURIComponent(resourceId)}`);
+                if (current) {
+                    setData(result);
+                    setError('');
+                }
+            } catch (requestError) {
+                if (current) setError(requestError.message);
+            } finally {
+                if (current) setLoading(false);
+            }
+        };
+        loadResource();
+        const interval = window.setInterval(loadResource, 60000);
+        return () => {
+            current = false;
+            window.clearInterval(interval);
+        };
+    }, [resourceId, setError]);
+
+    function selectRow(row) {
+        setSelectedRow(row);
+        setUpdates(Object.fromEntries(
+            data.resource.columns
+                .filter((column) => column.editable)
+                .map((column) => [
+                    column.name,
+                    row[column.name] === null || row[column.name] === undefined
+                        ? ''
+                        : typeof row[column.name] === 'object'
+                            ? JSON.stringify(row[column.name])
+                            : String(row[column.name]),
+                ]),
+        ));
+    }
+
+    async function saveRow(event) {
+        event.preventDefault();
+        setSaving(true);
+        setError('');
+        try {
+            const primaryKey = data.resource.primaryKey;
+            const rowId = String(selectedRow[primaryKey]);
+            const values = Object.fromEntries(
+                Object.entries(updates).map(([key, value]) => {
+                    const column = data.resource.columns.find((item) => item.name === key);
+                    return [key, value === '' && column.nullable ? null : value];
+                }),
+            );
+            const result = await apiRequest(
+                `/resources/${encodeURIComponent(resourceId)}/${encodeURIComponent(rowId)}`,
+                { method: 'PUT', body: JSON.stringify({ updates: values }) },
+            );
+            setData((current) => ({
+                ...current,
+                rows: current.rows.map((row) => (
+                    String(row[primaryKey]) === rowId ? result.row : row
+                )),
+            }));
+            setSelectedRow(null);
+            setNotice('Database record updated.');
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            setSaving(false);
+        }
+    }
+
+    if (loading) return <div className="loading-card"><span className="loader" /> Loading database records…</div>;
+    if (!data) return null;
+
+    const { resource, rows } = data;
+    const editable = canEdit && resource.editable;
+
+    return (
+        <>
+            <PageHeading
+                eyebrow="DATABASE / APPROVED RESOURCE"
+                title={`${resource.label}.`}
+                description={`Showing up to 100 records from the approved ${resource.id} table.`}
+                actions={<span className={`permission-badge ${editable ? 'editable' : ''}`}>{editable ? 'EDIT ACCESS' : 'READ ONLY'}</span>}
+            />
+            <section className="card table-card resource-table-card">
+                <div className="card-heading">
+                    <div><span className="card-eyebrow">DATABASE RECORDS</span><h2>{resource.label}</h2></div>
+                    <span className="card-period">{rows.length} records shown</span>
+                </div>
+                {resource.columns.length > 0 ? (
+                    <div className="table-scroll">
+                        <table>
+                            <thead><tr>{resource.columns.map((column) => <th key={column.name}>{column.label}</th>)}{editable && <th>Action</th>}</tr></thead>
+                            <tbody>
+                                {rows.map((row, index) => (
+                                    <tr key={resource.primaryKey ? String(row[resource.primaryKey]) : index}>
+                                        {resource.columns.map((column) => <td key={column.name}>{formatResourceValue(row[column.name])}</td>)}
+                                        {editable && <td><button className="resource-edit-button" type="button" onClick={() => selectRow(row)}>Edit</button></td>}
+                                    </tr>
+                                ))}
+                                {rows.length === 0 && <tr><td colSpan={resource.columns.length + (editable ? 1 : 0)} className="empty-inline">No records found.</td></tr>}
+                            </tbody>
+                        </table>
+                    </div>
+                ) : <p className="empty-inline">No approved columns are available.</p>}
+            </section>
+            {selectedRow && editable && (
+                <form className="card resource-edit-card" onSubmit={saveRow}>
+                    <div className="card-heading"><div><span className="card-eyebrow">EDIT RECORD</span><h2>Update {resource.label.toLowerCase()}</h2></div></div>
+                    <div className="editor-fields">
+                        {resource.columns.filter((column) => column.editable).map((column) => (
+                            <label key={column.name}>
+                                {column.label}
+                                <textarea
+                                    value={updates[column.name] ?? ''}
+                                    maxLength={20000}
+                                    rows={2}
+                                    onChange={(event) => setUpdates((current) => ({ ...current, [column.name]: event.target.value }))}
+                                />
+                                <small>{column.type}{column.nullable ? ' · optional' : ''}</small>
+                            </label>
+                        ))}
+                    </div>
+                    <div className="save-bar">
+                        <button className="resource-edit-button" type="button" onClick={() => setSelectedRow(null)}>Cancel</button>
+                        <button className="button-primary save-button" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save record'} <span>→</span></button>
+                    </div>
+                </form>
+            )}
+        </>
+    );
 }
 
 function ContentManager({ user, setError, setNotice }) {

@@ -23,6 +23,12 @@ test('renders the website, serves public assets, and exposes health and 404 rout
 
     const address = server.address();
     const baseUrl = `http://127.0.0.1:${address.port}`;
+    const previousAdminOrigin = process.env.ADMIN_ORIGIN;
+    process.env.ADMIN_ORIGIN = baseUrl;
+    t.after(() => {
+        if (previousAdminOrigin === undefined) delete process.env.ADMIN_ORIGIN;
+        else process.env.ADMIN_ORIGIN = previousAdminOrigin;
+    });
 
     const homeResponse = await fetch(baseUrl);
     assert.equal(homeResponse.status, 200);
@@ -34,11 +40,20 @@ test('renders the website, serves public assets, and exposes health and 404 rout
     assert.match(html, /Complete Networking/);
     assert.match(html, /id="estimate-form"/);
     assert.match(html, /id="contact-form"/);
+    assert.match(html, /<a href="#freelancing">Freelancing<\/a>/);
+    assert.match(html, /<section class="section freelancing-section" id="freelancing">/);
     assert.match(html, new RegExp(site.phone.replace(/[+]/g, '\\+')));
     assert.match(html, /Custom service illustrations/);
     assert.match(html, /id="image-lightbox"/);
     assert.match(html, /data-lightbox-previous/);
     assert.match(html, /data-lightbox-next/);
+    const freelancingSection = html.match(/<section class="section freelancing-section" id="freelancing">([\s\S]*?)<\/section>/);
+    assert.ok(freelancingSection, 'Expected a Freelancing section');
+    assert.match(freelancingSection[1], /Networking & Wi-Fi/);
+    assert.match(freelancingSection[1], /Security & Protection/);
+    assert.match(freelancingSection[1], /Windows & Linux/);
+    assert.match(freelancingSection[1], /Troubleshooting & Support/);
+    assert.doesNotMatch(freelancingSection[1], /₹|INR|price|pricing|cost/i);
     const cssAsset = html.match(/href="\/css\/site\.css\?v=([a-f0-9]{12})"/);
     const jsAsset = html.match(/src="\/js\/site\.js\?v=([a-f0-9]{12})"/);
     assert.ok(cssAsset, 'Expected a versioned stylesheet URL');
@@ -83,6 +98,10 @@ test('renders the website, serves public assets, and exposes health and 404 rout
     const healthResponse = await fetch(`${baseUrl}/healthz`);
     assert.equal(healthResponse.status, 200);
     assert.deepEqual(await healthResponse.json(), { status: 'ok' });
+
+    const databaseResourcesResponse = await fetch(`${baseUrl}/api/admin/resources`);
+    assert.equal(databaseResourcesResponse.status, 401);
+    assert.deepEqual(await databaseResourcesResponse.json(), { error: 'Authentication required.' });
 
     const missingResponse = await fetch(`${baseUrl}/missing-page`);
     assert.equal(missingResponse.status, 404);

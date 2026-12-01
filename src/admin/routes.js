@@ -7,6 +7,12 @@ const { sanitizeContent } = require('./content');
 const { getPool } = require('./database');
 const { getMailConfig, sendLoginCode } = require('./mailer');
 const {
+    buildUpdateStatement,
+    discoverResources,
+    getResource,
+    readResourceRows,
+} = require('./schema');
+const {
     asyncHandler,
     authenticate,
     requireRoles,
@@ -323,6 +329,39 @@ router.get('/content', authenticate, requireRoles('super_admin', 'admin', 'edito
         content: result.rows[0] ? result.rows[0].payload : siteData,
         updatedAt: result.rows[0] ? result.rows[0].updated_at : null,
     });
+}));
+
+router.get('/resources', authenticate, requireRoles('super_admin', 'admin', 'editor', 'viewer'), asyncHandler(async (req, res) => {
+    const resources = await discoverResources(getPool());
+    res.json({ resources });
+}));
+
+router.get('/resources/:resourceId', authenticate, requireRoles('super_admin', 'admin', 'editor', 'viewer'), asyncHandler(async (req, res) => {
+    const pool = getPool();
+    const resource = await getResource(pool, req.params.resourceId);
+    const rows = await readResourceRows(pool, resource);
+    res.json({ resource, rows });
+}));
+
+router.put('/resources/:resourceId/:rowId', authenticate, requireRoles('super_admin', 'admin', 'editor'), asyncHandler(async (req, res) => {
+    const pool = getPool();
+    const resource = await getResource(pool, req.params.resourceId);
+    const statement = buildUpdateStatement(resource, req.params.rowId, req.body && req.body.updates);
+    const updatedRow = await withTransaction(pool, async (client) => {
+        const result = await client.query(statement.text, statement.values);
+        if (!result.rows[0]) {
+            const error = new Error('The selected record no longer exists.');
+            error.status = 404;
+            throw error;
+        }
+        await writeAuditLog(client, req.adminUser.id, 'database.resource_updated', {
+            resource: resource.id,
+            columns: statement.updatedColumns,
+        });
+        return result.rows[0];
+    });
+
+    res.json({ row: updatedRow, saved: true });
 }));
 
 router.put('/content', authenticate, requireRoles('super_admin', 'admin', 'editor'), asyncHandler(async (req, res) => {
