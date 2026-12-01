@@ -1,9 +1,13 @@
 const assert = require('node:assert/strict');
-const { once } = require('node:events');
+const fs = require('node:fs/promises');
+const { EventEmitter, once } = require('node:events');
+const { PassThrough } = require('node:stream');
 const http = require('node:http');
 const test = require('node:test');
 const createApp = require('../src/app');
-const { sanitizeContent } = require('../src/admin/content');
+const { buildPgDumpConfig, streamPgDump } = require('../src/admin/backup');
+const { sanitizeContent, sanitizeHomeSectionOrder } = require('../src/admin/content');
+const { sanitizePage, sanitizeTheme } = require('../src/admin/pages');
 const { getPool } = require('../src/admin/database');
 const { getMailConfig, sendLoginCode } = require('../src/admin/mailer');
 const {
@@ -13,6 +17,151 @@ const {
     verifyPassword,
 } = require('../src/admin/security');
 const siteData = require('../src/data/siteData');
+
+test('database backup config keeps credentials out of process arguments', async () => {
+    const previousDatabaseUrl = process.env.DATABASE_URL;
+    const previousDatabaseSsl = process.env.DATABASE_SSL;
+    const previousDatabaseSslCa = process.env.DATABASE_SSL_CA;
+    process.env.DATABASE_URL = 'postgresql://backup%40user:pass%3Aword@db.example.test:5433/site%20data?sslmode=require&channel_binding=require';
+    process.env.DATABASE_SSL = 'true';
+    delete process.env.DATABASE_SSL_CA;
+
+    let config;
+    try {
+        config = await buildPgDumpConfig();
+        assert.deepEqual(config.args, ['--format=plain', '--no-owner', '--no-acl', '--no-password']);
+        assert.equal(config.env.PGHOST, 'db.example.test');
+        assert.equal(config.env.PGPORT, '5433');
+        assert.equal(config.env.PGDATABASE, 'site data');
+        assert.equal(config.env.PGUSER, 'backup@user');
+        assert.equal(config.env.PGPASSWORD, 'pass:word');
+        assert.equal(config.env.PGSSLMODE, 'verify-full');
+        assert.equal(config.env.PGCHANNELBINDING, 'require');
+        assert.equal('DATABASE_URL' in config.env, false);
+        assert.equal(JSON.stringify(config.args).includes('pass:word'), false);
+    } finally {
+        if (config) await config.cleanup();
+        if (previousDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+        else process.env.DATABASE_URL = previousDatabaseUrl;
+        if (previousDatabaseSsl === undefined) delete process.env.DATABASE_SSL;
+        else process.env.DATABASE_SSL = previousDatabaseSsl;
+        if (previousDatabaseSslCa === undefined) delete process.env.DATABASE_SSL_CA;
+        else process.env.DATABASE_SSL_CA = previousDatabaseSslCa;
+    }
+});
+
+test('database backup config rejects incomplete and non-PostgreSQL connection URLs', async () => {
+    const previousDatabaseUrl = process.env.DATABASE_URL;
+    try {
+        process.env.DATABASE_URL = 'mysql://backup:secret@db.example.test/site';
+        await assert.rejects(buildPgDumpConfig(), {
+            message: /complete PostgreSQL connection string/i,
+            status: 503,
+        });
+        process.env.DATABASE_URL = 'postgresql://backup@db.example.test/site';
+        await assert.rejects(buildPgDumpConfig(), {
+            message: /complete PostgreSQL connection string/i,
+            status: 503,
+        });
+    } finally {
+        if (previousDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+        else process.env.DATABASE_URL = previousDatabaseUrl;
+    }
+});
+
+test('database backup TLS certificate is temporary and cleaned up', async () => {
+    const previousDatabaseUrl = process.env.DATABASE_URL;
+    const previousDatabaseSsl = process.env.DATABASE_SSL;
+    const previousDatabaseSslCa = process.env.DATABASE_SSL_CA;
+    process.env.DATABASE_URL = 'postgresql://backup:secret@db.example.test/site';
+    delete process.env.DATABASE_SSL;
+    process.env.DATABASE_SSL_CA = 'temporary test certificate';
+
+    let config;
+    try {
+        config = await buildPgDumpConfig();
+        const certificatePath = config.env.PGSSLROOTCERT;
+        assert.equal(await fs.readFile(certificatePath, 'utf8'), 'temporary test certificate');
+        await config.cleanup();
+        await assert.rejects(fs.access(certificatePath));
+    } finally {
+        if (config) await config.cleanup();
+        if (previousDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+        else process.env.DATABASE_URL = previousDatabaseUrl;
+        if (previousDatabaseSsl === undefined) delete process.env.DATABASE_SSL;
+        else process.env.DATABASE_SSL = previousDatabaseSsl;
+        if (previousDatabaseSslCa === undefined) delete process.env.DATABASE_SSL_CA;
+        else process.env.DATABASE_SSL_CA = previousDatabaseSslCa;
+    }
+});
+
+test('database backup stream ends only after pg_dump exits successfully', async () => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough();
+    child.kill = () => true;
+    const response = new PassThrough();
+    let output = '';
+    response.setEncoding('utf8');
+    response.on('data', (chunk) => { output += chunk; });
+
+    const completed = streamPgDump(child, response);
+    child.stdout.end('SELECT 1;\n');
+    await once(child.stdout, 'end');
+    await new Promise((resolve) => setImmediate(resolve));
+    child.emit('close', 0);
+    await completed;
+    assert.equal(output, 'SELECT 1;\n');
+    assert.equal(response.writableEnded, true);
+});
+
+test('database backup stream reports pg_dump failures', async () => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough();
+    child.kill = () => true;
+    const response = new PassThrough();
+    const completed = streamPgDump(child, response);
+    child.stdout.end();
+    await once(child.stdout, 'end');
+    await new Promise((resolve) => setImmediate(resolve));
+    child.emit('close', 1);
+    await assert.rejects(completed, /database backup failed/i);
+});
+
+test('database backup endpoint rejects cross-origin and unauthenticated requests', async (t) => {
+    const previousOrigin = process.env.ADMIN_ORIGIN;
+    const previousSecret = process.env.JWT_SECRET;
+    process.env.ADMIN_ORIGIN = 'http://localhost:3001';
+    process.env.JWT_SECRET = 'test-secret-with-more-than-thirty-two-bytes';
+
+    const server = createApp().listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    t.after(async () => {
+        await new Promise((resolve, reject) => {
+            server.close((error) => error ? reject(error) : resolve());
+            server.closeAllConnections();
+        });
+        if (previousOrigin === undefined) delete process.env.ADMIN_ORIGIN;
+        else process.env.ADMIN_ORIGIN = previousOrigin;
+        if (previousSecret === undefined) delete process.env.JWT_SECRET;
+        else process.env.JWT_SECRET = previousSecret;
+    });
+
+    const url = `http://127.0.0.1:${server.address().port}/api/admin/backups/download`;
+    const crossOriginResponse = await fetch(url, {
+        method: 'POST',
+        headers: { Origin: 'https://attacker.example' },
+    });
+    assert.equal(crossOriginResponse.status, 403);
+
+    const missingOriginResponse = await fetch(url, { method: 'POST' });
+    assert.equal(missingOriginResponse.status, 403);
+
+    const unauthenticatedResponse = await fetch(url, {
+        method: 'POST',
+        headers: { Origin: 'http://localhost:3001' },
+    });
+    assert.equal(unauthenticatedResponse.status, 401);
+});
 
 test('content updates support approved fields and preserve structural data', () => {
     const input = {
@@ -25,6 +174,13 @@ test('content updates support approved fields and preserve structural data', () 
             features: service.features.map((feature) => ({ ...feature })),
             images: service.images.map((image) => ({ ...image })),
         })),
+        freelancing: {
+            ...siteData.freelancing,
+            description: 'Updated freelancer introduction.',
+            cards: siteData.freelancing.cards.map((card, index) => (
+                index === 0 ? { ...card, title: 'Updated network card' } : { ...card }
+            )),
+        },
         estimator: {
             defaults: { ...siteData.estimator.defaults },
             rates: { ...siteData.estimator.rates, perSystem: 1200 },
@@ -42,7 +198,26 @@ test('content updates support approved fields and preserve structural data', () 
     assert.equal(content.services[0].images[0].image, siteData.services[0].images[0].image);
     assert.equal(content.services[0].images[0].alt, 'Updated illustration description');
     assert.deepEqual(content.services[0].features, siteData.services[0].features);
+    assert.equal(content.freelancing.description, 'Updated freelancer introduction.');
+    assert.equal(content.freelancing.cards[0].title, 'Updated network card');
+    assert.deepEqual(
+        sanitizeContent({ ...input, freelancing: undefined }).freelancing,
+        siteData.freelancing,
+    );
     assert.equal(content.estimator.rates.perSystem, 1200);
+});
+
+test('homepage visual layout only accepts a complete, unique section order', () => {
+    const reordered = [...siteData.homeSectionOrder].reverse();
+    assert.deepEqual(sanitizeHomeSectionOrder(reordered), reordered);
+    assert.deepEqual(
+        sanitizeContent({ ...siteData, homeSectionOrder: reordered }).homeSectionOrder,
+        reordered,
+    );
+    assert.throws(
+        () => sanitizeHomeSectionOrder(['home', 'services', 'services', 'estimator', 'contact']),
+        /each supported section exactly once/i,
+    );
 });
 
 test('content updates reject missing services and invalid text', () => {
@@ -53,6 +228,13 @@ test('content updates reject missing services and invalid text', () => {
         estimator: siteData.estimator,
     };
     assert.throws(() => sanitizeContent(missingService), /service list is invalid/i);
+    assert.throws(() => sanitizeContent({
+        ...siteData,
+        freelancing: {
+            ...siteData.freelancing,
+            cards: Array(9).fill(siteData.freelancing.cards[0]),
+        },
+    }), /between 1 and 8 cards/i);
 
     const invalidTitle = {
         site: siteData.site,
@@ -94,6 +276,66 @@ test('content updates reject missing services and invalid text', () => {
     };
     invalidImage.services[0].images[0].image = '../private.png';
     assert.throws(() => sanitizeContent(invalidImage), /approved library/i);
+});
+
+test('page content accepts only safe, bounded structured blocks and links', () => {
+    const page = sanitizePage({
+        title: 'Support',
+        slug: 'support',
+        navLabel: 'Support',
+        status: 'published',
+        blocks: [
+            { type: 'heading', level: 2, text: 'Get help' },
+            { type: 'paragraph', text: '<script>not executable</script>' },
+            { type: 'list', items: ['Networks', 'Servers'] },
+            { type: 'link', text: 'Contact us', url: '/#contact' },
+            { type: 'link', text: 'External help', url: 'https://example.test/help' },
+        ],
+        ignored: 'not persisted',
+    });
+
+    assert.equal(page.status, 'published');
+    assert.equal(page.blocks[1].text, '<script>not executable</script>');
+    assert.equal(Object.hasOwn(page, 'ignored'), false);
+    assert.throws(() => sanitizePage({
+        title: 'Unsafe',
+        slug: 'bad/path',
+        navLabel: '',
+        blocks: [{ type: 'paragraph', text: 'text' }],
+    }), /URL must use lowercase letters/i);
+    assert.throws(() => sanitizePage({
+        title: 'Unsafe',
+        slug: 'unsafe',
+        navLabel: '',
+        blocks: [{ type: 'link', text: 'Open', url: 'javascript:alert(1)' }],
+    }), /site path or HTTPS URL/i);
+    assert.throws(() => sanitizePage({
+        title: 'Unsafe',
+        slug: 'unsafe',
+        navLabel: '',
+        blocks: [{ type: 'heading', level: 1, text: 'Not allowed' }],
+    }), /level 2 or 3/i);
+});
+
+test('custom theme accepts only six-digit hex colors', () => {
+    assert.deepEqual(sanitizeTheme({
+        background: '#090718',
+        surface: '#11102a',
+        text: '#f3f2ff',
+        accent: '#4de3e5',
+        ignored: 'url(javascript:alert(1))',
+    }), {
+        background: '#090718',
+        surface: '#11102a',
+        text: '#f3f2ff',
+        accent: '#4de3e5',
+    });
+    assert.throws(() => sanitizeTheme({
+        background: 'red;}</style>',
+        surface: '#11102a',
+        text: '#f3f2ff',
+        accent: '#4de3e5',
+    }), /six-digit hex color/i);
 });
 
 test('email sign-in codes are six digits and are bound to their admin account', () => {

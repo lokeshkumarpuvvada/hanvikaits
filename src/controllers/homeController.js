@@ -1,5 +1,7 @@
 const siteData = require('../data/siteData');
 const { getPool } = require('../admin/database');
+const { sanitizeHomeSectionOrder } = require('../admin/content');
+const { sanitizePage, sanitizeTheme } = require('../admin/pages');
 
 async function loadSiteData() {
     if (!process.env.DATABASE_URL) {
@@ -10,17 +12,98 @@ async function loadSiteData() {
         'SELECT payload FROM site_content WHERE id = $1',
         ['main'],
     );
-    return result.rows[0] ? result.rows[0].payload : siteData;
+    return result.rows[0]
+        ? {
+            ...siteData,
+            ...result.rows[0].payload,
+            theme: sanitizeTheme(result.rows[0].payload.theme || siteData.theme),
+            freelancing: result.rows[0].payload.freelancing || siteData.freelancing,
+            homeSectionOrder: sanitizeHomeSectionOrder(
+                result.rows[0].payload.homeSectionOrder || siteData.homeSectionOrder,
+            ),
+        }
+        : siteData;
+}
+
+async function loadNavigationPages() {
+    if (!process.env.DATABASE_URL) return [];
+    const result = await getPool().query(
+        `SELECT slug, nav_label AS "navLabel"
+         FROM site_pages
+         WHERE status = 'published' AND nav_label <> ''
+         ORDER BY created_at ASC
+         LIMIT 10`,
+    );
+    return result.rows;
 }
 
 function showHome(req, res, next) {
-    loadSiteData()
-        .then((content) => res.render('home', {
+    Promise.all([loadSiteData(), loadNavigationPages()])
+        .then(([content, pages]) => res.render('home', {
             ...content,
+            pages,
+            isCustomPage: false,
+            canonicalUrl: `${content.site.baseUrl}/`,
             pageTitle: `${content.site.name} | IT Infrastructure & Support in Guntur`,
             currentYear: new Date().getFullYear(),
         }))
         .catch(next);
+}
+
+async function showCustomPage(req, res, next) {
+    if (!process.env.DATABASE_URL) {
+        return res.status(404).render('404', {
+            site: siteData.site,
+            pageTitle: 'Page not found | Hanvika IT Solutions',
+        });
+    }
+
+    try {
+        const pool = getPool();
+        const [pageResult, content, pages] = await Promise.all([
+            pool.query(
+                `SELECT slug, title, nav_label AS "navLabel", blocks
+                 FROM site_pages WHERE slug = $1 AND status = 'published'`,
+                [req.params.slug],
+            ),
+            loadSiteData(),
+            loadNavigationPages(),
+        ]);
+        if (!pageResult.rows[0]) {
+            return res.status(404).render('404', {
+                site: siteData.site,
+                pageTitle: 'Page not found | Hanvika IT Solutions',
+            });
+        }
+
+        const page = sanitizePage({ ...pageResult.rows[0], status: 'published' });
+        return res.render('page', {
+            ...content,
+            page,
+            pages,
+            isCustomPage: true,
+            canonicalUrl: `${content.site.baseUrl}/pages/${page.slug}`,
+            pageTitle: `${page.title} | ${content.site.name}`,
+            currentYear: new Date().getFullYear(),
+        });
+    } catch (error) {
+        return next(error);
+    }
+}
+
+async function showThemeCss(req, res, next) {
+    try {
+        const content = await loadSiteData();
+        const theme = sanitizeTheme(content.theme || siteData.theme);
+        const orderRules = sanitizeHomeSectionOrder(content.homeSectionOrder)
+            .map((section, index) => `[data-home-section="${section}"]{order:${index}}`)
+            .join('');
+        res.type('text/css');
+        res.setHeader('Cache-Control', 'no-store');
+        return res.send(`:root{--bg:${theme.background};--bg-deep:${theme.background};--panel:${theme.surface};--panel-raised:${theme.surface};--text:${theme.text};--cyan:${theme.accent};--blue:${theme.accent};--green:${theme.accent};--magenta:${theme.accent}}${orderRules}`);
+    } catch (error) {
+        return next(error);
+    }
 }
 
 function showHealth(req, res) {
@@ -28,6 +111,8 @@ function showHealth(req, res) {
 }
 
 module.exports = {
+    showCustomPage,
     showHealth,
     showHome,
+    showThemeCss,
 };

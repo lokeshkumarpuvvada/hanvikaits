@@ -2,8 +2,8 @@
 <body>
     <%- include('partials/header', { site: site, services: services }) %>
 
-    <main>
-        <section class="hero" id="home">
+    <main class="home-page">
+        <section class="hero" id="home" data-home-section="home">
             <div class="container hero-grid">
                 <div class="hero-copy">
                     <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span> OFFICIAL IT & INFRASTRUCTURE PARTNER IN GUNTUR</p>
@@ -50,7 +50,7 @@
             <div class="hero-orbit hero-orbit-two" aria-hidden="true"></div>
         </section>
 
-        <section class="section services-section" id="services">
+        <section class="section services-section" id="services" data-home-section="services">
             <div class="container">
                 <div class="section-heading">
                     <div>
@@ -151,42 +151,29 @@
             </div>
         </dialog>
 
-        <section class="section freelancing-section" id="freelancing">
+        <section class="section freelancing-section" id="freelancing" data-home-section="freelancing">
             <div class="container">
                 <div class="section-heading">
                     <div>
-                        <p class="eyebrow">INDEPENDENT IT SUPPORT / GUNTUR</p>
-                        <h2>Freelancing <span>Services & Skills</span></h2>
+                        <p class="eyebrow"><%= freelancing.eyebrow %></p>
+                        <h2><%= freelancing.title %> <span><%= freelancing.highlight %></span></h2>
                     </div>
-                    <p>Practical IT help for small businesses and offices, from a reliable network setup to everyday system support.</p>
+                    <p><%= freelancing.description %></p>
                 </div>
                 <div class="freelancing-grid">
-                    <article class="freelancing-card">
-                        <span class="service-icon" aria-hidden="true">LAN</span>
-                        <h3>Networking & Wi-Fi</h3>
-                        <p>Office LAN, structured cabling, router and switch setup, mesh Wi-Fi, and secure VPN connections.</p>
-                    </article>
-                    <article class="freelancing-card">
-                        <span class="service-icon" aria-hidden="true">SEC</span>
-                        <h3>Security & Protection</h3>
-                        <p>Firewall configuration, endpoint protection, access controls, and practical security checks for office systems.</p>
-                    </article>
-                    <article class="freelancing-card">
-                        <span class="service-icon" aria-hidden="true">OS</span>
-                        <h3>Windows & Linux</h3>
-                        <p>Desktop and server installation, Active Directory, DNS, file sharing, remote access, and Linux server setup.</p>
-                    </article>
-                    <article class="freelancing-card">
-                        <span class="service-icon" aria-hidden="true">IT</span>
-                        <h3>Troubleshooting & Support</h3>
-                        <p>Help with connectivity, system performance, printers, Tally access, backups, and routine IT maintenance.</p>
-                    </article>
+                    <% freelancing.cards.forEach(function (card) { %>
+                        <article class="freelancing-card">
+                            <span class="service-icon" aria-hidden="true"><%= card.icon %></span>
+                            <h3><%= card.title %></h3>
+                            <p><%= card.description %></p>
+                        </article>
+                    <% }); %>
                 </div>
-                <a class="text-link freelancing-contact" href="#contact">Discuss an IT project <span aria-hidden="true">→</span></a>
+                <a class="text-link freelancing-contact" href="#contact"><%= freelancing.contactLabel %> <span aria-hidden="true">→</span></a>
             </div>
         </section>
 
-        <section class="section estimator-section" id="estimator">
+        <section class="section estimator-section" id="estimator" data-home-section="estimator">
             <div class="container estimator-grid">
                 <div class="estimator-copy">
                     <p class="eyebrow">COST ESTIMATOR / INR</p>
@@ -228,7 +215,7 @@
             </div>
         </section>
 
-        <section class="section contact-section" id="contact">
+        <section class="section contact-section" id="contact" data-home-section="contact">
             <div class="container contact-grid">
                 <div class="contact-copy">
                     <p class="eyebrow">CONTACT US / GUNTUR</p>

@@ -3,9 +3,11 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const siteData = require('../data/siteData');
 const { withTransaction, writeAuditLog } = require('./audit');
+const { startPgDump, streamPgDump } = require('./backup');
 const { sanitizeContent } = require('./content');
 const { getPool } = require('./database');
 const { getMailConfig, sendLoginCode } = require('./mailer');
+const { sanitizePage, sanitizeTheme } = require('./pages');
 const {
     buildUpdateStatement,
     discoverResources,
@@ -30,6 +32,7 @@ const {
 
 const router = express.Router();
 const maxCodeAttempts = 5;
+let backupInProgress = false;
 const otpRequestLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 5,
@@ -51,6 +54,7 @@ const passwordLoginLimiter = rateLimit({
     legacyHeaders: false,
     message: { error: 'Too many sign-in attempts. Try again in 15 minutes.' },
 });
+const isUuid = (value) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 
 router.use((req, res, next) => {
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
@@ -278,6 +282,38 @@ router.get('/auth/me', authenticate, (req, res) => {
     res.json({ user: req.adminUser });
 });
 
+router.post('/backups/download', requireSameOrigin, authenticate, requireRoles('super_admin'), asyncHandler(async (req, res) => {
+    if (backupInProgress) {
+        const error = new Error('A database backup is already in progress. Try again shortly.');
+        error.status = 409;
+        throw error;
+    }
+
+    backupInProgress = true;
+    let cleanup = async () => {};
+    try {
+        await withTransaction(getPool(), async (client) => {
+            await writeAuditLog(client, req.adminUser.id, 'database.backup_download_requested', {
+                format: 'plain-sql',
+            });
+        });
+
+        const backup = await startPgDump();
+        cleanup = backup.cleanup;
+        const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+        res.set({
+            'Cache-Control': 'no-store, private',
+            'Content-Disposition': `attachment; filename="hanvika-database-backup-${timestamp}.sql"`,
+            'Content-Type': 'application/sql; charset=utf-8',
+            'X-Content-Type-Options': 'nosniff',
+        });
+        await streamPgDump(backup.child, res);
+    } finally {
+        backupInProgress = false;
+        await cleanup();
+    }
+}));
+
 router.get('/dashboard', authenticate, requireRoles('super_admin', 'admin', 'editor', 'viewer'), asyncHandler(async (req, res) => {
     const pool = getPool();
     const daysValue = Number.parseInt(req.query.days, 10);
@@ -326,7 +362,14 @@ router.get('/content', authenticate, requireRoles('super_admin', 'admin', 'edito
         ['main'],
     );
     res.json({
-        content: result.rows[0] ? result.rows[0].payload : siteData,
+        content: result.rows[0]
+            ? {
+                ...siteData,
+                ...result.rows[0].payload,
+                theme: sanitizeTheme(result.rows[0].payload.theme || siteData.theme),
+                freelancing: result.rows[0].payload.freelancing || siteData.freelancing,
+            }
+            : siteData,
         updatedAt: result.rows[0] ? result.rows[0].updated_at : null,
     });
 }));
@@ -382,6 +425,132 @@ router.put('/content', authenticate, requireRoles('super_admin', 'admin', 'edito
     });
 
     res.json({ content, saved: true });
+}));
+
+router.get('/pages', authenticate, requireRoles('super_admin', 'admin', 'editor', 'viewer'), asyncHandler(async (req, res) => {
+    const result = await getPool().query(
+        `SELECT id, slug, title, nav_label AS "navLabel", status, created_at, updated_at
+         FROM site_pages
+         ORDER BY CASE status WHEN 'published' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END, updated_at DESC
+         LIMIT 100`,
+    );
+    res.json({ pages: result.rows });
+}));
+
+router.get('/pages/:id', authenticate, requireRoles('super_admin', 'admin', 'editor'), asyncHandler(async (req, res) => {
+    if (!isUuid(req.params.id)) {
+        return res.status(400).json({ error: 'Page ID is invalid.' });
+    }
+    const result = await getPool().query(
+        `SELECT id, slug, title, nav_label AS "navLabel", blocks, status, created_at, updated_at
+         FROM site_pages WHERE id = $1`,
+        [req.params.id],
+    );
+    if (!result.rows[0]) {
+        return res.status(404).json({ error: 'Page not found.' });
+    }
+    res.json({ page: result.rows[0] });
+}));
+
+router.post('/pages', authenticate, requireRoles('super_admin', 'admin', 'editor'), asyncHandler(async (req, res) => {
+    const page = sanitizePage(req.body);
+    const created = await withTransaction(getPool(), async (client) => {
+        const result = await client.query(
+            `INSERT INTO site_pages (slug, title, nav_label, blocks, status, created_by, updated_by, published_at)
+             VALUES ($1, $2, $3, $4::jsonb, $5, $6, $6, CASE WHEN $5 = 'published' THEN NOW() ELSE NULL END)
+             RETURNING id, slug, title, nav_label AS "navLabel", blocks, status, created_at, updated_at`,
+            [page.slug, page.title, page.navLabel, JSON.stringify(page.blocks), page.status, req.adminUser.id],
+        );
+        await writeAuditLog(client, req.adminUser.id, 'page.created', {
+            pageId: result.rows[0].id,
+            slug: page.slug,
+            status: page.status,
+        });
+        return result.rows[0];
+    });
+
+    res.status(201).json({ page: created });
+}));
+
+router.patch('/pages/:id', authenticate, requireRoles('super_admin', 'admin', 'editor'), asyncHandler(async (req, res) => {
+    if (!isUuid(req.params.id)) {
+        return res.status(400).json({ error: 'Page ID is invalid.' });
+    }
+    const page = sanitizePage(req.body);
+    const updated = await withTransaction(getPool(), async (client) => {
+        const result = await client.query(
+            `UPDATE site_pages
+             SET slug = $1, title = $2, nav_label = $3, blocks = $4::jsonb, status = $5,
+                 updated_by = $6, updated_at = NOW(),
+                 published_at = CASE WHEN $5 = 'published' THEN COALESCE(published_at, NOW()) ELSE NULL END
+             WHERE id = $7 AND status <> 'archived'
+             RETURNING id, slug, title, nav_label AS "navLabel", blocks, status, created_at, updated_at`,
+            [page.slug, page.title, page.navLabel, JSON.stringify(page.blocks), page.status, req.adminUser.id, req.params.id],
+        );
+        if (!result.rows[0]) {
+            const error = new Error('Page not found or archived.');
+            error.status = 404;
+            throw error;
+        }
+        await writeAuditLog(client, req.adminUser.id, 'page.updated', {
+            pageId: result.rows[0].id,
+            slug: page.slug,
+            status: page.status,
+        });
+        return result.rows[0];
+    });
+    res.json({ page: updated, saved: true });
+}));
+
+router.delete('/pages/:id', authenticate, requireRoles('super_admin', 'admin'), asyncHandler(async (req, res) => {
+    if (!isUuid(req.params.id)) {
+        return res.status(400).json({ error: 'Page ID is invalid.' });
+    }
+    await withTransaction(getPool(), async (client) => {
+        const result = await client.query(
+            `UPDATE site_pages
+             SET status = 'archived', updated_by = $1, updated_at = NOW(), published_at = NULL
+             WHERE id = $2 AND status <> 'archived'
+             RETURNING id, slug`,
+            [req.adminUser.id, req.params.id],
+        );
+        if (!result.rows[0]) {
+            const error = new Error('Page not found or already archived.');
+            error.status = 404;
+            throw error;
+        }
+        await writeAuditLog(client, req.adminUser.id, 'page.archived', {
+            pageId: result.rows[0].id,
+            slug: result.rows[0].slug,
+        });
+    });
+    res.status(204).end();
+}));
+
+router.post('/pages/:id/restore', authenticate, requireRoles('super_admin', 'admin'), asyncHandler(async (req, res) => {
+    if (!isUuid(req.params.id)) {
+        return res.status(400).json({ error: 'Page ID is invalid.' });
+    }
+    const restored = await withTransaction(getPool(), async (client) => {
+        const result = await client.query(
+            `UPDATE site_pages
+             SET status = 'draft', updated_by = $1, updated_at = NOW()
+             WHERE id = $2 AND status = 'archived'
+             RETURNING id, slug, title`,
+            [req.adminUser.id, req.params.id],
+        );
+        if (!result.rows[0]) {
+            const error = new Error('Archived page not found.');
+            error.status = 404;
+            throw error;
+        }
+        await writeAuditLog(client, req.adminUser.id, 'page.restored', {
+            pageId: result.rows[0].id,
+            slug: result.rows[0].slug,
+        });
+        return result.rows[0];
+    });
+    res.json({ page: restored, status: 'draft' });
 }));
 
 router.get('/logs', authenticate, requireRoles('super_admin', 'admin'), asyncHandler(async (req, res) => {

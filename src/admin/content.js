@@ -1,4 +1,5 @@
 const siteData = require('../data/siteData');
+const { sanitizeTheme } = require('./pages');
 
 function invalid(message) {
     const error = new Error(message);
@@ -23,6 +24,17 @@ function integer(value, label, minimum, maximum) {
     return value;
 }
 
+function sanitizeHomeSectionOrder(input) {
+    const allowed = siteData.homeSectionOrder;
+    if (!Array.isArray(input)
+        || input.length !== allowed.length
+        || new Set(input).size !== allowed.length
+        || input.some((section) => !allowed.includes(section))) {
+        throw invalid('Homepage section order must include each supported section exactly once.');
+    }
+    return [...input];
+}
+
 function sanitizeContent(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) {
         throw invalid('Content must be a JSON object.');
@@ -31,6 +43,10 @@ function sanitizeContent(input) {
     const sourceSite = input.site;
     const sourceOverview = input.overview;
     const sourceServices = input.services;
+    const sourceFreelancing = input.freelancing === undefined ? siteData.freelancing : input.freelancing;
+    const homeSectionOrder = sanitizeHomeSectionOrder(
+        input.homeSectionOrder === undefined ? siteData.homeSectionOrder : input.homeSectionOrder,
+    );
 
     if (!sourceSite || typeof sourceSite !== 'object' || Array.isArray(sourceSite)) {
         throw invalid('Site content is required.');
@@ -41,6 +57,36 @@ function sanitizeContent(input) {
     if (!Array.isArray(sourceServices) || sourceServices.length !== siteData.services.length) {
         throw invalid('The service list is invalid.');
     }
+    if (!sourceFreelancing || typeof sourceFreelancing !== 'object' || Array.isArray(sourceFreelancing)) {
+        throw invalid('Freelancing section content is required.');
+    }
+    if (!Array.isArray(sourceFreelancing.cards)
+        || sourceFreelancing.cards.length < 1
+        || sourceFreelancing.cards.length > 8) {
+        throw invalid('The Freelancing section must contain between 1 and 8 cards.');
+    }
+
+    const freelancing = {
+        eyebrow: editableText(sourceFreelancing.eyebrow, 'Freelancing eyebrow', 80),
+        title: editableText(sourceFreelancing.title, 'Freelancing title', 80),
+        highlight: editableText(sourceFreelancing.highlight, 'Freelancing highlighted title', 80),
+        description: editableText(sourceFreelancing.description, 'Freelancing description', 360),
+        contactLabel: editableText(sourceFreelancing.contactLabel, 'Freelancing contact label', 80),
+        cards: sourceFreelancing.cards.map((card, index) => {
+            if (!card || typeof card !== 'object' || Array.isArray(card)) {
+                throw invalid(`Freelancing card ${index + 1} is invalid.`);
+            }
+            const icon = editableText(card.icon, `Freelancing card ${index + 1} icon`, 6);
+            if (!/^[A-Z0-9]+$/.test(icon)) {
+                throw invalid(`Freelancing card ${index + 1} icon must use uppercase letters or numbers.`);
+            }
+            return {
+                icon,
+                title: editableText(card.title, `Freelancing card ${index + 1} title`, 100),
+                description: editableText(card.description, `Freelancing card ${index + 1} description`, 360),
+            };
+        }),
+    };
 
     const phone = editableText(sourceSite.phone, 'Phone number', 30);
     const phoneLink = phone.replace(/[^\d+]/g, '');
@@ -156,6 +202,9 @@ function sanitizeContent(input) {
 
     return {
         ...siteData,
+        theme: sanitizeTheme(input.theme || siteData.theme),
+        freelancing,
+        homeSectionOrder,
         site: {
             ...siteData.site,
             name: editableText(sourceSite.name, 'Site name', 100),
@@ -190,5 +239,6 @@ function sanitizeContent(input) {
 }
 
 module.exports = {
+    sanitizeHomeSectionOrder,
     sanitizeContent,
 };

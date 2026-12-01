@@ -34,21 +34,32 @@ must remain available and keep its existing Render address.
   HttpOnly session cookie stay same-origin.
 - **Persistent data:** PostgreSQL stores edited content, admin accounts, page
   view totals, and audit events. Do not use in-memory state for these records.
-- **Current implementation status:** code and documentation are in this
-  repository, but the admin service and database have not been provisioned or
-  deployed. The public Render site is not changed until production environment
-  variables are configured.
+- **Current implementation status:** Render lists the public website and admin
+  Node services. Changes in this working tree, including database backup
+  downloads, have not been deployed; production behavior depends on its
+  existing environment configuration.
 - **CMS scope:** business/SEO details, phone and WhatsApp numbers, service
   area/location, homepage quick links, service navigation labels/titles/
   summaries/feature groups, approved illustration selection/alt text, and
-  estimator defaults/rates are editable. The public EJS page renders those
-  saved values when PostgreSQL is configured.
+  estimator defaults/rates, and the Freelancing section heading, introduction,
+  cards, and contact link label are editable. Homepage sections and custom-page
+  content blocks can be visually reordered in the admin editor. The public EJS
+  page renders those saved values when PostgreSQL is configured. Admins can
+  also create and edit standalone pages, add them to public navigation, publish
+  drafts, and archive/restore pages.
+- **Theme:** authorized editors can set the public site's background, surface,
+  text, and accent colors. The API accepts only six-digit hex values and serves
+  them through a same-origin stylesheet; arbitrary CSS is not accepted.
 - **Database resources:** the admin discovers explicitly opted-in PostgreSQL
   tables and columns at runtime. It never exposes arbitrary tables by default.
+- **Database backups:** a super administrator can request a plain SQL export
+  streamed to the browser. The Render service does not retain the dump.
+  Scheduled backups, external backup storage, and restore are not implemented.
 - **Not included:** uploading arbitrary image files, logging WhatsApp messages
   as leads (the current form only opens WhatsApp), and editing fixed interface
-  labels/headings that remain in EJS. These require explicit product decisions
-  and storage/retention rules before implementation.
+  labels/headings that remain in EJS. Automated backups, durable backup
+  storage, restore, and domain/DNS provisioning are not enabled until their
+  providers and staging resources are configured.
 
 ## Admin sections
 
@@ -77,10 +88,9 @@ must remain available and keep its existing Render address.
   data from mass assignment or arbitrary edits.
 - Save content and its audit event in one database transaction.
 - Once the database is enabled, edits are rendered by the public EJS website.
-- **Future scope, not implemented yet:** arbitrary image uploads, managing
-  WhatsApp inquiries as stored leads, and editing fixed UI labels/headings. Do
-  not claim these can be managed until UI, API validation, persistence, public
-  rendering, tests, and this document all support them.
+- Page management and themes are described in the dedicated sections below.
+- **Not implemented:** arbitrary image uploads, managing WhatsApp inquiries
+  as stored leads, and editing fixed UI labels/headings.
 
 ### 3. Database resources
 
@@ -99,6 +109,8 @@ must remain available and keep its existing Render address.
 - Only the first 100 rows are shown. System schemas and the core
   `admin_*`, `page_views`, `security_logs`, and `site_content` tables are
   excluded even if someone adds comments to them.
+- General database resources remain read/update-only; page creation and
+  archiving use the dedicated validated page API, not arbitrary SQL or DDL.
 - Example opt-in for a new table:
 
   ```sql
@@ -122,13 +134,34 @@ must remain available and keep its existing Render address.
 - The first super administrator is created through the protected local
   bootstrap command, not a public registration page.
 
-### 5. Security and audit logs
+### 5. Pages and themes
+
+- Pages are stored in the dedicated PostgreSQL `site_pages` table and rendered
+  at `/pages/<slug>` only when published.
+- Editors can create, edit, and publish pages using validated heading,
+  paragraph, list, and link blocks. The API rejects arbitrary HTML, unsupported
+  block fields/types, oversized content, unsafe URLs, and invalid slugs. EJS
+  escapes all rendered text.
+- A blank navigation label keeps a published page out of the header menu.
+- `admin` and `super_admin` can archive and restore pages. Archived pages are
+  removed from the public site; restore returns a page to draft, not directly
+  to public.
+- Page changes and archive/restore actions are recorded in the security log
+  in the same database transaction.
+- Theme colors are global. Only background, surface, text, and accent colors
+  are configurable; values must be six-digit hex colors. The public site
+  applies them through a no-store, same-origin CSS response rather than inline
+  CSS or user-supplied stylesheets.
+
+### 6. Security and audit logs
 
 Record:
 
 - Sign-in-code requests, failed verification, and successful sign-ins (never
   record codes or JWTs).
 - Website content publishing.
+- Database backup download requests.
+- Page creation, edits, publishing, archiving, and restoration.
 - Admin account creation and role/status changes.
 
 Logs are timestamped, retained in PostgreSQL, and visible only to `admin` and
@@ -136,15 +169,17 @@ Logs are timestamped, retained in PostgreSQL, and visible only to `admin` and
 
 ## Roles and permissions
 
-| Role | Analytics | View content | Edit content | Security logs | Manage team |
-|---|---:|---:|---:|---:|---:|
-| `super_admin` | Yes | Yes | Yes | Yes | Yes |
-| `admin` | Yes | Yes | Yes | Yes | No |
-| `editor` | Yes | Yes | Yes | No | No |
-| `viewer` | Yes | Yes | No | No | No |
+| Role | Analytics | View content | Edit content | Manage pages | Archive pages | Security logs | Manage team |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `super_admin` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| `admin` | Yes | Yes | Yes | Yes | Yes | Yes | No |
+| `editor` | Yes | Yes | Yes | Yes | No | No | No |
+| `viewer` | Yes | Yes | No | View only | No | No | No |
 
 Enforce permissions in the Express API for every request. Frontend navigation
 visibility is only a usability feature, never the authorization boundary.
+All authenticated roles can view page records. Editors can create/edit/publish;
+only administrators can archive or restore.
 
 ## Security rules
 
@@ -170,6 +205,17 @@ visibility is only a usability feature, never the authorization boundary.
   CORS also allows only that origin.
 - Use parameterized SQL, server-side content allowlists, and database
   transactions for content/account changes and their audit records.
+- Never render admin-authored HTML directly. Validate page blocks and links on
+  the server, render text with EJS escaping, and only accept six-digit hex
+  values for custom theme colors.
+- Do not expose a free-form SQL console or change live database/cloud/domain
+  targets from a normal settings save. Any future restore must target a
+  separately configured staging database, validate the backup first, and
+  require a distinct super-admin confirmation and audit event.
+  - Database exports are restricted to `super_admin`, require the configured
+    admin origin, use the server-configured `DATABASE_URL`, and never accept
+    connection details from the browser. Stream SQL directly to the response;
+    never keep backup copies on the Render service's ephemeral filesystem.
 - Require HTTPS for production admin/API origins and admin proxy targets.
 - `JWT_SECRET`, `DATABASE_URL`, and `ADMIN_APP_URL` are secrets/configuration;
   keep them out of source control. `.env` and `.env.local` are local-only and
@@ -186,7 +232,19 @@ visibility is only a usability feature, never the authorization boundary.
 - `GET /api/admin/auth/me` — current active user and role.
 - `GET /api/admin/dashboard?days=7|30|90` — analytics.
 - `GET /api/admin/content` and `PUT /api/admin/content` — view/publish website
-  settings, quick links, services, approved images, and estimator values.
+  settings, quick links, services, approved images, estimator values, and theme
+  colors.
+- `GET /api/admin/pages` — list pages for authenticated users.
+- `GET /api/admin/pages/:id` — read a page for editors and administrators.
+- `POST /api/admin/pages` and `PATCH /api/admin/pages/:id` — create and edit
+  pages for `super_admin`, `admin`, and `editor`.
+- `DELETE /api/admin/pages/:id` — archive a page; `POST
+  /api/admin/pages/:id/restore` — restore it as a draft. Both are restricted
+  to `super_admin` and `admin`.
+- `GET /pages/:slug` — render a published public page.
+- `GET /site-theme.css` — serve validated public theme colors.
+- `POST /api/admin/backups/download` — stream a plain SQL database export to
+  `super_admin`; record the request in the security log.
 - `GET /api/admin/resources` and `GET /api/admin/resources/:resourceId` —
   list opted-in database resources and view their approved columns.
 - `PUT /api/admin/resources/:resourceId/:rowId` — update explicitly writable
@@ -303,6 +361,10 @@ Free plans, quotas, and product terms change; verify current availability before
 creating accounts or services. GitHub hosts the source repository; Render hosts
 the website/admin services; a PostgreSQL provider such as Neon may provide the
 database.
+
+Render's native Node runtime includes `postgresql-client` at build time and
+runtime, including `pg_dump` and `pg_restore`; no extra install step is needed
+for those commands on Render.
 
 1. **Render account:** visit `https://render.com/`, choose **Get Started**, and
    sign in with the GitHub account that can access this repository. Approve

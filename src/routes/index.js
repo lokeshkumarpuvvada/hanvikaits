@@ -2,7 +2,12 @@ const express = require('express');
 const { asyncHandler } = require('../admin/middleware');
 const { getPool } = require('../admin/database');
 const adminRoutes = require('../admin/routes');
-const { showHealth, showHome } = require('../controllers/homeController');
+const {
+    showCustomPage,
+    showHealth,
+    showHome,
+    showThemeCss,
+} = require('../controllers/homeController');
 
 const router = express.Router();
 
@@ -17,6 +22,8 @@ router.get('/', asyncHandler(async (req, res, next) => {
     showHome(req, res, next);
 }));
 router.get('/healthz', showHealth);
+router.get('/site-theme.css', asyncHandler(showThemeCss));
+router.get('/pages/:slug', asyncHandler(showCustomPage));
 router.use('/api/admin', adminRoutes);
 
 module.exports = router;

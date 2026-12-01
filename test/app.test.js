@@ -1,7 +1,10 @@
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
+const path = require('node:path');
 const test = require('node:test');
+const ejs = require('ejs');
 const createApp = require('../src/app');
+const siteData = require('../src/data/siteData');
 const { services, site } = require('../src/data/siteData');
 
 function escapeHtml(value) {
@@ -12,6 +15,28 @@ function escapeHtml(value) {
         .replace(/"/g, '&#34;')
         .replace(/'/g, '&#39;');
 }
+
+test('public custom pages escape authored text instead of rendering HTML', async () => {
+    const html = await ejs.renderFile(path.join(__dirname, '..', 'views', 'page.ejs'), {
+        site: siteData.site,
+        services: siteData.services,
+        pages: [],
+        isCustomPage: true,
+        page: {
+            title: '<script>alert(1)</script>',
+            slug: 'safe-page',
+            blocks: [{ type: 'paragraph', text: '<img src=x onerror=alert(1)>' }],
+        },
+        canonicalUrl: `${siteData.site.baseUrl}/pages/safe-page`,
+        pageTitle: 'Safe page',
+        currentYear: 2026,
+        assetsVersion: 'test-version',
+    });
+
+    assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+    assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+    assert.doesNotMatch(html, /<img src=x onerror=/);
+});
 
 test('renders the website, serves public assets, and exposes health and 404 routes', async (t) => {
     const server = createApp().listen(0, '127.0.0.1');
@@ -41,18 +66,19 @@ test('renders the website, serves public assets, and exposes health and 404 rout
     assert.match(html, /id="estimate-form"/);
     assert.match(html, /id="contact-form"/);
     assert.match(html, /<a href="#freelancing">Freelancing<\/a>/);
-    assert.match(html, /<section class="section freelancing-section" id="freelancing">/);
+    assert.match(html, /<section class="section freelancing-section" id="freelancing" data-home-section="freelancing">/);
     assert.match(html, new RegExp(site.phone.replace(/[+]/g, '\\+')));
     assert.match(html, /Custom service illustrations/);
+    assert.match(html, /href="\/site-theme\.css"/);
     assert.match(html, /id="image-lightbox"/);
     assert.match(html, /data-lightbox-previous/);
     assert.match(html, /data-lightbox-next/);
-    const freelancingSection = html.match(/<section class="section freelancing-section" id="freelancing">([\s\S]*?)<\/section>/);
+    const freelancingSection = html.match(/<section class="section freelancing-section" id="freelancing" data-home-section="freelancing">([\s\S]*?)<\/section>/);
     assert.ok(freelancingSection, 'Expected a Freelancing section');
-    assert.match(freelancingSection[1], /Networking & Wi-Fi/);
-    assert.match(freelancingSection[1], /Security & Protection/);
-    assert.match(freelancingSection[1], /Windows & Linux/);
-    assert.match(freelancingSection[1], /Troubleshooting & Support/);
+    assert.match(freelancingSection[1], /Networking &amp; Wi-Fi/);
+    assert.match(freelancingSection[1], /Security &amp; Protection/);
+    assert.match(freelancingSection[1], /Windows &amp; Linux/);
+    assert.match(freelancingSection[1], /Troubleshooting &amp; Support/);
     assert.doesNotMatch(freelancingSection[1], /₹|INR|price|pricing|cost/i);
     const cssAsset = html.match(/href="\/css\/site\.css\?v=([a-f0-9]{12})"/);
     const jsAsset = html.match(/src="\/js\/site\.js\?v=([a-f0-9]{12})"/);
@@ -99,9 +125,24 @@ test('renders the website, serves public assets, and exposes health and 404 rout
     assert.equal(healthResponse.status, 200);
     assert.deepEqual(await healthResponse.json(), { status: 'ok' });
 
+    const themeResponse = await fetch(`${baseUrl}/site-theme.css`);
+    assert.equal(themeResponse.status, 200);
+    assert.match(themeResponse.headers.get('content-type'), /text\/css/);
+    const themeCss = await themeResponse.text();
+    assert.match(themeCss, /--cyan:#4de3e5/);
+    assert.match(themeCss, /\[data-home-section="home"\]\{order:0\}/);
+
+    const missingPageResponse = await fetch(`${baseUrl}/pages/not-created`);
+    assert.equal(missingPageResponse.status, 404);
+    assert.match(await missingPageResponse.text(), /ERROR \/ 404/);
+
     const databaseResourcesResponse = await fetch(`${baseUrl}/api/admin/resources`);
     assert.equal(databaseResourcesResponse.status, 401);
     assert.deepEqual(await databaseResourcesResponse.json(), { error: 'Authentication required.' });
+
+    const pageManagementResponse = await fetch(`${baseUrl}/api/admin/pages`);
+    assert.equal(pageManagementResponse.status, 401);
+    assert.deepEqual(await pageManagementResponse.json(), { error: 'Authentication required.' });
 
     const missingResponse = await fetch(`${baseUrl}/missing-page`);
     assert.equal(missingResponse.status, 404);

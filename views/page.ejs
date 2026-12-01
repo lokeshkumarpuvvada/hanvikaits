@@ -1,0 +1,25 @@
+<%- include('partials/head', { site: site, pageTitle: pageTitle, assetsVersion: assetsVersion, canonicalUrl: canonicalUrl }) %>
+<body>
+    <%- include('partials/header', { site: site, services: services, pages: pages, isCustomPage: isCustomPage }) %>
+
+    <main class="custom-page">
+        <article class="container custom-page-content">
+            <p class="eyebrow">HANVIKA IT SOLUTIONS</p>
+            <h1><%= page.title %></h1>
+            <% page.blocks.forEach(function (block) { %>
+                <% if (block.type === 'heading') { %>
+                    <% if (block.level === 3) { %><h3><%= block.text %></h3><% } else { %><h2><%= block.text %></h2><% } %>
+                <% } else if (block.type === 'paragraph') { %>
+                    <p><%= block.text %></p>
+                <% } else if (block.type === 'list') { %>
+                    <ul><% block.items.forEach(function (item) { %><li><%= item %></li><% }); %></ul>
+                <% } else if (block.type === 'link') { %>
+                    <p><a class="text-link" href="<%= block.url %>"<% if (/^https:\/\//i.test(block.url)) { %> target="_blank" rel="noopener noreferrer"<% } %>><%= block.text %> <span aria-hidden="true">→</span></a></p>
+                <% } %>
+            <% }); %>
+        </article>
+    </main>
+
+    <%- include('partials/footer', { site: site, services: services, currentYear: currentYear, assetsVersion: assetsVersion }) %>
+</body>
+</html>

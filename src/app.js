@@ -108,7 +108,7 @@ function createApp() {
             ? error.status
             : 500;
         const message = error.code === '23505'
-            ? 'An account with that email already exists.'
+            ? 'A record with that value already exists.'
             : status >= 500
                 ? (status === 503 ? error.message : 'Admin API request failed.')
                 : error.message;

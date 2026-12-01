@@ -1,11 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { apiRequest } from './lib/api';
+import { apiDownload, apiRequest } from './lib/api';
 
 const navigation = [
     { id: 'overview', label: 'Overview', icon: '◫' },
     { id: 'content', label: 'Website content', icon: '▤' },
+    { id: 'pages', label: 'Pages', icon: '▣' },
+    { id: 'backups', label: 'Database backup', icon: '⇩', roles: ['super_admin'] },
     { id: 'users', label: 'Team & roles', icon: '♙', roles: ['super_admin'] },
     { id: 'logs', label: 'Security logs', icon: '◈', roles: ['super_admin', 'admin'] },
 ];
@@ -164,6 +166,8 @@ export default function AdminPage() {
                     {error && <div className="toast error" role="alert">{error}<button onClick={() => setError('')} aria-label="Dismiss">×</button></div>}
                     {activeSection === 'overview' && <Overview user={user} setError={setError} />}
                     {activeSection === 'content' && <ContentManager user={user} setError={setError} setNotice={setNotice} />}
+                    {activeSection === 'pages' && <PageManager user={user} setError={setError} setNotice={setNotice} />}
+                    {activeSection === 'backups' && user.role === 'super_admin' && <DatabaseBackups setError={setError} setNotice={setNotice} />}
                     {activeSection === 'users' && user.role === 'super_admin' && <UserManager setError={setError} setNotice={setNotice} />}
                     {activeSection === 'logs' && ['super_admin', 'admin'].includes(user.role) && <SecurityLogs setError={setError} />}
                     {activeSection.startsWith('resource:') && (
@@ -542,7 +546,10 @@ function ContentManager({ user, setError, setNotice }) {
         { id: 'site', label: 'Site details' },
         { id: 'overview', label: 'Quick links' },
         { id: 'services', label: 'Services & images' },
+        { id: 'freelancing', label: 'Freelancing' },
+        { id: 'layout', label: 'Visual layout' },
         { id: 'estimator', label: 'Cost estimator' },
+        { id: 'theme', label: 'Theme colors' },
     ];
 
     useEffect(() => {
@@ -609,6 +616,73 @@ function ContentManager({ user, setError, setNotice }) {
         }));
     }
 
+    function updateTheme(key, value) {
+        setContent((current) => ({ ...current, theme: { ...current.theme, [key]: value } }));
+    }
+
+    function updateFreelancing(key, value) {
+        setContent((current) => ({
+            ...current,
+            freelancing: { ...current.freelancing, [key]: value },
+        }));
+    }
+
+    function updateFreelancingCard(index, key, value) {
+        setContent((current) => ({
+            ...current,
+            freelancing: {
+                ...current.freelancing,
+                cards: current.freelancing.cards.map((card, cardIndex) => (
+                    cardIndex === index ? { ...card, [key]: value } : card
+                )),
+            },
+        }));
+    }
+
+    function moveHomeSection(sectionId, direction) {
+        setContent((current) => {
+            const order = [...current.homeSectionOrder];
+            const index = order.indexOf(sectionId);
+            const nextIndex = index + direction;
+            if (index < 0 || nextIndex < 0 || nextIndex >= order.length) return current;
+            [order[index], order[nextIndex]] = [order[nextIndex], order[index]];
+            return { ...current, homeSectionOrder: order };
+        });
+    }
+
+    function dropHomeSection(event, targetSection) {
+        event.preventDefault();
+        const draggedSection = event.dataTransfer.getData('text/plain');
+        setContent((current) => {
+            const order = [...current.homeSectionOrder];
+            const from = order.indexOf(draggedSection);
+            const to = order.indexOf(targetSection);
+            if (from < 0 || to < 0 || from === to) return current;
+            order.splice(to, 0, order.splice(from, 1)[0]);
+            return { ...current, homeSectionOrder: order };
+        });
+    }
+
+    function addFreelancingCard() {
+        setContent((current) => ({
+            ...current,
+            freelancing: {
+                ...current.freelancing,
+                cards: [...current.freelancing.cards, { icon: 'NEW', title: '', description: '' }],
+            },
+        }));
+    }
+
+    function removeFreelancingCard(index) {
+        setContent((current) => ({
+            ...current,
+            freelancing: {
+                ...current.freelancing,
+                cards: current.freelancing.cards.filter((_, cardIndex) => cardIndex !== index),
+            },
+        }));
+    }
+
     async function saveContent(event) {
         event.preventDefault();
         setSaving(true);
@@ -631,7 +705,7 @@ function ContentManager({ user, setError, setNotice }) {
 
     return (
         <>
-            <PageHeading eyebrow="WEBSITE / CONTENT MANAGEMENT" title="Manage your website." description="Maintain business details, service content, approved illustrations, and public cost-estimator settings." actions={<span className={`permission-badge ${canEdit ? 'editable' : ''}`}>{canEdit ? 'EDIT ACCESS' : 'READ ONLY'}</span>} />
+            <PageHeading eyebrow="WEBSITE / CONTENT MANAGEMENT" title="Manage your website." description="Maintain business details, homepage sections, service content, approved illustrations, and public settings." actions={<span className={`permission-badge ${canEdit ? 'editable' : ''}`}>{canEdit ? 'EDIT ACCESS' : 'READ ONLY'}</span>} />
             <form onSubmit={saveContent} className="content-form">
                 <section className="card editor-intro"><div className="editor-icon">▤</div><div><span className="card-eyebrow">PUBLIC WEBSITE</span><h2>{content.site.name}</h2><p>Save approved changes to publish them on the live website.</p></div><span className="published-state"><i /> Live content</span></section>
                 <nav className="content-tabs" aria-label="Website content categories">
@@ -725,8 +799,291 @@ function ContentManager({ user, setError, setNotice }) {
                         </section>
                     </div>
                 )}
+                {activeContentTab === 'freelancing' && (
+                    <>
+                        <section className="card editor-section">
+                            <div className="card-heading"><div><span className="card-eyebrow">HOMEPAGE / FREELANCING</span><h2>Section heading and introduction</h2></div><span className="card-period">Public section</span></div>
+                            <div className="editor-fields">
+                                <label>Eyebrow<input value={content.freelancing.eyebrow} maxLength={80} disabled={!canEdit} onChange={(event) => updateFreelancing('eyebrow', event.target.value)} required /></label>
+                                <label>Title<input value={content.freelancing.title} maxLength={80} disabled={!canEdit} onChange={(event) => updateFreelancing('title', event.target.value)} required /></label>
+                                <label>Highlighted title<input value={content.freelancing.highlight} maxLength={80} disabled={!canEdit} onChange={(event) => updateFreelancing('highlight', event.target.value)} required /></label>
+                                <label>Contact link label<input value={content.freelancing.contactLabel} maxLength={80} disabled={!canEdit} onChange={(event) => updateFreelancing('contactLabel', event.target.value)} required /></label>
+                                <label className="field-wide">Introduction<textarea value={content.freelancing.description} maxLength={360} rows={3} disabled={!canEdit} onChange={(event) => updateFreelancing('description', event.target.value)} required /></label>
+                            </div>
+                        </section>
+                        <div className="section-divider"><span>FREELANCING CARDS</span><span>{content.freelancing.cards.length}/8 cards</span></div>
+                        <div className="freelancing-admin-grid">
+                            {content.freelancing.cards.map((card, index) => (
+                                <section className="card service-editor" key={`freelancing-card-${index}`}>
+                                    <div className="service-editor-top"><span className="service-editor-index">{String(index + 1).padStart(2, '0')}</span><div><h3>Freelancing card</h3><span>Homepage card content</span></div></div>
+                                    <label>Icon label<input value={card.icon} maxLength={6} pattern="[A-Z0-9]+" disabled={!canEdit} onChange={(event) => updateFreelancingCard(index, 'icon', event.target.value.toUpperCase())} required /><small>Up to 6 uppercase letters or numbers.</small></label>
+                                    <label>Card title<input value={card.title} maxLength={100} disabled={!canEdit} onChange={(event) => updateFreelancingCard(index, 'title', event.target.value)} required /></label>
+                                    <label>Description<textarea value={card.description} maxLength={360} rows={4} disabled={!canEdit} onChange={(event) => updateFreelancingCard(index, 'description', event.target.value)} required /></label>
+                                    {canEdit && <button className="resource-edit-button page-archive-button" type="button" disabled={content.freelancing.cards.length <= 1} onClick={() => removeFreelancingCard(index)}>Remove card</button>}
+                                </section>
+                            ))}
+                        </div>
+                        {canEdit && <div className="page-block-actions"><button className="resource-edit-button" type="button" disabled={content.freelancing.cards.length >= 8} onClick={addFreelancingCard}>Add freelancing card +</button></div>}
+                    </>
+                )}
+                {activeContentTab === 'layout' && (
+                    <section className="card editor-section">
+                        <div className="card-heading"><div><span className="card-eyebrow">HOMEPAGE / VISUAL BUILDER</span><h2>Arrange homepage sections</h2></div><span className="card-period">Drag to reorder</span></div>
+                        <p className="theme-help">Drag sections into your preferred order. Use the arrow buttons for keyboard-friendly reordering.</p>
+                        <div className="home-layout-list">
+                            {content.homeSectionOrder.map((section, index) => (
+                                <div
+                                    className="home-layout-row"
+                                    key={section}
+                                    draggable={canEdit}
+                                    onDragStart={(event) => {
+                                        event.dataTransfer.setData('text/plain', section);
+                                        event.dataTransfer.effectAllowed = 'move';
+                                    }}
+                                    onDragOver={(event) => event.preventDefault()}
+                                    onDrop={(event) => dropHomeSection(event, section)}
+                                >
+                                    <span className="home-layout-grip" aria-hidden="true">⠿</span>
+                                    <div><strong>{{
+                                        home: 'Hero introduction',
+                                        services: 'Services',
+                                        freelancing: 'Freelancing',
+                                        estimator: 'Cost estimator',
+                                        contact: 'Contact',
+                                    }[section]}</strong><small>Homepage section</small></div>
+                                    <button className="resource-edit-button" type="button" disabled={!canEdit || index === 0} onClick={() => moveHomeSection(section, -1)} aria-label={`Move ${section} up`}>↑</button>
+                                    <button className="resource-edit-button" type="button" disabled={!canEdit || index === content.homeSectionOrder.length - 1} onClick={() => moveHomeSection(section, 1)} aria-label={`Move ${section} down`}>↓</button>
+                                </div>
+                            ))}
+                        </div>
+                    </section>
+                )}
+                {activeContentTab === 'theme' && (
+                    <section className="card editor-section">
+                        <div className="card-heading"><div><span className="card-eyebrow">PUBLIC WEBSITE / APPEARANCE</span><h2>Choose your site colors</h2></div><span className="card-period">Custom theme</span></div>
+                        <p className="theme-help">Select the main background, card surface, text, and accent colors. Changes apply across the public website when saved.</p>
+                        <div className="theme-editor-grid">
+                            {[
+                                ['background', 'Background'],
+                                ['surface', 'Card surface'],
+                                ['text', 'Text'],
+                                ['accent', 'Accent'],
+                            ].map(([key, label]) => (
+                                <label className="theme-color-field" key={key}>
+                                    <span>{label}</span>
+                                    <input type="color" value={content.theme?.[key] || '#090718'} disabled={!canEdit} onChange={(event) => updateTheme(key, event.target.value)} />
+                                    <code>{content.theme?.[key] || '#090718'}</code>
+                                </label>
+                            ))}
+                        </div>
+                        <div className="theme-preview" style={{ backgroundColor: content.theme?.background || '#090718', color: content.theme?.text || '#f3f2ff', borderColor: content.theme?.accent || '#4de3e5' }}>
+                            <span style={{ color: content.theme?.accent || '#4de3e5' }}>THEME PREVIEW</span>
+                            <strong>{content.site.name}</strong>
+                            <p>These colors will style your public website.</p>
+                        </div>
+                    </section>
+                )}
                 <div className="save-bar"><span><span className="save-dot" /> Changes are saved to the live website.</span>{canEdit && <button className="button-primary save-button" type="submit" disabled={saving}>{saving ? 'Publishing…' : 'Save & publish'} <span>→</span></button>}</div>
             </form>
+        </>
+    );
+}
+
+function PageManager({ user, setError, setNotice }) {
+    const [pages, setPages] = useState([]);
+    const [page, setPage] = useState(null);
+    const [loading, setLoading] = useState(true);
+    const [saving, setSaving] = useState(false);
+    const [draggedBlockIndex, setDraggedBlockIndex] = useState(null);
+    const canEdit = ['super_admin', 'admin', 'editor'].includes(user.role);
+    const canArchive = ['super_admin', 'admin'].includes(user.role);
+
+    async function loadPages() {
+        const result = await apiRequest('/pages');
+        setPages(result.pages);
+    }
+
+    useEffect(() => {
+        loadPages()
+            .then(() => setError(''))
+            .catch((requestError) => setError(requestError.message))
+            .finally(() => setLoading(false));
+    }, [setError]);
+
+    function startNewPage() {
+        setPage({
+            title: '',
+            slug: '',
+            navLabel: '',
+            status: 'draft',
+            blocks: [{ type: 'heading', level: 2, text: '' }],
+        });
+        setError('');
+        setNotice('');
+    }
+
+    async function edit(pageToEdit) {
+        setError('');
+        setNotice('');
+        try {
+            const result = await apiRequest(`/pages/${pageToEdit.id}`);
+            setPage({ ...result.page, blocks: result.page.blocks.map((block) => ({ ...block, items: block.items ? [...block.items] : undefined })) });
+        } catch (requestError) {
+            setError(requestError.message);
+        }
+    }
+
+    function updatePage(key, value) {
+        setPage((current) => ({ ...current, [key]: value }));
+    }
+
+    function updateBlock(index, key, value) {
+        setPage((current) => ({
+            ...current,
+            blocks: current.blocks.map((block, blockIndex) => (
+                blockIndex === index ? { ...block, [key]: value } : block
+            )),
+        }));
+    }
+
+    function addBlock(type) {
+        const additions = {
+            heading: { type, level: 2, text: '' },
+            paragraph: { type, text: '' },
+            list: { type, items: [''] },
+            link: { type, text: '', url: '' },
+        };
+        setPage((current) => ({ ...current, blocks: [...current.blocks, additions[type]] }));
+    }
+
+    function moveBlock(index, direction) {
+        setPage((current) => {
+            const blocks = [...current.blocks];
+            const target = index + direction;
+            if (target < 0 || target >= blocks.length) return current;
+            [blocks[index], blocks[target]] = [blocks[target], blocks[index]];
+            return { ...current, blocks };
+        });
+    }
+
+    function dropBlock(targetIndex) {
+        if (draggedBlockIndex === null || draggedBlockIndex === targetIndex) return;
+        setPage((current) => {
+            const blocks = [...current.blocks];
+            const [block] = blocks.splice(draggedBlockIndex, 1);
+            blocks.splice(targetIndex, 0, block);
+            return { ...current, blocks };
+        });
+        setDraggedBlockIndex(null);
+    }
+
+    async function savePage(event) {
+        event.preventDefault();
+        if (!page) return;
+        setSaving(true);
+        setError('');
+        setNotice('');
+        try {
+            const result = await apiRequest(page.id ? `/pages/${page.id}` : '/pages', {
+                method: page.id ? 'PATCH' : 'POST',
+                body: JSON.stringify(page),
+            });
+            await loadPages();
+            setPage(result.page);
+            setNotice(page.id ? 'Page changes saved.' : 'Page created.');
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            setSaving(false);
+        }
+    }
+
+    async function archivePage(pageToArchive) {
+        if (!window.confirm(`Archive "${pageToArchive.title}"? It will disappear from the public website and can be restored later.`)) return;
+        setError('');
+        setNotice('');
+        try {
+            await apiRequest(`/pages/${pageToArchive.id}`, { method: 'DELETE' });
+            if (page?.id === pageToArchive.id) setPage(null);
+            await loadPages();
+            setNotice('Page archived. You can restore it from the archived list.');
+        } catch (requestError) {
+            setError(requestError.message);
+        }
+    }
+
+    async function restorePage(pageToRestore) {
+        setError('');
+        setNotice('');
+        try {
+            await apiRequest(`/pages/${pageToRestore.id}/restore`, { method: 'POST' });
+            await loadPages();
+            setNotice('Page restored as a draft. Publish it when ready.');
+        } catch (requestError) {
+            setError(requestError.message);
+        }
+    }
+
+    if (loading) return <div className="loading-card"><span className="loader" /> Loading pages…</div>;
+
+    return (
+        <>
+            <PageHeading eyebrow="WEBSITE / PAGE MANAGEMENT" title="Manage website pages." description="Create pages from safe content blocks, publish them into the site navigation, or archive and restore them." actions={<span className={`permission-badge ${canEdit ? 'editable' : ''}`}>{canEdit ? 'EDIT ACCESS' : 'READ ONLY'}</span>} />
+            <section className="card pages-list-card">
+                <div className="card-heading"><div><span className="card-eyebrow">CONTENT PAGES</span><h2>{pages.length} pages</h2></div>{canEdit && <button className="button-primary" type="button" onClick={startNewPage}>Create page <span>＋</span></button>}</div>
+                {pages.length === 0 ? <p className="empty-inline">No pages yet. Create a page to add a new destination to your website.</p> : (
+                    <div className="pages-list">
+                        {pages.map((item) => (
+                            <article className="page-row" key={item.id}>
+                                <div><strong>{item.title}</strong><span>/pages/{item.slug} · {item.status}</span></div>
+                                <div className="page-row-actions">
+                                    {item.status === 'published' && <a className="resource-edit-button" href={`/pages/${encodeURIComponent(item.slug)}`} target="_blank" rel="noopener noreferrer">Preview</a>}
+                                    {item.status !== 'archived' && canEdit && <button className="resource-edit-button" type="button" onClick={() => edit(item)}>Edit</button>}
+                                    {item.status === 'archived' && canArchive && <button className="resource-edit-button" type="button" onClick={() => restorePage(item)}>Restore</button>}
+                                    {item.status !== 'archived' && canArchive && <button className="resource-edit-button page-archive-button" type="button" onClick={() => archivePage(item)}>Archive</button>}
+                                </div>
+                            </article>
+                        ))}
+                    </div>
+                )}
+            </section>
+            {page && (
+                <form className="card page-editor" onSubmit={savePage}>
+                    <div className="card-heading"><div><span className="card-eyebrow">{page.id ? 'EDIT PAGE' : 'NEW PAGE'}</span><h2>{page.title || 'Untitled page'}</h2></div><button className="resource-edit-button" type="button" onClick={() => setPage(null)}>Close</button></div>
+                    <div className="editor-fields">
+                        <label>Page title<input value={page.title} maxLength={120} required disabled={!canEdit} onChange={(event) => updatePage('title', event.target.value)} /></label>
+                        <label>URL slug<input value={page.slug} maxLength={80} pattern="[a-z0-9]+(-[a-z0-9]+)*" required disabled={!canEdit} onChange={(event) => updatePage('slug', event.target.value.toLowerCase())} /><small>Public address: /pages/{page.slug || 'your-page'}</small></label>
+                        <label>Navigation tab label<input value={page.navLabel} maxLength={50} disabled={!canEdit} onChange={(event) => updatePage('navLabel', event.target.value)} /><small>Leave blank to keep this page out of navigation.</small></label>
+                        <label>Page status<select value={page.status} disabled={!canEdit} onChange={(event) => updatePage('status', event.target.value)}><option value="draft">Draft</option><option value="published">Published</option></select></label>
+                    </div>
+                    <div className="section-divider"><span>PAGE CONTENT</span><span>{page.blocks.length}/30 blocks</span></div>
+                    <div className="page-block-list">
+                        {page.blocks.map((block, index) => (
+                            <section
+                                className="feature-editor page-block"
+                                key={`${index}-${block.type}`}
+                                draggable={canEdit}
+                                onDragStart={(event) => {
+                                    setDraggedBlockIndex(index);
+                                    event.dataTransfer.setData('text/plain', String(index));
+                                    event.dataTransfer.effectAllowed = 'move';
+                                }}
+                                onDragOver={(event) => event.preventDefault()}
+                                onDrop={(event) => { event.preventDefault(); dropBlock(index); }}
+                                onDragEnd={() => setDraggedBlockIndex(null)}
+                            >
+                                <div className="page-block-heading"><strong>{index + 1}. {block.type}</strong><div><button className="resource-edit-button" type="button" disabled={!canEdit || index === 0} onClick={() => moveBlock(index, -1)} aria-label="Move block up">↑</button><button className="resource-edit-button" type="button" disabled={!canEdit || index === page.blocks.length - 1} onClick={() => moveBlock(index, 1)} aria-label="Move block down">↓</button><button className="resource-edit-button page-archive-button" type="button" disabled={!canEdit || page.blocks.length === 1} onClick={() => updatePage('blocks', page.blocks.filter((_, blockIndex) => blockIndex !== index))}>Remove</button></div></div>
+                                {block.type === 'heading' && <><label>Heading level<select value={block.level} disabled={!canEdit} onChange={(event) => updateBlock(index, 'level', Number(event.target.value))}><option value={2}>Section heading</option><option value={3}>Subheading</option></select></label><label>Heading text<input value={block.text} maxLength={180} required disabled={!canEdit} onChange={(event) => updateBlock(index, 'text', event.target.value)} /></label></>}
+                                {block.type === 'paragraph' && <label>Paragraph<textarea value={block.text} maxLength={3000} rows={4} required disabled={!canEdit} onChange={(event) => updateBlock(index, 'text', event.target.value)} /></label>}
+                                {block.type === 'list' && <label>List items<small>One item per line</small><textarea value={block.items.join('\n')} rows={4} required disabled={!canEdit} onChange={(event) => updateBlock(index, 'items', event.target.value.split('\n'))} /></label>}
+                                {block.type === 'link' && <div className="editor-fields"><label>Link text<input value={block.text} maxLength={120} required disabled={!canEdit} onChange={(event) => updateBlock(index, 'text', event.target.value)} /></label><label>Site path or HTTPS URL<input value={block.url} maxLength={2048} required disabled={!canEdit} onChange={(event) => updateBlock(index, 'url', event.target.value)} /></label></div>}
+                            </section>
+                        ))}
+                    </div>
+                    {canEdit && <div className="page-block-actions">{[['heading', 'Add heading'], ['paragraph', 'Add paragraph'], ['list', 'Add list'], ['link', 'Add link']].map(([type, label]) => <button className="resource-edit-button" key={type} type="button" disabled={page.blocks.length >= 30} onClick={() => addBlock(type)}>{label} +</button>)}</div>}
+                    {canEdit && <div className="save-bar"><span><span className="save-dot" /> Page content is escaped and validated before publishing.</span><button className="button-primary save-button" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save page'} <span>→</span></button></div>}
+                </form>
+            )}
         </>
     );
 }
@@ -818,6 +1175,54 @@ function SecurityLogs({ setError }) {
             <div className="welcome-strip security-notice"><div className="welcome-icon">◈</div><div><strong>Security events are recorded</strong><p>Passwords, authentication tokens, and visitor personal data are never written to these logs.</p></div></div>
             <section className="card table-card"><div className="card-heading"><div><span className="card-eyebrow">LATEST EVENTS</span><h2>Audit trail</h2></div><span className="card-period">Last 100 events</span></div>
                 {loading ? <div className="chart-placeholder">Loading security events…</div> : logs.length ? <div className="table-scroll"><table><thead><tr><th>EVENT</th><th>ACTOR</th><th>DETAILS</th><th>TIME</th></tr></thead><tbody>{logs.map((log) => <tr key={log.id}><td><span className={`event-marker ${log.event.startsWith('auth.') ? 'auth' : ''}`} />{log.event.replaceAll('.', ' ')}</td><td>{log.actor_email || 'System / unknown'}</td><td className="log-details">{Object.keys(log.details || {}).length ? JSON.stringify(log.details) : '—'}</td><td>{new Date(log.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</td></tr>)}</tbody></table></div> : <div className="chart-placeholder">No security activity recorded yet.</div>}
+            </section>
+        </>
+    );
+}
+
+function DatabaseBackups({ setError, setNotice }) {
+    const [downloading, setDownloading] = useState(false);
+
+    async function downloadBackup() {
+        setDownloading(true);
+        setError('');
+        setNotice('');
+        try {
+            const { blob, filename } = await apiDownload('/backups/download', { method: 'POST' });
+            const objectUrl = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = objectUrl;
+            link.download = filename;
+            document.body.append(link);
+            link.click();
+            link.remove();
+            window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+            setNotice('Database backup downloaded. Store it somewhere secure.');
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            setDownloading(false);
+        }
+    }
+
+    return (
+        <>
+            <PageHeading eyebrow="DATABASE / BACKUP" title="Download a database backup." description="Create an on-demand SQL export from the configured PostgreSQL database." actions={<span className="permission-badge editable">SUPER ADMIN ONLY</span>} />
+            <div className="welcome-strip security-notice">
+                <div className="welcome-icon">!</div>
+                <div>
+                    <strong>This export can contain private website and administrator data.</strong>
+                    <p>The SQL file streams to your browser; the Render service does not retain a copy. Keep the downloaded file in secure storage. Automatic backups and restore are not enabled.</p>
+                </div>
+            </div>
+            <section className="card table-card">
+                <div className="card-heading">
+                    <div><span className="card-eyebrow">ON-DEMAND EXPORT</span><h2>PostgreSQL plain SQL</h2></div>
+                    <button className="button-primary" type="button" disabled={downloading} onClick={downloadBackup}>
+                        {downloading ? 'Creating backup…' : 'Download backup'}
+                    </button>
+                </div>
+                <p className="backup-hint">Only a super administrator can start an export. The request is recorded in the security log.</p>
             </section>
         </>
     );

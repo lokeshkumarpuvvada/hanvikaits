@@ -28,6 +28,7 @@ button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 img { display: block; max-width: 100%; }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
 .container { width: min(1160px, calc(100% - 48px)); margin-inline: auto; }
+.home-page { display: flex; flex-direction: column; }
 .status-dot { display: inline-block; width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 14px rgba(74, 222, 128, .7); }
 
 .site-header { position: sticky; z-index: 20; top: 0; border-bottom: 1px solid rgba(133, 129, 231, .23); background: linear-gradient(100deg, rgba(14, 11, 34, .94), rgba(8, 21, 39, .92) 52%, rgba(25, 10, 39, .94)); backdrop-filter: blur(20px); }
@@ -99,6 +100,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .panel-foot { display: flex; justify-content: space-between; gap: 10px; padding: 13px 20px; border-top: 1px solid var(--border); color: #718198; font-family: ui-monospace, monospace; font-size: .55rem; letter-spacing: .09em; }
 
 .section { padding: clamp(70px, 9vw, 112px) 0; }
+.custom-page { min-height: 60vh; padding: clamp(64px, 8vw, 104px) 0; background: radial-gradient(ellipse at 86% 20%, color-mix(in srgb, var(--cyan) 12%, transparent), transparent 32%), var(--bg); }
+.custom-page-content { max-width: 900px; }
+.custom-page-content h1 { margin: 0 0 32px; color: var(--text); font-size: clamp(2.4rem, 5vw, 4rem); line-height: 1.1; }
+.custom-page-content h2, .custom-page-content h3 { margin: 30px 0 10px; color: var(--text); }
+.custom-page-content p, .custom-page-content li { color: var(--muted); line-height: 1.8; }
+.custom-page-content ul { padding-left: 24px; }
 .services-section { background: radial-gradient(ellipse at 12% 34%, rgba(85, 55, 180, .12), transparent 32%), radial-gradient(ellipse at 93% 78%, rgba(28, 132, 175, .1), transparent 28%), linear-gradient(180deg, #0a081a, #0d1024 52%, #0a0a1a); }
 .section-heading { display: flex; align-items: end; justify-content: space-between; gap: 42px; margin-bottom: 38px; }
 .section-heading h2, .estimator-copy h2, .contact-copy h2 { max-width: 680px; font-size: clamp(2rem, 3.7vw, 3.25rem); }

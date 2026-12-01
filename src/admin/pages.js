@@ -1,0 +1,123 @@
+function invalid(message) {
+    const error = new Error(message);
+    error.status = 400;
+    return error;
+}
+
+function text(value, label, maximumLength, allowEmpty) {
+    if (typeof value !== 'string'
+        || (!allowEmpty && value.trim().length === 0)
+        || value.length > maximumLength) {
+        throw invalid(`${label} must be ${allowEmpty ? 'a string' : 'a non-empty string'} under ${maximumLength} characters.`);
+    }
+    return value.trim();
+}
+
+function sanitizePage(input) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) {
+        throw invalid('Page must be a JSON object.');
+    }
+
+    const title = text(input.title, 'Page title', 120);
+    const slug = text(input.slug, 'Page URL', 80).toLowerCase();
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
+        throw invalid('Page URL must use lowercase letters, numbers, and single hyphens.');
+    }
+    if (input.status !== undefined && !['draft', 'published'].includes(input.status)) {
+        throw invalid('Page status must be draft or published.');
+    }
+
+    if (!Array.isArray(input.blocks) || input.blocks.length < 1 || input.blocks.length > 30) {
+        throw invalid('A page must contain between 1 and 30 content blocks.');
+    }
+
+    const blocks = input.blocks.map((block, index) => {
+        if (!block || typeof block !== 'object' || Array.isArray(block)) {
+            throw invalid(`Content block ${index + 1} is invalid.`);
+        }
+
+        if (block.type === 'heading') {
+            if (![2, 3].includes(block.level)) {
+                throw invalid(`Heading ${index + 1} must use level 2 or 3.`);
+            }
+            return {
+                type: 'heading',
+                level: block.level,
+                text: text(block.text, `Heading ${index + 1}`, 180),
+            };
+        }
+
+        if (block.type === 'paragraph') {
+            return {
+                type: 'paragraph',
+                text: text(block.text, `Paragraph ${index + 1}`, 3000),
+            };
+        }
+
+        if (block.type === 'list') {
+            if (!Array.isArray(block.items) || block.items.length < 1 || block.items.length > 30) {
+                throw invalid(`List ${index + 1} must contain between 1 and 30 items.`);
+            }
+            return {
+                type: 'list',
+                items: block.items.map((item, itemIndex) => (
+                    text(item, `List ${index + 1}, item ${itemIndex + 1}`, 300)
+                )),
+            };
+        }
+
+        if (block.type === 'link') {
+            const label = text(block.text, `Link ${index + 1} label`, 120);
+            const url = text(block.url, `Link ${index + 1} URL`, 2048);
+            const isInternal = url.startsWith('/')
+                && !url.startsWith('//')
+                && !url.includes('\\')
+                && !/[\u0000-\u001f\u007f]/.test(url);
+            let isHttps = false;
+            try {
+                const parsed = new URL(url);
+                isHttps = parsed.protocol === 'https:' && !parsed.username && !parsed.password;
+            } catch {
+                isHttps = false;
+            }
+            if (!isInternal && !isHttps) {
+                throw invalid(`Link ${index + 1} must use a site path or HTTPS URL.`);
+            }
+            return { type: 'link', text: label, url };
+        }
+
+        throw invalid(`Content block ${index + 1} has an unsupported type.`);
+    });
+    if (Buffer.byteLength(JSON.stringify(blocks), 'utf8') > 80000) {
+        throw invalid('Page content is too large.');
+    }
+
+    return {
+        title,
+        slug,
+        navLabel: text(input.navLabel, 'Navigation label', 50, true),
+        blocks,
+        status: input.status || 'draft',
+    };
+}
+
+function sanitizeTheme(input) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) {
+        throw invalid('Theme colors are required.');
+    }
+
+    const theme = {};
+    for (const key of ['background', 'surface', 'text', 'accent']) {
+        const value = input[key];
+        if (typeof value !== 'string' || !/^#[0-9a-f]{6}$/i.test(value)) {
+            throw invalid(`Theme ${key} must be a six-digit hex color.`);
+        }
+        theme[key] = value.toLowerCase();
+    }
+    return theme;
+}
+
+module.exports = {
+    sanitizePage,
+    sanitizeTheme,
+};

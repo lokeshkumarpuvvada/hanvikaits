@@ -9,12 +9,21 @@ const site = {
     description: 'Hanvika IT Solutions in Guntur offers professional computer & laptop troubleshooting, networking, firewall setup, VPN, cloud NAS backup, Windows/Linux servers, antivirus, and reliable Computer Annual Maintenance Contracts (AMCs).',
 };
 
+const theme = {
+    background: '#090718',
+    surface: '#11102a',
+    text: '#f3f2ff',
+    accent: '#4de3e5',
+};
+
 const overview = [
     { title: 'Firewall & Cyber Security', description: 'Fortinet, Sophos, IPS/IDS & VPN', serviceId: 'security' },
     { title: 'Office LAN & Tally Sharing', description: 'Centralized Server & Multi-System', serviceId: 'lan-setup' },
     { title: 'Windows & Linux OS/Servers', description: 'Active Directory, DNS, Hyper-V, Ubuntu', serviceId: 'os-server' },
     { title: 'Advanced Networking', description: 'Mesh Wi-Fi, P2P Wireless Links & VPN', serviceId: 'networking' },
 ];
+
+const homeSectionOrder = ['home', 'services', 'freelancing', 'estimator', 'contact'];
 
 const services = [
     {
@@ -247,6 +256,36 @@ const services = [
     },
 ];
 
+const freelancing = {
+    eyebrow: 'INDEPENDENT IT SUPPORT / GUNTUR',
+    title: 'Freelancing',
+    highlight: 'Services & Skills',
+    description: 'Practical IT help for small businesses and offices, from a reliable network setup to everyday system support.',
+    cards: [
+        {
+            icon: 'LAN',
+            title: 'Networking & Wi-Fi',
+            description: 'Office LAN, structured cabling, router and switch setup, mesh Wi-Fi, and secure VPN connections.',
+        },
+        {
+            icon: 'SEC',
+            title: 'Security & Protection',
+            description: 'Firewall configuration, endpoint protection, access controls, and practical security checks for office systems.',
+        },
+        {
+            icon: 'OS',
+            title: 'Windows & Linux',
+            description: 'Desktop and server installation, Active Directory, DNS, file sharing, remote access, and Linux server setup.',
+        },
+        {
+            icon: 'IT',
+            title: 'Troubleshooting & Support',
+            description: 'Help with connectivity, system performance, printers, Tally access, backups, and routine IT maintenance.',
+        },
+    ],
+    contactLabel: 'Discuss an IT project',
+};
+
 const estimator = {
     defaults: {
         systems: 5,
@@ -268,7 +307,10 @@ const estimator = {
 
 module.exports = {
     estimator,
+    freelancing,
+    homeSectionOrder,
     overview,
     services,
     site,
+    theme,
 };
