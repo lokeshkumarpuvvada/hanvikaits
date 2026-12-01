@@ -955,8 +955,8 @@ function ContentManager({ user, setError, setNotice }) {
                 )}
                 {activeContentTab === 'layout' && (
                     <section className="card editor-section">
-                        <div className="card-heading"><div><span className="card-eyebrow">HOMEPAGE / VISUAL BUILDER</span><h2>Arrange homepage sections</h2></div><span className="card-period">Drag to reorder</span></div>
-                        <p className="theme-help">Drag sections into your preferred order. Use the arrow buttons for keyboard-friendly reordering.</p>
+                        <div className="card-heading"><div><span className="card-eyebrow">PUBLIC WEBSITE / NAVIGATION</span><h2>Arrange main menu tabs</h2></div><span className="card-period">Drag to reorder</span></div>
+                        <p className="theme-help">Drag menu tabs into your preferred order. Use the arrow buttons for keyboard-friendly reordering.</p>
                         <div className="home-layout-list">
                             {content.homeSectionOrder.map((section, index) => (
                                 <div
@@ -972,12 +972,12 @@ function ContentManager({ user, setError, setNotice }) {
                                 >
                                     <span className="home-layout-grip" aria-hidden="true">⠿</span>
                                     <div><strong>{{
-                                        home: 'Hero introduction',
+                                        home: 'Home',
                                         services: 'Services',
                                         freelancing: 'Freelancing',
                                         estimator: 'Cost estimator',
                                         contact: 'Contact',
-                                    }[section]}</strong><small>Homepage section</small></div>
+                                    }[section]}</strong><small>Main menu tab</small></div>
                                     <button className="resource-edit-button" type="button" disabled={!canEdit || index === 0} onClick={() => moveHomeSection(section, -1)} aria-label={`Move ${section} up`}>↑</button>
                                     <button className="resource-edit-button" type="button" disabled={!canEdit || index === content.homeSectionOrder.length - 1} onClick={() => moveHomeSection(section, 1)} aria-label={`Move ${section} down`}>↓</button>
                                 </div>
@@ -987,8 +987,8 @@ function ContentManager({ user, setError, setNotice }) {
                 )}
                 {activeContentTab === 'visibility' && (
                     <section className="card editor-section">
-                        <div className="card-heading"><div><span className="card-eyebrow">HOMEPAGE / CONTENT CONTROLS</span><h2>Choose what visitors can see</h2></div><span className="card-period">Section-level visibility</span></div>
-                        <p className="theme-help">Hidden sections are removed from the public homepage and navigation. Your saved content is preserved and can be shown again at any time.</p>
+                        <div className="card-heading"><div><span className="card-eyebrow">PUBLIC WEBSITE / PAGE CONTROLS</span><h2>Choose which pages visitors can see</h2></div><span className="card-period">Page-level visibility</span></div>
+                        <p className="theme-help">Hidden pages are removed from the main menu and their public routes return a not-found page. Your saved content is preserved and can be shown again at any time.</p>
                         <div className="checkbox-editor">
                             {content.homeSectionOrder.map((section) => (
                                 <label key={section}>
@@ -999,12 +999,12 @@ function ContentManager({ user, setError, setNotice }) {
                                         onChange={(event) => updateHomeSectionVisibility(section, event.target.checked)}
                                     />
                                     Show {{
-                                        home: 'hero introduction',
+                                        home: 'home page',
                                         services: 'services',
                                         freelancing: 'freelancing',
                                         estimator: 'cost estimator',
                                         contact: 'contact section',
-                                    }[section]} on the public homepage
+                                    }[section]} in the main menu
                                 </label>
                             ))}
                         </div>

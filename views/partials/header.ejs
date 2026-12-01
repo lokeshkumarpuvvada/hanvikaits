@@ -1,3 +1,15 @@
+<%
+    const sectionTabs = {
+        home: { id: 'home', label: 'Home', href: '/', visible: homeSectionVisibility.home },
+        services: { id: 'services', label: 'Services', href: '/services', visible: homeSectionVisibility.services },
+        freelancing: { id: 'freelancing', label: 'Freelancing', href: '/freelancing', visible: homeSectionVisibility.freelancing },
+        estimator: { id: 'estimator', label: 'Cost estimator', href: '/estimator', visible: homeSectionVisibility.estimator },
+        contact: { id: 'contact', label: 'Contact', href: '/contact', visible: homeSectionVisibility.contact },
+    };
+    const orderedSectionTabs = (homeSectionOrder || Object.keys(sectionTabs))
+        .map(function (section) { return sectionTabs[section]; })
+        .filter(function (tab) { return tab && tab.visible; });
+%>
 <header class="site-header">
     <div class="topline">
         <div class="container topline-inner">
@@ -11,10 +23,9 @@
             <span class="brand-copy"><strong>HANVIKA</strong><small>IT SOLUTIONS</small></span>
         </a>
         <nav class="desktop-nav" aria-label="Main navigation">
-            <% if (homeSectionVisibility.services) { %><a href="<%= isCustomPage ? '/#services' : '#services' %>">Services</a><% } %>
-            <% if (homeSectionVisibility.freelancing) { %><a href="<%= isCustomPage ? '/#freelancing' : '#freelancing' %>">Freelancing</a><% } %>
-            <% if (homeSectionVisibility.estimator) { %><a href="<%= isCustomPage ? '/#estimator' : '#estimator' %>">Cost estimator</a><% } %>
-            <% if (homeSectionVisibility.contact) { %><a href="<%= isCustomPage ? '/#contact' : '#contact' %>">Contact</a><% } %>
+            <% orderedSectionTabs.forEach(function (tab) { %>
+                <a href="<%= tab.href %>"<% if (currentSection === tab.id) { %> aria-current="page"<% } %>><%= tab.label %></a>
+            <% }); %>
             <% (pages || []).filter(function (page) { return page.navLabel; }).forEach(function (page) { %>
                 <a href="/pages/<%= page.slug %>"><%= page.navLabel %></a>
             <% }); %>
@@ -25,13 +36,14 @@
         </button>
     </div>
     <nav class="mobile-nav" id="mobile-menu" aria-label="Mobile navigation" hidden>
-        <% if (homeSectionVisibility.services) { %><a href="<%= isCustomPage ? '/#services' : '#services' %>">All services</a><% } %>
-        <% navigationServices.forEach(function (service) { %>
-            <a href="<%= isCustomPage ? `/#${service.id}` : `#${service.id}` %>"><%= service.navLabel %></a>
+        <% orderedSectionTabs.forEach(function (tab) { %>
+            <a href="<%= tab.href %>"<% if (currentSection === tab.id) { %> aria-current="page"<% } %>><%= tab.label %></a>
+            <% if (tab.id === 'services') { %>
+                <% (navigationServices || []).forEach(function (service) { %>
+                    <a href="/services#<%= service.id %>"><%= service.navLabel %></a>
+                <% }); %>
+            <% } %>
         <% }); %>
-        <% if (homeSectionVisibility.freelancing) { %><a href="<%= isCustomPage ? '/#freelancing' : '#freelancing' %>">Freelancing</a><% } %>
-        <% if (homeSectionVisibility.estimator) { %><a href="<%= isCustomPage ? '/#estimator' : '#estimator' %>">Cost estimator</a><% } %>
-        <% if (homeSectionVisibility.contact) { %><a href="<%= isCustomPage ? '/#contact' : '#contact' %>">Contact</a><% } %>
         <% (pages || []).filter(function (page) { return page.navLabel; }).forEach(function (page) { %>
             <a href="/pages/<%= page.slug %>"><%= page.navLabel %></a>
         <% }); %>

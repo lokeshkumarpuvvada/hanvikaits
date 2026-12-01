@@ -1,6 +1,6 @@
 <%- include('partials/head', { site: site, pageTitle: pageTitle, assetsVersion: assetsVersion, canonicalUrl: canonicalUrl }) %>
 <body>
-    <%- include('partials/header', { site: site, navigationServices: navigationServices, homeSectionVisibility: homeSectionVisibility, pages: pages, isCustomPage: isCustomPage }) %>
+    <%- include('partials/header', { site: site, navigationServices: navigationServices, homeSectionVisibility: homeSectionVisibility, homeSectionOrder: homeSectionOrder, pages: pages, currentSection: currentSection }) %>
 
     <main class="custom-page">
         <article class="container custom-page-content">

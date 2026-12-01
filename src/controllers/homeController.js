@@ -3,6 +3,13 @@ const { getPool } = require('../admin/database');
 const { sanitizeHomeSectionOrder, sanitizeHomeSectionVisibility } = require('../admin/content');
 const { sanitizePage, sanitizeTheme } = require('../admin/pages');
 
+const sectionPages = {
+    services: { path: '/services', title: 'Services' },
+    freelancing: { path: '/freelancing', title: 'Freelancing' },
+    estimator: { path: '/estimator', title: 'Cost Estimator' },
+    contact: { path: '/contact', title: 'Contact' },
+};
+
 async function loadSiteData() {
     if (!process.env.DATABASE_URL) {
         return siteData;
@@ -42,17 +49,62 @@ async function loadNavigationPages() {
 
 function showHome(req, res, next) {
     Promise.all([loadSiteData(), loadNavigationPages()])
-        .then(([content, pages]) => res.render('home', {
-            ...content,
-            pages,
-            navigationServices: content.homeSectionVisibility.services ? content.services : [],
-            footerServices: content.homeSectionVisibility.services ? content.services : [],
-            isCustomPage: false,
-            canonicalUrl: `${content.site.baseUrl}/`,
-            pageTitle: `${content.site.name} | IT Infrastructure & Support in Guntur`,
-            currentYear: new Date().getFullYear(),
-        }))
+        .then(([content, pages]) => {
+            if (!content.homeSectionVisibility.home) {
+                return res.status(404).render('404', {
+                    site: content.site,
+                    pageTitle: 'Page not found | Hanvika IT Solutions',
+                });
+            }
+
+            return res.render('home', {
+                ...content,
+                pages,
+                navigationServices: content.homeSectionVisibility.services ? content.services : [],
+                footerServices: content.homeSectionVisibility.services ? content.services : [],
+                isCustomPage: false,
+                showSection: 'home',
+                currentSection: 'home',
+                canonicalUrl: `${content.site.baseUrl}/`,
+                pageTitle: `${content.site.name} | IT Infrastructure & Support in Guntur`,
+                currentYear: new Date().getFullYear(),
+            });
+        })
         .catch(next);
+}
+
+function showSectionPage(section) {
+    const sectionPage = sectionPages[section];
+    if (!sectionPage) {
+        throw new Error(`Unknown website section "${section}".`);
+    }
+
+    return async (req, res, next) => {
+        try {
+            const [content, pages] = await Promise.all([loadSiteData(), loadNavigationPages()]);
+            if (!content.homeSectionVisibility[section]) {
+                return res.status(404).render('404', {
+                    site: content.site,
+                    pageTitle: 'Page not found | Hanvika IT Solutions',
+                });
+            }
+
+            return res.render('home', {
+                ...content,
+                pages,
+                navigationServices: content.homeSectionVisibility.services ? content.services : [],
+                footerServices: content.homeSectionVisibility.services ? content.services : [],
+                isCustomPage: false,
+                showSection: section,
+                currentSection: section,
+                canonicalUrl: `${content.site.baseUrl}${sectionPage.path}`,
+                pageTitle: `${sectionPage.title} | ${content.site.name}`,
+                currentYear: new Date().getFullYear(),
+            });
+        } catch (error) {
+            return next(error);
+        }
+    };
 }
 
 async function showCustomPage(req, res, next) {
@@ -89,6 +141,7 @@ async function showCustomPage(req, res, next) {
             navigationServices: content.homeSectionVisibility.services ? content.services : [],
             footerServices: content.homeSectionVisibility.services ? content.services : [],
             isCustomPage: true,
+            currentSection: null,
             canonicalUrl: `${content.site.baseUrl}/pages/${page.slug}`,
             pageTitle: `${page.title} | ${content.site.name}`,
             currentYear: new Date().getFullYear(),
@@ -121,5 +174,6 @@ module.exports = {
     showCustomPage,
     showHealth,
     showHome,
+    showSectionPage,
     showThemeCss,
 };

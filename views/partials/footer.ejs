@@ -11,7 +11,7 @@
             <h2 class="footer-heading">Services</h2>
             <ul class="footer-links">
                 <% services.forEach(function (service) { %>
-                    <li><a href="#<%= service.id %>"><%= service.navLabel %></a></li>
+                    <li><a href="/services#<%= service.id %>"><%= service.navLabel %></a></li>
                 <% }); %>
             </ul>
         </div><% } %>
@@ -19,6 +19,9 @@
             <h2 class="footer-heading">Contact</h2>
             <p><%= site.location %></p>
             <a href="tel:<%= site.phoneLink %>"><%= site.phone %></a>
+            <% if (homeSectionVisibility.contact) { %>
+                <a href="/contact">Contact form</a>
+            <% } %>
             <a href="https://wa.me/<%= site.whatsappNumber %>" target="_blank" rel="noopener noreferrer">WhatsApp support</a>
         </div>
     </div>

@@ -6,20 +6,40 @@ const {
     showCustomPage,
     showHealth,
     showHome,
+    showSectionPage,
     showThemeCss,
 } = require('../controllers/homeController');
 
 const router = express.Router();
 
-router.get('/', asyncHandler(async (req, res, next) => {
-    if (process.env.DATABASE_URL) {
-        try {
-            await getPool().query('INSERT INTO page_views (path) VALUES ($1)', ['/']);
-        } catch (error) {
-            console.error('Page-view analytics could not be recorded:', error);
-        }
+async function recordPageView(path) {
+    if (!process.env.DATABASE_URL) return;
+    try {
+        await getPool().query('INSERT INTO page_views (path) VALUES ($1)', [path]);
+    } catch (error) {
+        console.error('Page-view analytics could not be recorded:', error);
     }
-    showHome(req, res, next);
+}
+
+router.get('/', asyncHandler(async (req, res, next) => {
+    await recordPageView('/');
+    return showHome(req, res, next);
+}));
+router.get('/services', asyncHandler(async (req, res, next) => {
+    await recordPageView('/services');
+    return showSectionPage('services')(req, res, next);
+}));
+router.get('/freelancing', asyncHandler(async (req, res, next) => {
+    await recordPageView('/freelancing');
+    return showSectionPage('freelancing')(req, res, next);
+}));
+router.get('/estimator', asyncHandler(async (req, res, next) => {
+    await recordPageView('/estimator');
+    return showSectionPage('estimator')(req, res, next);
+}));
+router.get('/contact', asyncHandler(async (req, res, next) => {
+    await recordPageView('/contact');
+    return showSectionPage('contact')(req, res, next);
 }));
 router.get('/healthz', showHealth);
 router.get('/site-theme.css', asyncHandler(showThemeCss));

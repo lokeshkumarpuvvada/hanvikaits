@@ -5,7 +5,7 @@ const site = {
     whatsappNumber: '919885138489',
     location: 'Guntur - 522002, Andhra Pradesh, India',
     serviceArea: 'Guntur & Surrounding Regions across Andhra Pradesh',
-    baseUrl: 'https://hanvika-it-solutions.onrender.com',
+    baseUrl: 'https://hanvikaits.onrender.com',
     description: 'Hanvika IT Solutions in Guntur offers professional computer & laptop troubleshooting, networking, firewall setup, VPN, cloud NAS backup, Windows/Linux servers, antivirus, and reliable Computer Annual Maintenance Contracts (AMCs).',
 };
 

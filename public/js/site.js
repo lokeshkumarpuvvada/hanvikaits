@@ -79,7 +79,12 @@
     if (contactForm) {
         const status = document.getElementById('contact-status');
         const phoneInput = contactForm.elements.phone;
+        const serviceSelect = contactForm.elements.service;
         const submitInquiry = contactForm.querySelector('[data-inquiry-submit]');
+        const requestedService = new URLSearchParams(window.location.search).get('service');
+        if (requestedService && Array.from(serviceSelect.options).some((option) => option.value === requestedService)) {
+            serviceSelect.value = requestedService;
+        }
 
         contactForm.addEventListener('input', () => {
             phoneInput.setCustomValidity('');
@@ -128,20 +133,6 @@
             }
         });
     }
-
-    document.querySelectorAll('[data-service-request]').forEach((link) => {
-        link.addEventListener('click', () => {
-            const serviceSelect = document.querySelector('#contact-form select[name="service"]');
-            if (serviceSelect) {
-                serviceSelect.value = link.dataset.serviceRequest;
-            }
-
-            const serviceDialog = link.closest('[data-service-dialog]');
-            if (serviceDialog) {
-                serviceDialog.close();
-            }
-        });
-    });
 
     document.querySelectorAll('[data-open-service]').forEach((button) => {
         const serviceDialog = document.getElementById(`service-dialog-${button.dataset.openService}`);

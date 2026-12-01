@@ -23,6 +23,8 @@ test('public custom pages escape authored text instead of rendering HTML', async
         navigationServices: siteData.services,
         footerServices: siteData.services,
         homeSectionVisibility: siteData.homeSectionVisibility,
+        homeSectionOrder: siteData.homeSectionOrder,
+        currentSection: null,
         pages: [],
         isCustomPage: true,
         page: {
@@ -48,7 +50,10 @@ test('homepage section visibility removes hidden service content from the public
         homeSectionVisibility: visibility,
         navigationServices: [],
         footerServices: [],
+        homeSectionOrder: siteData.homeSectionOrder,
         pages: [],
+        showSection: 'home',
+        currentSection: 'home',
         isCustomPage: false,
         canonicalUrl: `${siteData.site.baseUrl}/`,
         pageTitle: 'Hanvika',
@@ -59,9 +64,9 @@ test('homepage section visibility removes hidden service content from the public
     assert.doesNotMatch(html, /data-home-section="services"/);
     assert.doesNotMatch(html, /id="service-dialog-/);
     assert.doesNotMatch(html, /Firewall &amp; Cyber Security/);
-    assert.match(html, /data-home-section="contact"/);
-    assert.match(html, /General IT support/);
-    assert.doesNotMatch(html, /href="#services"/);
+    assert.doesNotMatch(html, /data-home-section="contact"/);
+    assert.match(html, /href="\/contact"/);
+    assert.doesNotMatch(html, /href="\/services"/);
 });
 
 test('renders the website, serves public assets, and exposes health and 404 routes', async (t) => {
@@ -89,46 +94,81 @@ test('renders the website, serves public assets, and exposes health and 404 rout
 
     const html = await homeResponse.text();
     assert.match(html, /Complete Networking/);
-    assert.match(html, /id="estimate-form"/);
-    assert.match(html, /id="contact-form"/);
-    assert.match(html, /<a href="#freelancing">Freelancing<\/a>/);
-    assert.match(html, /<section class="section freelancing-section" id="freelancing" data-home-section="freelancing">/);
+    assert.match(html, /<a href="\/services">Services<\/a>/);
+    assert.match(html, /<a href="\/freelancing">Freelancing<\/a>/);
+    assert.match(html, /<a href="\/estimator">Cost estimator<\/a>/);
+    assert.match(html, /<a href="\/contact">Contact<\/a>/);
+    assert.doesNotMatch(html, /id="estimate-form"/);
+    assert.doesNotMatch(html, /id="contact-form"/);
+    assert.doesNotMatch(html, /data-home-section="services"/);
     assert.match(html, new RegExp(site.phone.replace(/[+]/g, '\\+')));
-    assert.match(html, /Custom service illustrations/);
     assert.match(html, /href="\/site-theme\.css"/);
-    assert.match(html, /id="image-lightbox"/);
-    assert.match(html, /data-lightbox-previous/);
-    assert.match(html, /data-lightbox-next/);
-    const freelancingSection = html.match(/<section class="section freelancing-section" id="freelancing" data-home-section="freelancing">([\s\S]*?)<\/section>/);
-    assert.ok(freelancingSection, 'Expected a Freelancing section');
-    assert.match(freelancingSection[1], /Networking &amp; Wi-Fi/);
-    assert.match(freelancingSection[1], /Security &amp; Protection/);
-    assert.match(freelancingSection[1], /Windows &amp; Linux/);
-    assert.match(freelancingSection[1], /Troubleshooting &amp; Support/);
-    assert.doesNotMatch(freelancingSection[1], /₹|INR|price|pricing|cost/i);
     const cssAsset = html.match(/href="\/css\/site\.css\?v=([a-f0-9]{12})"/);
     const jsAsset = html.match(/src="\/js\/site\.js\?v=([a-f0-9]{12})"/);
     assert.ok(cssAsset, 'Expected a versioned stylesheet URL');
     assert.ok(jsAsset, 'Expected a versioned JavaScript URL');
     assert.equal(cssAsset[1], jsAsset[1], 'Expected matching asset versions');
 
+    const servicesResponse = await fetch(`${baseUrl}/services`);
+    assert.equal(servicesResponse.status, 200);
+    const servicesHtml = await servicesResponse.text();
+    assert.match(servicesHtml, /<title>Services \| Hanvika IT Solutions<\/title>/);
+    assert.match(servicesHtml, /href="https:\/\/hanvikaits\.onrender\.com\/services"/);
+    assert.match(servicesHtml, /<a href="\/services" aria-current="page">Services<\/a>/);
+    assert.match(servicesHtml, /id="image-lightbox"/);
+    assert.match(servicesHtml, /data-lightbox-previous/);
+    assert.match(servicesHtml, /data-lightbox-next/);
+    assert.match(servicesHtml, /\/contact\?service=/);
+
     for (const service of services) {
-        assert.ok(html.includes(escapeHtml(service.title)), `Expected service "${service.title}" in the page`);
-        assert.ok(html.includes(`id="service-dialog-${service.id}"`), `Expected a details dialog for "${service.title}"`);
+        assert.ok(servicesHtml.includes(escapeHtml(service.title)), `Expected service "${service.title}" on the Services page`);
+        assert.ok(servicesHtml.includes(`id="service-dialog-${service.id}"`), `Expected a details dialog for "${service.title}"`);
         for (const feature of service.features) {
-            assert.ok(html.includes(escapeHtml(feature.title)), `Expected feature "${feature.title}" in the page`);
+            assert.ok(servicesHtml.includes(escapeHtml(feature.title)), `Expected feature "${feature.title}" on the Services page`);
             if (feature.description) {
-                assert.ok(html.includes(escapeHtml(feature.description)), `Expected details for "${feature.title}" in the page`);
+                assert.ok(servicesHtml.includes(escapeHtml(feature.description)), `Expected details for "${feature.title}" on the Services page`);
             }
             for (const item of feature.items || []) {
-                assert.ok(html.includes(escapeHtml(item)), `Expected item "${item}" in the page`);
+                assert.ok(servicesHtml.includes(escapeHtml(item)), `Expected item "${item}" on the Services page`);
             }
         }
         for (const image of service.images) {
-            assert.ok(html.includes(`/images/${image.image}`), `Expected an image for "${service.title}"`);
-            assert.ok(html.includes(escapeHtml(image.alt)), `Expected accessible image text for "${service.title}"`);
+            assert.ok(servicesHtml.includes(`/images/${image.image}`), `Expected an image for "${service.title}"`);
+            assert.ok(servicesHtml.includes(escapeHtml(image.alt)), `Expected accessible image text for "${service.title}"`);
         }
     }
+    assert.doesNotMatch(servicesHtml, /id="estimate-form"|id="contact-form"|data-home-section="freelancing"/);
+
+    const freelancingResponse = await fetch(`${baseUrl}/freelancing`);
+    assert.equal(freelancingResponse.status, 200);
+    const freelancingHtml = await freelancingResponse.text();
+    assert.match(freelancingHtml, /<title>Freelancing \| Hanvika IT Solutions<\/title>/);
+    assert.match(freelancingHtml, /href="https:\/\/hanvikaits\.onrender\.com\/freelancing"/);
+    assert.match(freelancingHtml, /data-home-section="freelancing"/);
+    assert.match(freelancingHtml, /Networking &amp; Wi-Fi/);
+    assert.match(freelancingHtml, /Security &amp; Protection/);
+    assert.match(freelancingHtml, /Windows &amp; Linux/);
+    assert.match(freelancingHtml, /Troubleshooting &amp; Support/);
+    const freelancingSection = freelancingHtml.match(/<section class="section freelancing-section" id="freelancing" data-home-section="freelancing">([\s\S]*?)<\/section>/);
+    assert.ok(freelancingSection, 'Expected a Freelancing section');
+    assert.doesNotMatch(freelancingSection[1], /₹|INR|price|pricing|cost/i);
+    assert.doesNotMatch(freelancingHtml, /id="estimate-form"|id="contact-form"/);
+
+    const estimatorResponse = await fetch(`${baseUrl}/estimator`);
+    assert.equal(estimatorResponse.status, 200);
+    const estimatorHtml = await estimatorResponse.text();
+    assert.match(estimatorHtml, /<title>Cost Estimator \| Hanvika IT Solutions<\/title>/);
+    assert.match(estimatorHtml, /href="https:\/\/hanvikaits\.onrender\.com\/estimator"/);
+    assert.match(estimatorHtml, /id="estimate-form"/);
+    assert.doesNotMatch(estimatorHtml, /id="contact-form"|data-home-section="services"/);
+
+    const contactResponse = await fetch(`${baseUrl}/contact?service=Cyber%20Security`);
+    assert.equal(contactResponse.status, 200);
+    const contactHtml = await contactResponse.text();
+    assert.match(contactHtml, /<title>Contact \| Hanvika IT Solutions<\/title>/);
+    assert.match(contactHtml, /href="https:\/\/hanvikaits\.onrender\.com\/contact"/);
+    assert.match(contactHtml, /id="contact-form"/);
+    assert.doesNotMatch(contactHtml, /id="estimate-form"|data-home-section="services"/);
 
     assert.doesNotMatch(html, /<script[^>]+src="https?:\/\//);
 
@@ -157,6 +197,10 @@ test('renders the website, serves public assets, and exposes health and 404 rout
     const themeCss = await themeResponse.text();
     assert.match(themeCss, /--cyan:#4de3e5/);
     assert.match(themeCss, /\[data-home-section="home"\]\{order:0\}/);
+
+    const missingSectionResponse = await fetch(`${baseUrl}/missing-section`);
+    assert.equal(missingSectionResponse.status, 404);
+    assert.match(await missingSectionResponse.text(), /ERROR \/ 404/);
 
     const missingPageResponse = await fetch(`${baseUrl}/pages/not-created`);
     assert.equal(missingPageResponse.status, 404);

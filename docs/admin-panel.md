@@ -24,12 +24,12 @@ must remain available and keep its existing Render address.
 ## Architecture and current status
 
 - **Public website:** Express/EJS in the repository root; currently deployed at
-  `https://hanvika-it-solutions.onrender.com`.
+  `https://hanvikaits.onrender.com`.
 - **Admin frontend:** separate Next.js application in `admin/`.
 - **Admin API:** Express endpoints under `/api/admin` on the existing website
   service.
 - **Browser URL:** production dashboard is intended to appear at
-  `https://hanvika-it-solutions.onrender.com/admin`. The Express app proxies
+  `https://hanvikaits.onrender.com/admin`. The Express app proxies
   this path to the separate Next.js service so browser requests and the
   HttpOnly session cookie stay same-origin.
 - **Persistent data:** PostgreSQL stores edited content, admin accounts, page
@@ -43,8 +43,10 @@ must remain available and keep its existing Render address.
   area/location, homepage quick links, service navigation labels/titles/
   summaries/feature groups, approved illustration selection/alt text, and
   estimator defaults/rates, and the Freelancing section heading, introduction,
-  cards, and contact link label are editable. Homepage sections can be
-  reordered and individually shown/hidden; hidden content is retained.
+  cards, and contact link label are editable. The Home, Services, Freelancing,
+  Cost Estimator, and Contact pages have dedicated routes. Their main-menu
+  tabs can be reordered and individually shown/hidden; hidden content is
+  retained.
   Custom-page blocks can also be reordered. The public EJS page renders those
   saved values when PostgreSQL is configured. Admins can create pages from
   templates, save drafts, preview them in the editor, and publish them to
@@ -56,6 +58,8 @@ must remain available and keep its existing Render address.
   tables and columns at runtime. It never exposes arbitrary tables by default.
 - **Database backups:** a super administrator can request a plain SQL export
   streamed to the browser. The Render service does not retain the dump.
+  Verified TLS uses Node's trusted CA roots unless `DATABASE_SSL_CA` provides
+  an explicit provider certificate.
   Scheduled backups, external backup storage, and restore are not implemented.
 - **Not included:** uploading arbitrary image files, logging WhatsApp messages
   as leads (the current form only opens WhatsApp), and editing fixed interface
@@ -333,8 +337,8 @@ adds its permission to the built-in super-administrator role.
 | Variable | Used by | Purpose |
 |---|---|---|
 | `DATABASE_URL` | Express/API and setup scripts | PostgreSQL connection string |
-| `DATABASE_SSL=true` | Express/API and setup scripts | Enable verified TLS when required by the provider |
-| `DATABASE_SSL_CA` | Express/API and setup scripts | Optional trusted CA certificate |
+| `DATABASE_SSL=true` | Express/API and setup scripts | Enable verified TLS; database backups use Node's trusted CA roots |
+| `DATABASE_SSL_CA` | Express/API and setup scripts | Optional provider CA certificate for verified TLS |
 | `JWT_SECRET` | Express/API | Random signing key of at least 32 bytes |
 | `ADMIN_ORIGIN` | Express/API | Exact browser origin allowed to sign in and make admin changes |
 | `ADMIN_APP_URL` | Express website | HTTPS origin of the separately deployed Next.js service |
@@ -456,16 +460,16 @@ for those commands on Render.
    set **Root Directory** to `admin`, **Build Command** to
    `npm ci && npm run build`, and **Start Command** to `node server.js`. Use a
    free plan if currently available. Set
-   `NEXT_PUBLIC_API_URL=https://hanvika-it-solutions.onrender.com` and
+   `NEXT_PUBLIC_API_URL=https://hanvikaits.onrender.com` and
    `NEXT_BASE_PATH=/admin`; deploy and copy the new service's HTTPS origin.
 5. **Configure the existing website/API service:** set `DATABASE_URL`,
    `DATABASE_SSL=true` when needed, a newly generated `JWT_SECRET`,
-   `ADMIN_ORIGIN=https://hanvika-it-solutions.onrender.com`, `ADMIN_APP_URL`
+   `ADMIN_ORIGIN=https://hanvikaits.onrender.com`, `ADMIN_APP_URL`
    to the new admin service's HTTPS origin, and the Gmail API OAuth variables
    listed above. These email settings belong on the website/API service, not
    only the Next.js service.
 6. Save and redeploy both services. Open
-   `https://hanvika-it-solutions.onrender.com/admin`. The domain remains the
+   `https://hanvikaits.onrender.com/admin`. The domain remains the
    existing Render subdomain; no purchased custom domain is required.
 
 If GitHub is not used as the code host, create an account with a platform that

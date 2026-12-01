@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://hanvika-it-solutions.onrender.com/sitemap.xml
+Sitemap: https://hanvikaits.onrender.com/sitemap.xml

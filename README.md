@@ -27,11 +27,13 @@ npm test
 ## Render
 
 The public website is deployed at
-[`https://hanvika-it-solutions.onrender.com`](https://hanvika-it-solutions.onrender.com).
+[`https://hanvikaits.onrender.com`](https://hanvikaits.onrender.com).
 The root `render.yaml` contains the Node web service and health-check settings.
 
 ## Website structure
 
+- `/` — landing page
+- `/services`, `/freelancing`, `/estimator`, `/contact` — dedicated website pages
 - `src/routes` and `src/controllers` — website routes and page rendering
 - `src/data` — business details, services, and estimator values
 - `views` — EJS pages and shared website layout

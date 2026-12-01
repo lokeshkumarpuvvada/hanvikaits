@@ -1,9 +1,9 @@
 <%- include('partials/head', { site: site, pageTitle: pageTitle, assetsVersion: assetsVersion }) %>
 <body>
-    <%- include('partials/header', { site: site, navigationServices: navigationServices, homeSectionVisibility: homeSectionVisibility }) %>
+    <%- include('partials/header', { site: site, navigationServices: navigationServices, homeSectionVisibility: homeSectionVisibility, homeSectionOrder: homeSectionOrder, pages: pages, currentSection: currentSection }) %>
 
     <main class="home-page">
-        <% if (homeSectionVisibility.home) { %><section class="hero" id="home" data-home-section="home">
+        <% if (homeSectionVisibility.home && showSection === 'home') { %><section class="hero" id="home" data-home-section="home">
             <div class="container hero-grid">
                 <div class="hero-copy">
                     <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span> OFFICIAL IT & INFRASTRUCTURE PARTNER IN GUNTUR</p>
@@ -33,9 +33,9 @@
                             <span>Guntur, Andhra Pradesh</span>
                         </div>
                         <div class="signal-line"><span></span></div>
-                        <% if (homeSectionVisibility.services) { %><div class="capability-list">
+                        <% if (homeSectionVisibility.services && showSection === 'home') { %><div class="capability-list">
                             <% overview.forEach(function (item, index) { %>
-                                <a class="capability" href="#<%= item.serviceId %>">
+                                <a class="capability" href="/services#<%= item.serviceId %>">
                                     <span class="capability-index">0<%= index + 1 %></span>
                                     <span><strong><%= item.title %></strong><small><%= item.description %></small></span>
                                     <span class="capability-arrow" aria-hidden="true">↗</span>
@@ -50,7 +50,7 @@
             <div class="hero-orbit hero-orbit-two" aria-hidden="true"></div>
         </section><% } %>
 
-        <% if (homeSectionVisibility.services) { %><section class="section services-section" id="services" data-home-section="services">
+        <% if (homeSectionVisibility.services && showSection === 'services') { %><section class="section services-section" id="services" data-home-section="services">
             <div class="container">
                 <div class="section-heading">
                     <div>
@@ -125,7 +125,11 @@
                                             </section>
                                         <% }); %>
                                     </div>
-                                    <a class="text-link" href="#contact" data-service-request="<%= service.title %>">Discuss this service <span aria-hidden="true">→</span></a>
+                                    <% if (homeSectionVisibility.contact) { %>
+                                        <a class="text-link" href="/contact?service=<%= encodeURIComponent(service.title) %>">Discuss this service <span aria-hidden="true">→</span></a>
+                                    <% } else { %>
+                                        <a class="text-link" href="https://wa.me/<%= site.whatsappNumber %>" target="_blank" rel="noopener noreferrer">Discuss this service <span aria-hidden="true">→</span></a>
+                                    <% } %>
                                 </div>
                             </div>
                         </div>
@@ -151,7 +155,7 @@
             </div>
         </dialog><% } %>
 
-        <% if (homeSectionVisibility.freelancing) { %><section class="section freelancing-section" id="freelancing" data-home-section="freelancing">
+        <% if (homeSectionVisibility.freelancing && showSection === 'freelancing') { %><section class="section freelancing-section" id="freelancing" data-home-section="freelancing">
             <div class="container">
                 <div class="section-heading">
                     <div>
@@ -169,11 +173,11 @@
                         </article>
                     <% }); %>
                 </div>
-                <% if (homeSectionVisibility.contact) { %><a class="text-link freelancing-contact" href="#contact"><% } else { %><a class="text-link freelancing-contact" href="https://wa.me/<%= site.whatsappNumber %>" target="_blank" rel="noopener noreferrer"><% } %><%= freelancing.contactLabel %> <span aria-hidden="true">→</span></a>
+                <% if (homeSectionVisibility.contact) { %><a class="text-link freelancing-contact" href="/contact"><% } else { %><a class="text-link freelancing-contact" href="https://wa.me/<%= site.whatsappNumber %>" target="_blank" rel="noopener noreferrer"><% } %><%= freelancing.contactLabel %> <span aria-hidden="true">→</span></a>
             </div>
         </section><% } %>
 
-        <% if (homeSectionVisibility.estimator) { %><section class="section estimator-section" id="estimator" data-home-section="estimator">
+        <% if (homeSectionVisibility.estimator && showSection === 'estimator') { %><section class="section estimator-section" id="estimator" data-home-section="estimator">
             <div class="container estimator-grid">
                 <div class="estimator-copy">
                     <p class="eyebrow">COST ESTIMATOR / INR</p>
@@ -215,7 +219,7 @@
             </div>
         </section><% } %>
 
-        <% if (homeSectionVisibility.contact) { %><section class="section contact-section" id="contact" data-home-section="contact">
+        <% if (homeSectionVisibility.contact && showSection === 'contact') { %><section class="section contact-section" id="contact" data-home-section="contact">
             <div class="container contact-grid">
                 <div class="contact-copy">
                     <p class="eyebrow">CONTACT US / GUNTUR</p>
