@@ -17,11 +17,11 @@ const {
 const {
     asyncHandler,
     authenticate,
-    requireRoles,
+    requirePermissions,
     requireSameOrigin,
 } = require('./middleware');
+const { normalizeRoleData, PERMISSION_CATALOG } = require('./roles');
 const {
-    ROLES,
     clearAuthCookie,
     generateLoginCode,
     hashEmailChangeCode,
@@ -520,7 +520,7 @@ router.post('/profile/email/verify-code', authenticate, accountSecurityLimiter, 
     return res.json({ user: updated.user });
 }));
 
-router.post('/backups/download', requireSameOrigin, authenticate, requireRoles('super_admin'), asyncHandler(async (req, res) => {
+router.post('/backups/download', requireSameOrigin, authenticate, requirePermissions('backups.manage'), asyncHandler(async (req, res) => {
     if (backupInProgress) {
         const error = new Error('A database backup is already in progress. Try again shortly.');
         error.status = 409;
@@ -552,7 +552,7 @@ router.post('/backups/download', requireSameOrigin, authenticate, requireRoles('
     }
 }));
 
-router.get('/dashboard', authenticate, requireRoles('super_admin', 'admin', 'editor', 'viewer'), asyncHandler(async (req, res) => {
+router.get('/dashboard', authenticate, requirePermissions('dashboard.view'), asyncHandler(async (req, res) => {
     const pool = getPool();
     const daysValue = Number.parseInt(req.query.days, 10);
     const days = [7, 30, 90].includes(daysValue) ? daysValue : 30;
@@ -594,7 +594,7 @@ router.get('/dashboard', authenticate, requireRoles('super_admin', 'admin', 'edi
     });
 }));
 
-router.get('/content', authenticate, requireRoles('super_admin', 'admin', 'editor', 'viewer'), asyncHandler(async (req, res) => {
+router.get('/content', authenticate, requirePermissions('content.view'), asyncHandler(async (req, res) => {
     const result = await getPool().query(
         'SELECT payload, updated_at FROM site_content WHERE id = $1',
         ['main'],
@@ -612,19 +612,19 @@ router.get('/content', authenticate, requireRoles('super_admin', 'admin', 'edito
     });
 }));
 
-router.get('/resources', authenticate, requireRoles('super_admin', 'admin', 'editor', 'viewer'), asyncHandler(async (req, res) => {
+router.get('/resources', authenticate, requirePermissions('resources.view'), asyncHandler(async (req, res) => {
     const resources = await discoverResources(getPool());
     res.json({ resources });
 }));
 
-router.get('/resources/:resourceId', authenticate, requireRoles('super_admin', 'admin', 'editor', 'viewer'), asyncHandler(async (req, res) => {
+router.get('/resources/:resourceId', authenticate, requirePermissions('resources.view'), asyncHandler(async (req, res) => {
     const pool = getPool();
     const resource = await getResource(pool, req.params.resourceId);
     const rows = await readResourceRows(pool, resource);
     res.json({ resource, rows });
 }));
 
-router.put('/resources/:resourceId/:rowId', authenticate, requireRoles('super_admin', 'admin', 'editor'), asyncHandler(async (req, res) => {
+router.put('/resources/:resourceId/:rowId', authenticate, requirePermissions('resources.edit'), asyncHandler(async (req, res) => {
     const pool = getPool();
     const resource = await getResource(pool, req.params.resourceId);
     const statement = buildUpdateStatement(resource, req.params.rowId, req.body && req.body.updates);
@@ -645,7 +645,7 @@ router.put('/resources/:resourceId/:rowId', authenticate, requireRoles('super_ad
     res.json({ row: updatedRow, saved: true });
 }));
 
-router.put('/content', authenticate, requireRoles('super_admin', 'admin', 'editor'), asyncHandler(async (req, res) => {
+router.put('/content', authenticate, requirePermissions('content.edit'), asyncHandler(async (req, res) => {
     const content = sanitizeContent(req.body);
     const pool = getPool();
 
@@ -665,7 +665,7 @@ router.put('/content', authenticate, requireRoles('super_admin', 'admin', 'edito
     res.json({ content, saved: true });
 }));
 
-router.get('/pages', authenticate, requireRoles('super_admin', 'admin', 'editor', 'viewer'), asyncHandler(async (req, res) => {
+router.get('/pages', authenticate, requirePermissions('pages.view'), asyncHandler(async (req, res) => {
     const result = await getPool().query(
         `SELECT id, slug, title, nav_label AS "navLabel", status, created_at, updated_at
          FROM site_pages
@@ -675,7 +675,7 @@ router.get('/pages', authenticate, requireRoles('super_admin', 'admin', 'editor'
     res.json({ pages: result.rows });
 }));
 
-router.get('/pages/:id', authenticate, requireRoles('super_admin', 'admin', 'editor'), asyncHandler(async (req, res) => {
+router.get('/pages/:id', authenticate, requirePermissions('pages.edit'), asyncHandler(async (req, res) => {
     if (!isUuid(req.params.id)) {
         return res.status(400).json({ error: 'Page ID is invalid.' });
     }
@@ -690,7 +690,7 @@ router.get('/pages/:id', authenticate, requireRoles('super_admin', 'admin', 'edi
     res.json({ page: result.rows[0] });
 }));
 
-router.post('/pages', authenticate, requireRoles('super_admin', 'admin', 'editor'), asyncHandler(async (req, res) => {
+router.post('/pages', authenticate, requirePermissions('pages.edit'), asyncHandler(async (req, res) => {
     const page = sanitizePage(req.body);
     const created = await withTransaction(getPool(), async (client) => {
         const result = await client.query(
@@ -710,7 +710,7 @@ router.post('/pages', authenticate, requireRoles('super_admin', 'admin', 'editor
     res.status(201).json({ page: created });
 }));
 
-router.patch('/pages/:id', authenticate, requireRoles('super_admin', 'admin', 'editor'), asyncHandler(async (req, res) => {
+router.patch('/pages/:id', authenticate, requirePermissions('pages.edit'), asyncHandler(async (req, res) => {
     if (!isUuid(req.params.id)) {
         return res.status(400).json({ error: 'Page ID is invalid.' });
     }
@@ -740,7 +740,7 @@ router.patch('/pages/:id', authenticate, requireRoles('super_admin', 'admin', 'e
     res.json({ page: updated, saved: true });
 }));
 
-router.delete('/pages/:id', authenticate, requireRoles('super_admin', 'admin'), asyncHandler(async (req, res) => {
+router.delete('/pages/:id', authenticate, requirePermissions('pages.publish'), asyncHandler(async (req, res) => {
     if (!isUuid(req.params.id)) {
         return res.status(400).json({ error: 'Page ID is invalid.' });
     }
@@ -765,7 +765,7 @@ router.delete('/pages/:id', authenticate, requireRoles('super_admin', 'admin'), 
     res.status(204).end();
 }));
 
-router.post('/pages/:id/restore', authenticate, requireRoles('super_admin', 'admin'), asyncHandler(async (req, res) => {
+router.post('/pages/:id/restore', authenticate, requirePermissions('pages.publish'), asyncHandler(async (req, res) => {
     if (!isUuid(req.params.id)) {
         return res.status(400).json({ error: 'Page ID is invalid.' });
     }
@@ -791,7 +791,7 @@ router.post('/pages/:id/restore', authenticate, requireRoles('super_admin', 'adm
     res.json({ page: restored, status: 'draft' });
 }));
 
-router.get('/logs', authenticate, requireRoles('super_admin', 'admin'), asyncHandler(async (req, res) => {
+router.get('/logs', authenticate, requirePermissions('logs.view'), asyncHandler(async (req, res) => {
     const result = await getPool().query(
         `SELECT logs.id, logs.event, logs.details, logs.created_at,
                 users.email AS actor_email
@@ -803,7 +803,7 @@ router.get('/logs', authenticate, requireRoles('super_admin', 'admin'), asyncHan
     res.json({ logs: result.rows });
 }));
 
-router.get('/users', authenticate, requireRoles('super_admin'), asyncHandler(async (req, res) => {
+router.get('/users', authenticate, requirePermissions('users.manage'), asyncHandler(async (req, res) => {
     const result = await getPool().query(
         `SELECT id, email, role, active, created_at
          FROM admin_users
@@ -812,15 +812,27 @@ router.get('/users', authenticate, requireRoles('super_admin'), asyncHandler(asy
     res.json({ users: result.rows });
 }));
 
-router.post('/users', authenticate, requireRoles('super_admin'), asyncHandler(async (req, res) => {
+router.post('/users', authenticate, requirePermissions('users.manage'), asyncHandler(async (req, res) => {
     const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const role = req.body.role;
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || !ROLES.includes(role)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+        || email.length > 254
+        || typeof role !== 'string'
+        || !/^[a-z][a-z0-9_]{1,39}$/.test(role)) {
         return res.status(400).json({ error: 'Provide a valid email address and role.' });
+    }
+    if (role === 'super_admin' && req.adminUser.role !== 'super_admin') {
+        return res.status(403).json({ error: 'Only a super administrator can assign the super administrator role.' });
     }
 
     const pool = getPool();
     const created = await withTransaction(pool, async (client) => {
+        const roleResult = await client.query('SELECT name FROM admin_roles WHERE name = $1', [role]);
+        if (!roleResult.rows[0]) {
+            const error = new Error('Choose an existing role.');
+            error.status = 400;
+            throw error;
+        }
         const result = await client.query(
             `INSERT INTO admin_users (email, role)
              VALUES ($1, $2)
@@ -837,7 +849,7 @@ router.post('/users', authenticate, requireRoles('super_admin'), asyncHandler(as
     res.status(201).json({ user: created });
 }));
 
-router.patch('/users/:id', authenticate, requireRoles('super_admin'), asyncHandler(async (req, res) => {
+router.patch('/users/:id', authenticate, requirePermissions('users.manage'), asyncHandler(async (req, res) => {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(req.params.id)) {
         return res.status(400).json({ error: 'Admin user ID is invalid.' });
     }
@@ -850,12 +862,25 @@ router.patch('/users/:id', authenticate, requireRoles('super_admin'), asyncHandl
     if (role === undefined && active === undefined) {
         return res.status(400).json({ error: 'Provide a role or active status to update.' });
     }
-    if ((role !== undefined && !ROLES.includes(role)) || (active !== undefined && typeof active !== 'boolean')) {
+    if ((role !== undefined
+        && (typeof role !== 'string' || !/^[a-z][a-z0-9_]{1,39}$/.test(role)))
+        || (active !== undefined && typeof active !== 'boolean')) {
         return res.status(400).json({ error: 'Provide a valid role and active status.' });
+    }
+    if (role === 'super_admin' && req.adminUser.role !== 'super_admin') {
+        return res.status(403).json({ error: 'Only a super administrator can assign the super administrator role.' });
     }
 
     const pool = getPool();
     const updated = await withTransaction(pool, async (client) => {
+        if (role !== undefined) {
+            const roleResult = await client.query('SELECT name FROM admin_roles WHERE name = $1', [role]);
+            if (!roleResult.rows[0]) {
+                const error = new Error('Choose an existing role.');
+                error.status = 400;
+                throw error;
+            }
+        }
         const current = await client.query(
             'SELECT id, email, role, active FROM admin_users WHERE id = $1 FOR UPDATE',
             [req.params.id],
@@ -863,6 +888,11 @@ router.patch('/users/:id', authenticate, requireRoles('super_admin'), asyncHandl
         if (!current.rows[0]) {
             const error = new Error('Admin user not found.');
             error.status = 404;
+            throw error;
+        }
+        if (current.rows[0].role === 'super_admin' && req.adminUser.role !== 'super_admin') {
+            const error = new Error('Only a super administrator can modify a super administrator account.');
+            error.status = 403;
             throw error;
         }
 
@@ -898,6 +928,140 @@ router.patch('/users/:id', authenticate, requireRoles('super_admin'), asyncHandl
     });
 
     res.json({ user: updated });
+}));
+
+router.get('/roles', authenticate, requirePermissions('users.manage', 'roles.manage'), asyncHandler(async (req, res) => {
+    const result = await getPool().query(
+        `SELECT name, label, description, permissions, built_in, created_at, updated_at
+         FROM admin_roles
+         ORDER BY built_in DESC, label ASC`,
+    );
+    res.json({ roles: result.rows, permissionCatalog: PERMISSION_CATALOG });
+}));
+
+router.post('/roles', authenticate, requirePermissions('roles.manage'), asyncHandler(async (req, res) => {
+    let role;
+    try {
+        role = normalizeRoleData(req.body);
+    } catch (error) {
+        return res.status(error.status || 400).json({ error: error.message });
+    }
+
+    try {
+        const created = await withTransaction(getPool(), async (client) => {
+            const result = await client.query(
+                `INSERT INTO admin_roles (name, label, description, permissions)
+                 VALUES ($1, $2, $3, $4)
+                 RETURNING name, label, description, permissions, built_in, created_at, updated_at`,
+                [role.name, role.label, role.description, role.permissions],
+            );
+            await writeAuditLog(client, req.adminUser.id, 'role.created', { role: role.name });
+            return result.rows[0];
+        });
+        return res.status(201).json({ role: created });
+    } catch (error) {
+        if (error.code === '23505') {
+            return res.status(409).json({ error: 'A role with that name already exists.' });
+        }
+        throw error;
+    }
+}));
+
+router.patch('/roles/:name', authenticate, requirePermissions('roles.manage'), asyncHandler(async (req, res) => {
+    if (typeof req.params.name !== 'string' || !/^[a-z][a-z0-9_]{1,39}$/.test(req.params.name)) {
+        return res.status(400).json({ error: 'Role name is invalid.' });
+    }
+
+    let changes;
+    try {
+        changes = normalizeRoleData(req.body, { partial: true });
+    } catch (error) {
+        return res.status(error.status || 400).json({ error: error.message });
+    }
+
+    try {
+        const updated = await withTransaction(getPool(), async (client) => {
+            const currentResult = await client.query(
+                'SELECT name, label, description, permissions, built_in FROM admin_roles WHERE name = $1 FOR UPDATE',
+                [req.params.name],
+            );
+            const current = currentResult.rows[0];
+            if (!current) {
+                const error = new Error('Role not found.');
+                error.status = 404;
+                throw error;
+            }
+            if (current.built_in) {
+                const error = new Error('Built-in roles cannot be changed.');
+                error.status = 409;
+                throw error;
+            }
+
+            const nextRole = { ...current, ...changes };
+            const result = await client.query(
+                `UPDATE admin_roles
+                 SET name = $1, label = $2, description = $3, permissions = $4, updated_at = NOW()
+                 WHERE name = $5
+                 RETURNING name, label, description, permissions, built_in, created_at, updated_at`,
+                [nextRole.name, nextRole.label, nextRole.description, nextRole.permissions, current.name],
+            );
+            await writeAuditLog(client, req.adminUser.id, 'role.updated', {
+                previousName: current.name,
+                role: nextRole.name,
+            });
+            return result.rows[0];
+        });
+        return res.json({ role: updated });
+    } catch (error) {
+        if (error.code === '23505') {
+            return res.status(409).json({ error: 'A role with that name already exists.' });
+        }
+        throw error;
+    }
+}));
+
+router.delete('/roles/:name', authenticate, requirePermissions('roles.manage'), asyncHandler(async (req, res) => {
+    if (typeof req.params.name !== 'string' || !/^[a-z][a-z0-9_]{1,39}$/.test(req.params.name)) {
+        return res.status(400).json({ error: 'Role name is invalid.' });
+    }
+
+    let deleted;
+    try {
+        deleted = await withTransaction(getPool(), async (client) => {
+            const currentResult = await client.query(
+                'SELECT name, built_in FROM admin_roles WHERE name = $1 FOR UPDATE',
+                [req.params.name],
+            );
+            const current = currentResult.rows[0];
+            if (!current) {
+                const error = new Error('Role not found.');
+                error.status = 404;
+                throw error;
+            }
+            if (current.built_in) {
+                const error = new Error('Built-in roles cannot be deleted.');
+                error.status = 409;
+                throw error;
+            }
+
+            const assigned = await client.query('SELECT 1 FROM admin_users WHERE role = $1 LIMIT 1', [current.name]);
+            if (assigned.rows[0]) {
+                const error = new Error('Reassign team members before deleting this role.');
+                error.status = 409;
+                throw error;
+            }
+
+            await client.query('DELETE FROM admin_roles WHERE name = $1', [current.name]);
+            await writeAuditLog(client, req.adminUser.id, 'role.deleted', { role: current.name });
+            return current.name;
+        });
+    } catch (error) {
+        if (error.code === '23503') {
+            return res.status(409).json({ error: 'Reassign team members before deleting this role.' });
+        }
+        throw error;
+    }
+    res.json({ deleted: deleted });
 }));
 
 module.exports = router;

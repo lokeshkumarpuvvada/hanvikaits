@@ -2,25 +2,27 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiDownload, apiRequest } from './lib/api';
+import { applyAdminTheme, DEFAULT_ADMIN_THEME, normalizeAdminTheme } from './theme.mjs';
 
 const navigation = [
-    { id: 'overview', label: 'Overview', icon: '◫' },
-    { id: 'content', label: 'Website content', icon: '▤' },
-    { id: 'pages', label: 'Pages', icon: '▣' },
-    { id: 'backups', label: 'Database backup', icon: '⇩', roles: ['super_admin'] },
-    { id: 'users', label: 'Team & roles', icon: '♙', roles: ['super_admin'] },
-    { id: 'logs', label: 'Security logs', icon: '◈', roles: ['super_admin', 'admin'] },
+    { id: 'overview', label: 'Overview', icon: '◫', permission: 'dashboard.view' },
+    { id: 'content', label: 'Website content', icon: '▤', permission: 'content.view' },
+    { id: 'pages', label: 'Pages', icon: '▣', permission: 'pages.view' },
+    { id: 'backups', label: 'Database backup', icon: '⇩', permission: 'backups.manage' },
+    { id: 'users', label: 'Team & roles', icon: '♙', anyPermission: ['users.manage', 'roles.manage'] },
+    { id: 'logs', label: 'Security logs', icon: '◈', permission: 'logs.view' },
     { id: 'account', label: 'My account', icon: '◉' },
 ];
 
-const roleDescriptions = {
-    super_admin: 'Full access, including user and role management.',
-    admin: 'View analytics and security events; manage website content.',
-    editor: 'View analytics and update website content.',
-    viewer: 'Read-only access to analytics and content.',
-};
-
 const numberFormat = new Intl.NumberFormat('en-IN');
+
+function hasPermission(user, permission) {
+    return Boolean(user?.permissions?.includes(permission));
+}
+
+function formatRoleName(role) {
+    return String(role || '').replaceAll('_', ' ');
+}
 
 export default function AdminPage() {
     const [user, setUser] = useState(null);
@@ -29,6 +31,8 @@ export default function AdminPage() {
     const [loading, setLoading] = useState(true);
     const [notice, setNotice] = useState('');
     const [error, setError] = useState('');
+    const [theme, setTheme] = useState(DEFAULT_ADMIN_THEME);
+    const [themeOwnerId, setThemeOwnerId] = useState(null);
 
     const refreshUser = useCallback(async () => {
         try {
@@ -49,7 +53,48 @@ export default function AdminPage() {
     }, [refreshUser]);
 
     useEffect(() => {
-        if (!user) {
+        if (!user?.id) {
+            setThemeOwnerId(null);
+            return;
+        }
+
+        try {
+            const stored = window.localStorage.getItem(`hanvika-admin-theme:${user.id}`);
+            if (stored) {
+                const normalized = normalizeAdminTheme(JSON.parse(stored));
+                if (!normalized) throw new Error('Saved theme settings are invalid.');
+                setTheme(normalized);
+            } else {
+                setTheme(DEFAULT_ADMIN_THEME);
+            }
+        } catch (themeError) {
+            setTheme(DEFAULT_ADMIN_THEME);
+            setError(themeError.message === 'Saved theme settings are invalid.'
+                ? themeError.message
+                : 'Could not load the saved theme from this browser.');
+        }
+        setThemeOwnerId(user.id);
+    }, [user?.id, setError]);
+
+    useEffect(() => {
+        const root = document.documentElement;
+        if (!user?.id || themeOwnerId !== user.id) {
+            root.dataset.adminTheme = 'dark';
+            root.style.removeProperty('--custom-gradient');
+            root.style.removeProperty('--custom-accent');
+            return;
+        }
+
+        applyAdminTheme(root, theme);
+        try {
+            window.localStorage.setItem(`hanvika-admin-theme:${user.id}`, JSON.stringify(theme));
+        } catch {
+            setError('Theme is active but could not be saved in this browser.');
+        }
+    }, [theme, themeOwnerId, user?.id, setError]);
+
+    useEffect(() => {
+        if (!user || !hasPermission(user, 'resources.view')) {
             setResources([]);
             return undefined;
         }
@@ -70,7 +115,7 @@ export default function AdminPage() {
             current = false;
             window.clearInterval(interval);
         };
-    }, [user?.id, user?.role]);
+    }, [user?.id, user?.role, user?.permissions]);
 
     const allowedNavigation = useMemo(() => {
         const items = [
@@ -81,8 +126,19 @@ export default function AdminPage() {
                 icon: '▦',
             })),
         ];
-        return items.filter((item) => !item.roles || item.roles.includes(user?.role));
+        return items.filter((item) => (
+            !item.permission && !item.anyPermission
+                ? true
+                : (item.permission && hasPermission(user, item.permission))
+                    || (item.anyPermission && item.anyPermission.some((permission) => hasPermission(user, permission)))
+        ));
     }, [resources, user]);
+
+    useEffect(() => {
+        if (!allowedNavigation.some((item) => item.id === activeSection) && allowedNavigation.length) {
+            setActiveSection(allowedNavigation[0].id);
+        }
+    }, [activeSection, allowedNavigation]);
 
     useEffect(() => {
         const handleNavigation = (event) => {
@@ -147,7 +203,7 @@ export default function AdminPage() {
                     </div>
                     <button className="profile-button" onClick={signOut}>
                         <span className="avatar">{user.email.slice(0, 1).toUpperCase()}</span>
-                        <span className="profile-details"><strong>{user.email}</strong><small>{user.role.replace('_', ' ')}</small></span>
+                        <span className="profile-details"><strong>{user.email}</strong><small>{user.roleLabel || formatRoleName(user.role)}</small></span>
                         <span className="signout-icon" aria-hidden="true">↗</span>
                     </button>
                 </div>
@@ -157,6 +213,7 @@ export default function AdminPage() {
                 <header className="topbar">
                     <div className="breadcrumbs"><span>Hanvika</span><i>/</i><strong>{allowedNavigation.find((item) => item.id === activeSection)?.label || 'Overview'}</strong></div>
                     <div className="topbar-right">
+                        <ThemeSwitcher theme={theme} onChange={setTheme} />
                         <span className="secure-label"><span className="status-indicator" /> SECURE ADMIN</span>
                         <span className="topbar-divider" />
                         <span className="today-label">{new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
@@ -168,9 +225,9 @@ export default function AdminPage() {
                     {activeSection === 'overview' && <Overview user={user} setError={setError} />}
                     {activeSection === 'content' && <ContentManager user={user} setError={setError} setNotice={setNotice} />}
                     {activeSection === 'pages' && <PageManager user={user} setError={setError} setNotice={setNotice} />}
-                    {activeSection === 'backups' && user.role === 'super_admin' && <DatabaseBackups setError={setError} setNotice={setNotice} />}
-                    {activeSection === 'users' && user.role === 'super_admin' && <UserManager setError={setError} setNotice={setNotice} />}
-                    {activeSection === 'logs' && ['super_admin', 'admin'].includes(user.role) && <SecurityLogs setError={setError} />}
+                    {activeSection === 'backups' && hasPermission(user, 'backups.manage') && <DatabaseBackups setError={setError} setNotice={setNotice} />}
+                    {activeSection === 'users' && <UserManager user={user} onUserRefresh={refreshUser} setError={setError} setNotice={setNotice} />}
+                    {activeSection === 'logs' && hasPermission(user, 'logs.view') && <SecurityLogs setError={setError} />}
                     {activeSection === 'account' && <AccountSettings user={user} onAccountUpdated={setUser} setError={setError} setNotice={setNotice} />}
                     {activeSection.startsWith('resource:') && (
                         <DatabaseResource
@@ -202,11 +259,12 @@ function LoginScreen({ onLogin, notice, error, setError }) {
         setError('');
         try {
             if (method === 'password') {
-                const result = await apiRequest('/auth/password', {
+                await apiRequest('/auth/password', {
                     method: 'POST',
                     body: JSON.stringify({ email, password }),
                 });
-                onLogin(result.user);
+                const session = await apiRequest('/auth/me');
+                onLogin(session.user);
                 return;
             }
 
@@ -220,11 +278,12 @@ function LoginScreen({ onLogin, notice, error, setError }) {
                 return;
             }
 
-            const result = await apiRequest('/auth/verify-code', {
+            await apiRequest('/auth/verify-code', {
                 method: 'POST',
                 body: JSON.stringify({ email, code }),
             });
-            onLogin(result.user);
+            const session = await apiRequest('/auth/me');
+            onLogin(session.user);
         } catch (requestError) {
             setError(requestError.message);
         } finally {
@@ -342,7 +401,7 @@ function Overview({ user, setError }) {
                     <option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option>
                 </select>
             } />
-            <div className="welcome-strip"><div className="welcome-icon">✳</div><div><strong>Your workspace is ready</strong><p>{roleDescriptions[user.role]}</p></div><span className="role-pill">{user.role.replace('_', ' ')}</span></div>
+            <div className="welcome-strip"><div className="welcome-icon">✳</div><div><strong>Your workspace is ready</strong><p>{user.roleDescription}</p></div><span className="role-pill">{user.roleLabel || formatRoleName(user.role)}</span></div>
             <div className="metric-grid">
                 <MetricCard label="PAGE VIEWS · 30 DAYS" value={dashboard ? numberFormat.format(dashboard.summary.views_30_days) : '—'} icon="◫" tone="blue" trend="Tracked on your live website" />
                 <MetricCard label="PAGE VIEWS · 24 HOURS" value={dashboard ? numberFormat.format(dashboard.summary.views_24_hours) : '—'} icon="↗" tone="green" trend="Recent visitor activity" />
@@ -377,7 +436,7 @@ function Overview({ user, setError }) {
             </div>
             <div className="dashboard-grid lower-grid">
                 <section className="card quick-card"><span className="card-eyebrow">QUICK ACTION</span><h2>Keep your site current</h2><p>Update service descriptions and summaries shown on your public website.</p><button className="text-action" onClick={() => window.dispatchEvent(new CustomEvent('hanvika:navigate', { detail: 'content' }))}>Manage website content <span>→</span></button></section>
-                <section className="card security-card"><div className="security-shield">◈</div><div><span className="card-eyebrow">ACCESS CONTROL</span><h2>Role-based permissions</h2><p>Your <strong>{user.role.replace('_', ' ')}</strong> role controls the sections and actions available to you.</p></div></section>
+                <section className="card security-card"><div className="security-shield">◈</div><div><span className="card-eyebrow">ACCESS CONTROL</span><h2>Role-based permissions</h2><p>Your <strong>{user.roleLabel || formatRoleName(user.role)}</strong> role controls the sections and actions available to you.</p></div></section>
             </div>
         </>
     );
@@ -385,6 +444,41 @@ function Overview({ user, setError }) {
 
 function MetricCard({ label, value, icon, tone, trend }) {
     return <article className="metric-card"><div className={`metric-icon ${tone}`}>{icon}</div><div className="metric-label">{label}</div><div className="metric-value">{value}</div><div className="metric-trend"><span>•</span> {trend}</div></article>;
+}
+
+function ThemeSwitcher({ theme, onChange }) {
+    const [open, setOpen] = useState(false);
+    const updateTheme = (key, value) => onChange((current) => ({ ...current, [key]: value }));
+
+    return (
+        <div className="theme-control">
+            <button className="resource-edit-button theme-toggle" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+                ◐ Theme
+            </button>
+            {open && (
+                <section className="theme-popover" aria-label="Admin appearance settings">
+                    <div className="card-heading"><div><span className="card-eyebrow">APPEARANCE</span><h2>Admin theme</h2></div><button className="theme-close" type="button" aria-label="Close theme settings" onClick={() => setOpen(false)}>×</button></div>
+                    <div className="theme-mode-buttons" role="group" aria-label="Theme mode">
+                        {['light', 'dark', 'gradient'].map((mode) => (
+                            <button className={theme.mode === mode ? 'active' : ''} type="button" key={mode} aria-pressed={theme.mode === mode} onClick={() => updateTheme('mode', mode)}>
+                                {mode === 'gradient' ? 'Custom gradient' : `${mode[0].toUpperCase()}${mode.slice(1)}`}
+                            </button>
+                        ))}
+                    </div>
+                    {theme.mode === 'gradient' && (
+                        <div className="theme-settings-fields">
+                            <label className="theme-color-field">Gradient start<input type="color" value={theme.gradientStart} onChange={(event) => updateTheme('gradientStart', event.target.value)} /><code>{theme.gradientStart}</code></label>
+                            <label className="theme-color-field">Gradient end<input type="color" value={theme.gradientEnd} onChange={(event) => updateTheme('gradientEnd', event.target.value)} /><code>{theme.gradientEnd}</code></label>
+                            <label className="theme-angle-field">Gradient angle <strong>{theme.angle}°</strong><input type="range" min="0" max="360" value={theme.angle} onChange={(event) => updateTheme('angle', Number(event.target.value))} /></label>
+                        </div>
+                    )}
+                    <label className="theme-color-field">Accent color<input type="color" value={theme.accent} onChange={(event) => updateTheme('accent', event.target.value)} /><code>{theme.accent}</code></label>
+                    {theme.mode === 'gradient' && <div className="theme-switch-preview" style={{ background: `linear-gradient(${theme.angle}deg, ${theme.gradientStart}, ${theme.gradientEnd})` }}><strong>Custom gradient preview</strong><span>Accent preview</span></div>}
+                    <p className="theme-switch-hint">Saved for this admin account in this browser.</p>
+                </section>
+            )}
+        </div>
+    );
 }
 
 function formatResourceValue(value) {
@@ -399,7 +493,7 @@ function DatabaseResource({ resourceId, user, setError, setNotice }) {
     const [updates, setUpdates] = useState({});
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
-    const canEdit = ['super_admin', 'admin', 'editor'].includes(user.role);
+    const canEdit = hasPermission(user, 'resources.edit');
 
     useEffect(() => {
         let current = true;
@@ -543,7 +637,7 @@ function ContentManager({ user, setError, setNotice }) {
     const [saving, setSaving] = useState(false);
     const [loading, setLoading] = useState(true);
     const [activeContentTab, setActiveContentTab] = useState('site');
-    const canEdit = ['super_admin', 'admin', 'editor'].includes(user.role);
+    const canEdit = hasPermission(user, 'content.edit');
     const tabs = [
         { id: 'site', label: 'Site details' },
         { id: 'overview', label: 'Quick links' },
@@ -897,8 +991,8 @@ function PageManager({ user, setError, setNotice }) {
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [draggedBlockIndex, setDraggedBlockIndex] = useState(null);
-    const canEdit = ['super_admin', 'admin', 'editor'].includes(user.role);
-    const canArchive = ['super_admin', 'admin'].includes(user.role);
+    const canEdit = hasPermission(user, 'pages.edit');
+    const canArchive = hasPermission(user, 'pages.publish');
 
     async function loadPages() {
         const result = await apiRequest('/pages');
@@ -1131,7 +1225,7 @@ function AccountSettings({ user, onAccountUpdated, setError, setNotice }) {
                 method: 'POST',
                 body: JSON.stringify({ email, code: emailCode }),
             });
-            onAccountUpdated(result.user);
+            onAccountUpdated({ ...user, ...result.user });
             setEmail('');
             setEmailPassword('');
             setEmailCode('');
@@ -1213,11 +1307,28 @@ function AccountSettings({ user, onAccountUpdated, setError, setNotice }) {
     );
 }
 
-function UserManager({ setError, setNotice }) {
+function UserManager({ user, onUserRefresh, setError, setNotice }) {
+    const canManageUsers = hasPermission(user, 'users.manage');
+    const canManageRoles = hasPermission(user, 'roles.manage');
     const [users, setUsers] = useState([]);
+    const [roles, setRoles] = useState([]);
+    const [permissionCatalog, setPermissionCatalog] = useState([]);
     const [form, setForm] = useState({ email: '', role: 'editor' });
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
+    const [activeTab, setActiveTab] = useState(canManageUsers ? 'accounts' : 'roles');
+
+    const loadRoles = useCallback(async () => {
+        try {
+            const result = await apiRequest('/roles');
+            setRoles(result.roles);
+            setPermissionCatalog(result.permissionCatalog);
+            await onUserRefresh();
+            setError('');
+        } catch (requestError) {
+            setError(requestError.message);
+        }
+    }, [onUserRefresh, setError]);
 
     const loadUsers = useCallback(async () => {
         try {
@@ -1231,7 +1342,11 @@ function UserManager({ setError, setNotice }) {
         }
     }, [setError]);
 
-    useEffect(() => { loadUsers(); }, [loadUsers]);
+    useEffect(() => { loadRoles(); }, [loadRoles]);
+    useEffect(() => {
+        if (canManageUsers) loadUsers();
+        else setLoading(false);
+    }, [canManageUsers, loadUsers]);
 
     async function createUser(event) {
         event.preventDefault();
@@ -1262,25 +1377,137 @@ function UserManager({ setError, setNotice }) {
         }
     }
 
+    const assignableRoles = roles.filter((role) => role.name !== 'super_admin' || user.role === 'super_admin');
+    const selectedRole = assignableRoles.find((role) => role.name === form.role);
+    useEffect(() => {
+        if (assignableRoles.length && !assignableRoles.some((role) => role.name === form.role)) {
+            setForm((current) => ({ ...current, role: assignableRoles[0].name }));
+        }
+    }, [roles, user.role, form.role]);
+
     return (
         <>
             <PageHeading eyebrow="ACCESS / TEAM & ROLES" title="Manage your team." description="Create admin accounts and assign the minimum access each person needs." />
             <p className="bilingual-help team-help">EN: Create accounts only for trusted team members and grant the least access they need. తెలుగు: నమ్మకమైన టీమ్ సభ్యులకే ఖాతాలు సృష్టించి, అవసరమైన కనీస అనుమతులు మాత్రమే ఇవ్వండి.</p>
-            <div className="dashboard-grid user-grid">
-                <section className="card user-create-card"><div className="card-heading"><div><span className="card-eyebrow">INVITE A TEAM MEMBER</span><h2>Create account</h2></div><span className="mini-arrow">♙</span></div>
-                    <form className="user-create-form" onSubmit={createUser}>
-                        <label htmlFor="new-email" title="EN: The invited admin will receive sign-in codes at this address. తెలుగు: ఆహ్వానిత అడ్మిన్ ఈ చిరునామాకు సైన్-ఇన్ కోడ్‌లు పొందుతారు.">Work email</label><input id="new-email" type="email" value={form.email} maxLength={254} onChange={(event) => setForm({ ...form, email: event.target.value })} required />
-                        <label htmlFor="new-role" title="EN: Select the minimum permissions this account needs. తెలుగు: ఈ ఖాతాకు అవసరమైన కనీస అనుమతులను ఎంచుకోండి.">Access role</label><select id="new-role" value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })}>{['admin', 'editor', 'viewer'].map((role) => <option key={role} value={role}>{role.replace('_', ' ')}</option>)}</select>
-                        <p className="role-help">{roleDescriptions[form.role]}</p>
-                        <button className="button-primary" disabled={saving} title="EN: Create an account with the selected role. తెలుగు: ఎంచుకున్న పాత్రతో ఖాతాను సృష్టించండి.">{saving ? 'Creating account…' : 'Create team account'} <span>→</span></button>
-                    </form>
-                </section>
-                <section className="card role-guide"><span className="card-eyebrow">ROLE PERMISSIONS</span><h2>Right access for the right people.</h2>{['super_admin', 'admin', 'editor', 'viewer'].map((role) => <div className="role-guide-row" key={role}><span className={`role-dot ${role}`} /><strong>{role.replace('_', ' ')}</strong><span>{roleDescriptions[role]}</span></div>)}</section>
+            <div className="role-tabs" role="tablist" aria-label="Team and role management">
+                {canManageUsers && <button className={activeTab === 'accounts' ? 'active' : ''} type="button" role="tab" aria-selected={activeTab === 'accounts'} onClick={() => setActiveTab('accounts')}>Team accounts</button>}
+                {canManageRoles && <button className={activeTab === 'roles' ? 'active' : ''} type="button" role="tab" aria-selected={activeTab === 'roles'} onClick={() => setActiveTab('roles')}>Role definitions</button>}
             </div>
-            <section className="card table-card"><div className="card-heading"><div><span className="card-eyebrow">AUTHORIZED ACCOUNTS</span><h2>Team members</h2></div><span className="card-period">{users.length} accounts</span></div>
-                {loading ? <div className="chart-placeholder">Loading team…</div> : <div className="table-scroll"><table><thead><tr><th>ACCOUNT</th><th>ROLE</th><th>STATUS</th><th>ACCESS ACTION</th></tr></thead><tbody>{users.map((user) => <tr key={user.id}><td><span className="table-avatar">{user.email.slice(0, 1).toUpperCase()}</span>{user.email}</td><td><span className={`role-pill small ${user.role}`}>{user.role.replace('_', ' ')}</span></td><td><span className={`account-status ${user.active ? '' : 'inactive'}`}><i />{user.active ? 'Active' : 'Disabled'}</span></td><td><select aria-label={`Change role or status for ${user.email}`} title="EN: Change this account's role or disable/reactivate it. తెలుగు: ఈ ఖాతా పాత్రను మార్చండి లేదా నిలిపివేయండి/మళ్లీ ప్రారంభించండి." value={user.active ? user.role : 'disabled'} onChange={(event) => { const value = event.target.value; if (value === 'disabled') updateUser(user, { active: false }); else updateUser(user, { active: true, role: value }); }}><option value="disabled">Disable account</option>{['super_admin', 'admin', 'editor', 'viewer'].map((role) => <option key={role} value={role}>{role.replace('_', ' ')}</option>)}</select></td></tr>)}</tbody></table></div>}
-            </section>
+            {activeTab === 'accounts' && canManageUsers && (
+                <>
+                    <div className="dashboard-grid user-grid">
+                        <section className="card user-create-card"><div className="card-heading"><div><span className="card-eyebrow">INVITE A TEAM MEMBER</span><h2>Create account</h2></div><span className="mini-arrow">♙</span></div>
+                            <form className="user-create-form" onSubmit={createUser}>
+                                <label htmlFor="new-email">Work email</label><input id="new-email" type="email" value={form.email} maxLength={254} onChange={(event) => setForm({ ...form, email: event.target.value })} required />
+                                <label htmlFor="new-role">Access role</label><select id="new-role" value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })}>{assignableRoles.map((role) => <option key={role.name} value={role.name}>{role.label}</option>)}</select>
+                                <p className="role-help">{selectedRole?.description || 'Choose a role to set this account’s access.'}</p>
+                                <button className="button-primary" disabled={saving || !assignableRoles.length}>{saving ? 'Creating account…' : 'Create team account'} <span>→</span></button>
+                            </form>
+                        </section>
+                        <section className="card role-guide"><span className="card-eyebrow">ROLE PERMISSIONS</span><h2>Right access for the right people.</h2>{roles.map((role) => <div className="role-guide-row" key={role.name}><span className="role-dot" /><strong>{role.label}</strong><span>{role.description}</span></div>)}</section>
+                    </div>
+                    <section className="card table-card"><div className="card-heading"><div><span className="card-eyebrow">AUTHORIZED ACCOUNTS</span><h2>Team members</h2></div><span className="card-period">{users.length} accounts</span></div>
+                        {loading ? <div className="chart-placeholder">Loading team…</div> : <div className="table-scroll"><table><thead><tr><th>ACCOUNT</th><th>ROLE</th><th>STATUS</th><th>ACCESS ACTION</th></tr></thead><tbody>{users.map((account) => <tr key={account.id}><td><span className="table-avatar">{account.email.slice(0, 1).toUpperCase()}</span>{account.email}</td><td><span className={`role-pill small ${account.role}`}>{roles.find((role) => role.name === account.role)?.label || formatRoleName(account.role)}</span></td><td><span className={`account-status ${account.active ? '' : 'inactive'}`}><i />{account.active ? 'Active' : 'Disabled'}</span></td><td><select aria-label={`Change role or status for ${account.email}`} disabled={account.role === 'super_admin' && user.role !== 'super_admin'} value={account.active ? account.role : 'disabled'} onChange={(event) => { const value = event.target.value; if (value === 'disabled') updateUser(account, { active: false }); else updateUser(account, { active: true, role: value }); }}><option value="disabled">Disable account</option>{assignableRoles.map((role) => <option key={role.name} value={role.name}>{role.label}</option>)}</select></td></tr>)}</tbody></table></div>}
+                    </section>
+                </>
+            )}
+            {activeTab === 'roles' && canManageRoles && <RoleManager roles={roles} permissionCatalog={permissionCatalog} onRefresh={loadRoles} setError={setError} setNotice={setNotice} />}
         </>
+    );
+}
+
+function RoleManager({ roles, permissionCatalog, onRefresh, setError, setNotice }) {
+    const emptyRole = { name: '', label: '', description: '', permissions: [] };
+    const [editingName, setEditingName] = useState(null);
+    const [form, setForm] = useState(emptyRole);
+    const [saving, setSaving] = useState(false);
+
+    function editRole(role) {
+        setEditingName(role.name);
+        setForm({
+            name: role.name,
+            label: role.label,
+            description: role.description,
+            permissions: [...role.permissions],
+        });
+    }
+
+    async function saveRole(event) {
+        event.preventDefault();
+        setSaving(true);
+        setError('');
+        setNotice('');
+        try {
+            const isEditing = editingName !== null;
+            await apiRequest(isEditing ? `/roles/${encodeURIComponent(editingName)}` : '/roles', {
+                method: isEditing ? 'PATCH' : 'POST',
+                body: JSON.stringify(form),
+            });
+            setNotice(isEditing ? 'Role updated.' : 'Role created.');
+            setEditingName(null);
+            setForm(emptyRole);
+            await onRefresh();
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            setSaving(false);
+        }
+    }
+
+    async function deleteRole(role) {
+        if (!window.confirm(`Delete the "${role.label}" role? Assigned team members must be moved to another role first.`)) return;
+        setError('');
+        setNotice('');
+        try {
+            await apiRequest(`/roles/${encodeURIComponent(role.name)}`, { method: 'DELETE' });
+            if (editingName === role.name) {
+                setEditingName(null);
+                setForm(emptyRole);
+            }
+            setNotice('Role deleted.');
+            await onRefresh();
+        } catch (requestError) {
+            setError(requestError.message);
+        }
+    }
+
+    function togglePermission(permission) {
+        setForm((current) => ({
+            ...current,
+            permissions: current.permissions.includes(permission)
+                ? current.permissions.filter((item) => item !== permission)
+                : [...current.permissions, permission],
+        }));
+    }
+
+    return (
+        <div className="role-management-grid">
+            <section className="card role-list-card">
+                <div className="card-heading"><div><span className="card-eyebrow">ACCESS DEFINITIONS</span><h2>Available roles</h2></div><button className="resource-edit-button" type="button" onClick={() => { setEditingName(null); setForm(emptyRole); }}>+ New role</button></div>
+                <div className="role-definition-list">
+                    {roles.map((role) => (
+                        <article className="role-definition" key={role.name}>
+                            <div><strong>{role.label}</strong><small>{role.name}{role.built_in ? ' · built-in' : ''}</small><p>{role.description || 'No description provided.'}</p><span>{role.permissions.length} permissions</span></div>
+                            <div className="role-definition-actions">
+                                <button className="resource-edit-button" type="button" disabled={role.built_in} onClick={() => editRole(role)}>Edit</button>
+                                <button className="resource-edit-button page-archive-button" type="button" disabled={role.built_in} onClick={() => deleteRole(role)}>Delete</button>
+                            </div>
+                        </article>
+                    ))}
+                </div>
+            </section>
+            <section className="card role-editor-card">
+                <div className="card-heading"><div><span className="card-eyebrow">{editingName ? 'EDIT ROLE' : 'CREATE ROLE'}</span><h2>{editingName ? 'Update role' : 'New role'}</h2></div></div>
+                <form className="role-form" onSubmit={saveRole}>
+                    <label htmlFor="role-name">Role ID<input id="role-name" value={form.name} minLength={2} maxLength={40} pattern="[a-z][a-z0-9_]{1,39}" onChange={(event) => setForm({ ...form, name: event.target.value })} required /></label>
+                    <small className="role-form-hint">Use lowercase letters, numbers, and underscores. IDs are used in API and audit records.</small>
+                    <label htmlFor="role-label">Display name<input id="role-label" value={form.label} minLength={2} maxLength={60} onChange={(event) => setForm({ ...form, label: event.target.value })} required /></label>
+                    <label htmlFor="role-description">Description<textarea id="role-description" value={form.description} maxLength={300} rows={3} onChange={(event) => setForm({ ...form, description: event.target.value })} /></label>
+                    <fieldset className="permission-options"><legend>Permissions</legend>{permissionCatalog.map((permission) => <label key={permission.id}><input type="checkbox" checked={form.permissions.includes(permission.id)} onChange={() => togglePermission(permission.id)} /><span>{permission.label}</span></label>)}</fieldset>
+                    <div className="role-form-actions"><button className="button-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : editingName ? 'Save changes' : 'Create role'}</button>{editingName && <button className="resource-edit-button" type="button" onClick={() => { setEditingName(null); setForm(emptyRole); }}>Cancel</button>}</div>
+                </form>
+            </section>
+        </div>
     );
 }
 

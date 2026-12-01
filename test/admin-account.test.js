@@ -77,6 +77,13 @@ test('authenticated admins can securely update their password and verified email
                 auth_version: account.auth_version,
             } : null].filter(Boolean) };
         }
+        if (sql.startsWith('select label, description, permissions from admin_roles')) {
+            return { rows: [{
+                label: 'Super administrator',
+                description: 'Full access, including user and role management.',
+                permissions: ['*'],
+            }] };
+        }
         if (sql.startsWith('select id from admin_users where email = $1')) {
             const duplicate = account.email === params[0] && account.id !== params[1];
             return { rows: duplicate ? [{ id: account.id }] : [] };

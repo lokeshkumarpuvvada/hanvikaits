@@ -71,13 +71,31 @@ const authenticate = asyncHandler(async (req, res, next) => {
         return res.status(401).json({ error: 'Session is invalid or expired.' });
     }
 
-    req.adminUser = { id: user.id, email: user.email, role: user.role };
+    const roleResult = await getPool().query(
+        'SELECT label, description, permissions FROM admin_roles WHERE name = $1',
+        [user.role],
+    );
+    if (!roleResult.rows[0]) {
+        const error = new Error('Admin roles are not configured. Run the admin database migrations.');
+        error.status = 503;
+        throw error;
+    }
+
+    req.adminUser = {
+        id: user.id,
+        email: user.email,
+        role: user.role,
+        roleLabel: roleResult.rows[0].label,
+        roleDescription: roleResult.rows[0].description,
+        permissions: roleResult.rows[0].permissions,
+    };
     return next();
 });
 
-function requireRoles(...roles) {
+function requirePermissions(...permissions) {
     return (req, res, next) => {
-        if (!req.adminUser || !roles.includes(req.adminUser.role)) {
+        const granted = req.adminUser?.permissions || [];
+        if (!permissions.some((permission) => granted.includes(permission))) {
             return res.status(403).json({ error: 'Your role is not permitted to perform this action.' });
         }
         return next();
@@ -88,6 +106,6 @@ module.exports = {
     asyncHandler,
     authenticate,
     cors,
-    requireRoles,
+    requirePermissions,
     requireSameOrigin,
 };
