@@ -34,19 +34,21 @@ must remain available and keep its existing Render address.
   HttpOnly session cookie stay same-origin.
 - **Persistent data:** PostgreSQL stores edited content, admin accounts, page
   view totals, and audit events. Do not use in-memory state for these records.
-- **Current implementation status:** Render lists the public website and admin
-  Node services. Changes in this working tree, including database backup
-  downloads, have not been deployed; production behavior depends on its
-  existing environment configuration.
+- **Current implementation status:** The working tree includes the current
+  admin workflows and migration `008-admin-workflows.sql`. Production changes
+  require an approved push/deploy; existing production credentials are not
+  changed by these code updates. The Render website startup command runs
+  `npm run admin:migrate` before starting the application.
 - **CMS scope:** business/SEO details, phone and WhatsApp numbers, service
   area/location, homepage quick links, service navigation labels/titles/
   summaries/feature groups, approved illustration selection/alt text, and
   estimator defaults/rates, and the Freelancing section heading, introduction,
-  cards, and contact link label are editable. Homepage sections and custom-page
-  content blocks can be visually reordered in the admin editor. The public EJS
-  page renders those saved values when PostgreSQL is configured. Admins can
-  also create and edit standalone pages, add them to public navigation, publish
-  drafts, and archive/restore pages.
+  cards, and contact link label are editable. Homepage sections can be
+  reordered and individually shown/hidden; hidden content is retained.
+  Custom-page blocks can also be reordered. The public EJS page renders those
+  saved values when PostgreSQL is configured. Admins can create pages from
+  templates, save drafts, preview them in the editor, and publish them to
+  `/pages/<slug>`; published pages can optionally appear in public navigation.
 - **Theme:** authorized editors can set the public site's background, surface,
   text, and accent colors. The API accepts only six-digit hex values and serves
   them through a same-origin stylesheet; arbitrary CSS is not accepted.
@@ -128,9 +130,13 @@ must remain available and keep its existing Render address.
 ### 4. Team and role management
 
 - A super administrator can create accounts, assign roles, and disable or
-  reactivate other accounts.
-- An administrator cannot change their own role or disable their own account.
+  reactivate other accounts. Roles with `users.manage` can also permanently
+  remove accounts; built-in roles grant that permission only to
+  `super_admin`.
+- Administrators cannot change or remove their own account.
 - At least one active super administrator must always remain.
+- Permanent account removal revokes future sign-in. Existing security log
+  records are retained; references to a deleted actor are set to null.
 - The first super administrator is created through the protected local
   bootstrap command, not a public registration page.
 - Each signed-in admin can update their own password and email from **My
@@ -147,14 +153,17 @@ must remain available and keep its existing Render address.
 
 - Pages are stored in the dedicated PostgreSQL `site_pages` table and rendered
   at `/pages/<slug>` only when published.
-- Editors can create, edit, and publish pages using validated heading,
-  paragraph, list, and link blocks. The API rejects arbitrary HTML, unsupported
-  block fields/types, oversized content, unsafe URLs, and invalid slugs. EJS
-  escapes all rendered text.
+- Page starters include blank, service, and information templates. The title
+  generates a URL slug automatically unless the editor changes it.
+- Pages must first be saved as drafts and can be previewed in the admin editor.
+  Publishing or unpublishing a saved page requires `pages.publish`; built-in
+  `editor` does not have this permission. The API rejects arbitrary HTML,
+  unsupported block fields/types, oversized content, unsafe URLs, and invalid
+  slugs. EJS escapes all rendered text.
 - A blank navigation label keeps a published page out of the header menu.
 - `admin` and `super_admin` can archive and restore pages. Archived pages are
   removed from the public site; restore returns a page to draft, not directly
-  to public.
+  to public. Custom roles can do this only if granted `pages.publish`.
 - Page changes and archive/restore actions are recorded in the security log
   in the same database transaction.
 - Theme colors are global. Only background, surface, text, and accent colors
@@ -172,27 +181,48 @@ Record:
 - Database backup download requests.
 - Page creation, edits, publishing, archiving, and restoration.
 - Admin account creation and role/status changes.
+- Account removal and API/agent workflow create, update, delete, and run events.
 - Password changes, email-change requests and completed email changes. Do not
   record passwords, confirmation codes, or email values in event details.
 
-Logs are timestamped, retained in PostgreSQL, and visible only to `admin` and
-`super_admin` roles. Do not store unnecessary personal data in event details.
+Logs are timestamped, retained in PostgreSQL, and visible to roles with
+`logs.view` (granted to the built-in `admin` and `super_admin` roles). Do not
+store unnecessary personal data in event details.
 
 ## Roles and permissions
 
-| Role | Analytics | View content | Edit content | Manage pages | Archive pages | Security logs | Manage team |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| `super_admin` | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| `admin` | Yes | Yes | Yes | Yes | Yes | Yes | No |
-| `editor` | Yes | Yes | Yes | Yes | No | No | No |
-| `viewer` | Yes | Yes | No | View only | No | No | No |
+| Role | Analytics | View content | Edit content | Manage pages | Publish/archive | Security logs | Manage team | Workflows |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `super_admin` | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| `admin` | Yes | Yes | Yes | Yes | Yes | Yes | No | No |
+| `editor` | Yes | Yes | Yes | Yes | No | No | No | No |
+| `viewer` | Yes | Yes | No | View only | No | No | No | No |
 
 All authenticated roles can update only their own sign-in email and password;
-team role/status controls remain restricted to `super_admin`.
+team controls require `users.manage` (granted to the built-in
+`super_admin` role).
 Enforce permissions in the Express API for every request. Frontend navigation
 visibility is only a usability feature, never the authorization boundary.
-All authenticated roles can view page records. Editors can create/edit/publish;
-only administrators can archive or restore.
+All authenticated roles can view page records. `pages.edit` permits draft
+creation and editing; `pages.publish` permits public status transitions and
+archive/restore. `integrations.manage` is granted to `super_admin` by default.
+The local page-review demo also requires `pages.view`.
+
+### 7. API and agent workflows
+
+- Workflows are stored in PostgreSQL and start disabled. Users with
+  `integrations.manage` can add, rename, enable/disable, run, and remove the
+  supported demo templates.
+- The read-only API demo makes a fixed HTTPS `GET` request to the
+  JSONPlaceholder tasks endpoint, rejects redirects, applies a timeout and
+  response-size limit, and stores no credentials. It does not send user content
+  or perform write actions.
+- The page-review agent is a local rule-based demo, not an external AI service.
+  It reads a selected page and returns content checks; it does not edit,
+  publish, or archive pages. Running it also requires `pages.view`.
+- Migration `008-admin-workflows.sql` creates the workflow table, seeds both
+  templates disabled, and grants `integrations.manage` to the built-in
+  super-administrator role. These workflows require no new environment keys.
 
 ## Security rules
 
@@ -226,6 +256,11 @@ only administrators can archive or restore.
   CORS also allows only that origin.
 - Use parameterized SQL, server-side content allowlists, and database
   transactions for content/account changes and their audit records.
+- Keep demo integrations disabled until explicitly enabled. Never accept
+  browser-supplied API URLs or credentials for the fixed demo, and do not send
+  page contents to external AI providers.
+- Permanent account removal must reject self-removal, protect active
+  super-administrator access, and retain audit history.
 - Never render admin-authored HTML directly. Validate page blocks and links on
   the server, render text with EJS escaping, and only accept six-digit hex
   values for custom theme colors.
@@ -257,12 +292,13 @@ only administrators can archive or restore.
   signed-in user's email address.
 - `GET /api/admin/dashboard?days=7|30|90` — analytics.
 - `GET /api/admin/content` and `PUT /api/admin/content` — view/publish website
-  settings, quick links, services, approved images, estimator values, and theme
-  colors.
+  settings, quick links, services, approved images, estimator values, theme
+  colors, and homepage section visibility.
 - `GET /api/admin/pages` — list pages for authenticated users.
 - `GET /api/admin/pages/:id` — read a page for editors and administrators.
-- `POST /api/admin/pages` and `PATCH /api/admin/pages/:id` — create and edit
-  pages for `super_admin`, `admin`, and `editor`.
+- `POST /api/admin/pages` and `PATCH /api/admin/pages/:id` — create drafts and
+  edit pages for roles with `pages.edit`; changing a saved page's public status
+  additionally requires `pages.publish`.
 - `DELETE /api/admin/pages/:id` — archive a page; `POST
   /api/admin/pages/:id/restore` — restore it as a draft. Both are restricted
   to `super_admin` and `admin`.
@@ -275,14 +311,22 @@ only administrators can archive or restore.
 - `PUT /api/admin/resources/:resourceId/:rowId` — update explicitly writable
   fields on an opted-in record.
 - `GET /api/admin/logs` — latest security events.
-- `GET /api/admin/users`, `POST /api/admin/users`, `PATCH /api/admin/users/:id`
-  — super-admin-only team controls.
+- `GET /api/admin/users`, `POST /api/admin/users`, `PATCH /api/admin/users/:id`,
+  and `DELETE /api/admin/users/:id` — team controls for roles with
+  `users.manage`; built-in roles grant this only to `super_admin`.
+- `GET /api/admin/workflows`, `POST /api/admin/workflows`,
+  `PATCH|DELETE /api/admin/workflows/:id`, and
+  `POST /api/admin/workflows/:id/run` — safe demo workflow management and
+  manual execution for roles with `integrations.manage`.
 
-Apply migrations before deploying code that depends on them; run
-`npm run admin:migrate` against the configured PostgreSQL database first.
+Apply migrations before deploying code that depends on them; Render runs
+`npm run admin:migrate` before application startup. For manual environments,
+run it against the configured PostgreSQL database.
 Migrations `005-admin-email-change.sql` and
 `006-admin-session-version.sql` respectively create the email-change
 verification table and enable token revocation when credentials change.
+Migration `008-admin-workflows.sql` creates the safe demo workflow registry and
+adds its permission to the built-in super-administrator role.
 
 ## Environment variables
 

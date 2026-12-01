@@ -11,10 +11,10 @@
             <span class="brand-copy"><strong>HANVIKA</strong><small>IT SOLUTIONS</small></span>
         </a>
         <nav class="desktop-nav" aria-label="Main navigation">
-            <a href="<%= isCustomPage ? '/#services' : '#services' %>">Services</a>
-            <a href="<%= isCustomPage ? '/#freelancing' : '#freelancing' %>">Freelancing</a>
-            <a href="<%= isCustomPage ? '/#estimator' : '#estimator' %>">Cost estimator</a>
-            <a href="<%= isCustomPage ? '/#contact' : '#contact' %>">Contact</a>
+            <% if (homeSectionVisibility.services) { %><a href="<%= isCustomPage ? '/#services' : '#services' %>">Services</a><% } %>
+            <% if (homeSectionVisibility.freelancing) { %><a href="<%= isCustomPage ? '/#freelancing' : '#freelancing' %>">Freelancing</a><% } %>
+            <% if (homeSectionVisibility.estimator) { %><a href="<%= isCustomPage ? '/#estimator' : '#estimator' %>">Cost estimator</a><% } %>
+            <% if (homeSectionVisibility.contact) { %><a href="<%= isCustomPage ? '/#contact' : '#contact' %>">Contact</a><% } %>
             <% (pages || []).filter(function (page) { return page.navLabel; }).forEach(function (page) { %>
                 <a href="/pages/<%= page.slug %>"><%= page.navLabel %></a>
             <% }); %>
@@ -25,13 +25,13 @@
         </button>
     </div>
     <nav class="mobile-nav" id="mobile-menu" aria-label="Mobile navigation" hidden>
-        <a href="<%= isCustomPage ? '/#services' : '#services' %>">All services</a>
-        <% services.forEach(function (service) { %>
+        <% if (homeSectionVisibility.services) { %><a href="<%= isCustomPage ? '/#services' : '#services' %>">All services</a><% } %>
+        <% navigationServices.forEach(function (service) { %>
             <a href="<%= isCustomPage ? `/#${service.id}` : `#${service.id}` %>"><%= service.navLabel %></a>
         <% }); %>
-        <a href="<%= isCustomPage ? '/#freelancing' : '#freelancing' %>">Freelancing</a>
-        <a href="<%= isCustomPage ? '/#estimator' : '#estimator' %>">Cost estimator</a>
-        <a href="<%= isCustomPage ? '/#contact' : '#contact' %>">Contact</a>
+        <% if (homeSectionVisibility.freelancing) { %><a href="<%= isCustomPage ? '/#freelancing' : '#freelancing' %>">Freelancing</a><% } %>
+        <% if (homeSectionVisibility.estimator) { %><a href="<%= isCustomPage ? '/#estimator' : '#estimator' %>">Cost estimator</a><% } %>
+        <% if (homeSectionVisibility.contact) { %><a href="<%= isCustomPage ? '/#contact' : '#contact' %>">Contact</a><% } %>
         <% (pages || []).filter(function (page) { return page.navLabel; }).forEach(function (page) { %>
             <a href="/pages/<%= page.slug %>"><%= page.navLabel %></a>
         <% }); %>

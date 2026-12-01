@@ -20,6 +20,9 @@ test('public custom pages escape authored text instead of rendering HTML', async
     const html = await ejs.renderFile(path.join(__dirname, '..', 'views', 'page.ejs'), {
         site: siteData.site,
         services: siteData.services,
+        navigationServices: siteData.services,
+        footerServices: siteData.services,
+        homeSectionVisibility: siteData.homeSectionVisibility,
         pages: [],
         isCustomPage: true,
         page: {
@@ -36,6 +39,29 @@ test('public custom pages escape authored text instead of rendering HTML', async
     assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
     assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
     assert.doesNotMatch(html, /<img src=x onerror=/);
+});
+
+test('homepage section visibility removes hidden service content from the public page', async () => {
+    const visibility = { ...siteData.homeSectionVisibility, services: false };
+    const html = await ejs.renderFile(path.join(__dirname, '..', 'views', 'home.ejs'), {
+        ...siteData,
+        homeSectionVisibility: visibility,
+        navigationServices: [],
+        footerServices: [],
+        pages: [],
+        isCustomPage: false,
+        canonicalUrl: `${siteData.site.baseUrl}/`,
+        pageTitle: 'Hanvika',
+        currentYear: 2026,
+        assetsVersion: 'test-version',
+    });
+
+    assert.doesNotMatch(html, /data-home-section="services"/);
+    assert.doesNotMatch(html, /id="service-dialog-/);
+    assert.doesNotMatch(html, /Firewall &amp; Cyber Security/);
+    assert.match(html, /data-home-section="contact"/);
+    assert.match(html, /General IT support/);
+    assert.doesNotMatch(html, /href="#services"/);
 });
 
 test('renders the website, serves public assets, and exposes health and 404 routes', async (t) => {
@@ -143,6 +169,10 @@ test('renders the website, serves public assets, and exposes health and 404 rout
     const pageManagementResponse = await fetch(`${baseUrl}/api/admin/pages`);
     assert.equal(pageManagementResponse.status, 401);
     assert.deepEqual(await pageManagementResponse.json(), { error: 'Authentication required.' });
+
+    const workflowManagementResponse = await fetch(`${baseUrl}/api/admin/workflows`);
+    assert.equal(workflowManagementResponse.status, 401);
+    assert.deepEqual(await workflowManagementResponse.json(), { error: 'Authentication required.' });
 
     const missingResponse = await fetch(`${baseUrl}/missing-page`);
     assert.equal(missingResponse.status, 404);

@@ -24,6 +24,13 @@ const overview = [
 ];
 
 const homeSectionOrder = ['home', 'services', 'freelancing', 'estimator', 'contact'];
+const homeSectionVisibility = {
+    home: true,
+    services: true,
+    freelancing: true,
+    estimator: true,
+    contact: true,
+};
 
 const services = [
     {
@@ -309,6 +316,7 @@ module.exports = {
     estimator,
     freelancing,
     homeSectionOrder,
+    homeSectionVisibility,
     overview,
     services,
     site,

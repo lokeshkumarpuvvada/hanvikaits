@@ -9,12 +9,34 @@ const navigation = [
     { id: 'content', label: 'Website content', icon: '▤', permission: 'content.view' },
     { id: 'pages', label: 'Pages', icon: '▣', permission: 'pages.view' },
     { id: 'backups', label: 'Database backup', icon: '⇩', permission: 'backups.manage' },
+    { id: 'workflows', label: 'API & agent workflows', icon: '↻', permission: 'integrations.manage' },
     { id: 'users', label: 'Team & roles', icon: '♙', anyPermission: ['users.manage', 'roles.manage'] },
     { id: 'logs', label: 'Security logs', icon: '◈', permission: 'logs.view' },
     { id: 'account', label: 'My account', icon: '◉' },
 ];
 
 const numberFormat = new Intl.NumberFormat('en-IN');
+const pageStarters = {
+    blank: [{ type: 'heading', level: 2, text: '' }],
+    service: [
+        { type: 'heading', level: 2, text: 'Service overview' },
+        { type: 'paragraph', text: '' },
+        { type: 'heading', level: 2, text: 'What is included' },
+        { type: 'list', items: [''] },
+        { type: 'heading', level: 2, text: 'Contact and next steps' },
+        { type: 'paragraph', text: '' },
+    ],
+    information: [
+        { type: 'heading', level: 2, text: 'About this page' },
+        { type: 'paragraph', text: '' },
+        { type: 'heading', level: 2, text: 'More information' },
+        { type: 'paragraph', text: '' },
+    ],
+};
+
+function slugifyPageTitle(title) {
+    return title.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80).replace(/-+$/g, '');
+}
 
 function hasPermission(user, permission) {
     return Boolean(user?.permissions?.includes(permission));
@@ -226,6 +248,7 @@ export default function AdminPage() {
                     {activeSection === 'content' && <ContentManager user={user} setError={setError} setNotice={setNotice} />}
                     {activeSection === 'pages' && <PageManager user={user} setError={setError} setNotice={setNotice} />}
                     {activeSection === 'backups' && hasPermission(user, 'backups.manage') && <DatabaseBackups setError={setError} setNotice={setNotice} />}
+                    {activeSection === 'workflows' && hasPermission(user, 'integrations.manage') && <WorkflowManager user={user} setError={setError} setNotice={setNotice} />}
                     {activeSection === 'users' && <UserManager user={user} onUserRefresh={refreshUser} setError={setError} setNotice={setNotice} />}
                     {activeSection === 'logs' && hasPermission(user, 'logs.view') && <SecurityLogs setError={setError} />}
                     {activeSection === 'account' && <AccountSettings user={user} onAccountUpdated={setUser} setError={setError} setNotice={setNotice} />}
@@ -644,6 +667,7 @@ function ContentManager({ user, setError, setNotice }) {
         { id: 'services', label: 'Services & images' },
         { id: 'freelancing', label: 'Freelancing' },
         { id: 'layout', label: 'Visual layout' },
+        { id: 'visibility', label: 'Section visibility' },
         { id: 'estimator', label: 'Cost estimator' },
         { id: 'theme', label: 'Theme colors' },
     ];
@@ -714,6 +738,13 @@ function ContentManager({ user, setError, setNotice }) {
 
     function updateTheme(key, value) {
         setContent((current) => ({ ...current, theme: { ...current.theme, [key]: value } }));
+    }
+
+    function updateHomeSectionVisibility(section, visible) {
+        setContent((current) => ({
+            ...current,
+            homeSectionVisibility: { ...current.homeSectionVisibility, [section]: visible },
+        }));
     }
 
     function updateFreelancing(key, value) {
@@ -954,6 +985,31 @@ function ContentManager({ user, setError, setNotice }) {
                         </div>
                     </section>
                 )}
+                {activeContentTab === 'visibility' && (
+                    <section className="card editor-section">
+                        <div className="card-heading"><div><span className="card-eyebrow">HOMEPAGE / CONTENT CONTROLS</span><h2>Choose what visitors can see</h2></div><span className="card-period">Section-level visibility</span></div>
+                        <p className="theme-help">Hidden sections are removed from the public homepage and navigation. Your saved content is preserved and can be shown again at any time.</p>
+                        <div className="checkbox-editor">
+                            {content.homeSectionOrder.map((section) => (
+                                <label key={section}>
+                                    <input
+                                        type="checkbox"
+                                        checked={content.homeSectionVisibility[section]}
+                                        disabled={!canEdit}
+                                        onChange={(event) => updateHomeSectionVisibility(section, event.target.checked)}
+                                    />
+                                    Show {{
+                                        home: 'hero introduction',
+                                        services: 'services',
+                                        freelancing: 'freelancing',
+                                        estimator: 'cost estimator',
+                                        contact: 'contact section',
+                                    }[section]} on the public homepage
+                                </label>
+                            ))}
+                        </div>
+                    </section>
+                )}
                 {activeContentTab === 'theme' && (
                     <section className="card editor-section">
                         <div className="card-heading"><div><span className="card-eyebrow">PUBLIC WEBSITE / APPEARANCE</span><h2>Choose your site colors</h2></div><span className="card-period">Custom theme</span></div>
@@ -991,6 +1047,9 @@ function PageManager({ user, setError, setNotice }) {
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [draggedBlockIndex, setDraggedBlockIndex] = useState(null);
+    const [slugIsAutomatic, setSlugIsAutomatic] = useState(true);
+    const [previewing, setPreviewing] = useState(false);
+    const [savedPageStatus, setSavedPageStatus] = useState('draft');
     const canEdit = hasPermission(user, 'pages.edit');
     const canArchive = hasPermission(user, 'pages.publish');
 
@@ -1006,14 +1065,18 @@ function PageManager({ user, setError, setNotice }) {
             .finally(() => setLoading(false));
     }, [setError]);
 
-    function startNewPage() {
+    function startNewPage(template = 'blank') {
+        if (page && !page.id && !window.confirm('Discard this unsaved draft and start another page?')) return;
         setPage({
             title: '',
             slug: '',
             navLabel: '',
             status: 'draft',
-            blocks: [{ type: 'heading', level: 2, text: '' }],
+            blocks: pageStarters[template].map((block) => ({ ...block, items: block.items ? [...block.items] : undefined })),
         });
+        setSlugIsAutomatic(true);
+        setPreviewing(false);
+        setSavedPageStatus('draft');
         setError('');
         setNotice('');
     }
@@ -1024,13 +1087,25 @@ function PageManager({ user, setError, setNotice }) {
         try {
             const result = await apiRequest(`/pages/${pageToEdit.id}`);
             setPage({ ...result.page, blocks: result.page.blocks.map((block) => ({ ...block, items: block.items ? [...block.items] : undefined })) });
+            setSlugIsAutomatic(false);
+            setPreviewing(false);
+            setSavedPageStatus(result.page.status);
         } catch (requestError) {
             setError(requestError.message);
         }
     }
 
     function updatePage(key, value) {
-        setPage((current) => ({ ...current, [key]: value }));
+        if (key === 'slug') {
+            setSlugIsAutomatic(false);
+            setPage((current) => ({ ...current, slug: value }));
+            return;
+        }
+        setPage((current) => ({
+            ...current,
+            [key]: value,
+            ...(key === 'title' && slugIsAutomatic ? { slug: slugifyPageTitle(value) } : {}),
+        }));
     }
 
     function updateBlock(index, key, value) {
@@ -1076,6 +1151,9 @@ function PageManager({ user, setError, setNotice }) {
     async function savePage(event) {
         event.preventDefault();
         if (!page) return;
+        if (page.status === 'published'
+            && savedPageStatus !== 'published'
+            && !window.confirm(`Publish "${page.title}" at /pages/${page.slug}? It will be visible to website visitors.`)) return;
         setSaving(true);
         setError('');
         setNotice('');
@@ -1086,7 +1164,10 @@ function PageManager({ user, setError, setNotice }) {
             });
             await loadPages();
             setPage(result.page);
-            setNotice(page.id ? 'Page changes saved.' : 'Page created.');
+            setSavedPageStatus(result.page.status);
+            setNotice(result.page.status === 'published'
+                ? 'Page published and available on the public website.'
+                : (page.id ? 'Draft changes saved. Preview it here before publishing.' : 'Draft page created. Preview it here before publishing.'));
         } catch (requestError) {
             setError(requestError.message);
         } finally {
@@ -1124,7 +1205,7 @@ function PageManager({ user, setError, setNotice }) {
 
     return (
         <>
-            <PageHeading eyebrow="WEBSITE / PAGE MANAGEMENT" title="Manage website pages." description="Create pages from safe content blocks, publish them into the site navigation, or archive and restore them." actions={<span className={`permission-badge ${canEdit ? 'editable' : ''}`}>{canEdit ? 'EDIT ACCESS' : 'READ ONLY'}</span>} />
+            <PageHeading eyebrow="WEBSITE / PAGE MANAGEMENT" title="Manage website pages." description="Create a draft, preview it safely, then publish it to its own /pages/ address. Add a navigation label if it should appear in the site menu." actions={<span className={`permission-badge ${canEdit ? 'editable' : ''}`}>{canEdit ? 'EDIT ACCESS' : 'READ ONLY'}</span>} />
             <section className="card pages-list-card">
                 <div className="card-heading"><div><span className="card-eyebrow">CONTENT PAGES</span><h2>{pages.length} pages</h2></div>{canEdit && <button className="button-primary" type="button" onClick={startNewPage}>Create page <span>＋</span></button>}</div>
                 {pages.length === 0 ? <p className="empty-inline">No pages yet. Create a page to add a new destination to your website.</p> : (
@@ -1145,14 +1226,16 @@ function PageManager({ user, setError, setNotice }) {
             </section>
             {page && (
                 <form className="card page-editor" onSubmit={savePage}>
-                    <div className="card-heading"><div><span className="card-eyebrow">{page.id ? 'EDIT PAGE' : 'NEW PAGE'}</span><h2>{page.title || 'Untitled page'}</h2></div><button className="resource-edit-button" type="button" onClick={() => setPage(null)}>Close</button></div>
+                    <div className="card-heading"><div><span className="card-eyebrow">{page.id ? 'EDIT PAGE' : 'NEW PAGE'}</span><h2>{page.title || 'Untitled page'}</h2></div><div className="page-row-actions">{canEdit && <button className="resource-edit-button" type="button" onClick={() => setPreviewing((current) => !current)}>{previewing ? 'Edit content' : 'Preview draft'}</button>}<button className="resource-edit-button" type="button" onClick={() => setPage(null)}>Close</button></div></div>
+                    <p className="bilingual-help">Workflow: fill in the title and blocks → save as Draft → Preview draft → change status to Published and save. The page URL is generated automatically from its title; navigation label is optional.</p>
                     <div className="editor-fields">
-                        <label>Page title<input value={page.title} maxLength={120} required disabled={!canEdit} onChange={(event) => updatePage('title', event.target.value)} /></label>
-                        <label>URL slug<input value={page.slug} maxLength={80} pattern="[a-z0-9]+(-[a-z0-9]+)*" required disabled={!canEdit} onChange={(event) => updatePage('slug', event.target.value.toLowerCase())} /><small>Public address: /pages/{page.slug || 'your-page'}</small></label>
+                        <label>Page title<input value={page.title} maxLength={120} required disabled={!canEdit} onChange={(event) => updatePage('title', event.target.value)} /><small>Use a clear title. The URL slug follows it automatically until you edit the slug yourself.</small></label>
+                        <label>URL slug<input value={page.slug} maxLength={80} pattern="[a-z0-9]+(-[a-z0-9]+)*" required disabled={!canEdit} onChange={(event) => updatePage('slug', event.target.value.toLowerCase())} /><small>Public address after publishing: /pages/{page.slug || 'your-page'}</small></label>
                         <label>Navigation tab label<input value={page.navLabel} maxLength={50} disabled={!canEdit} onChange={(event) => updatePage('navLabel', event.target.value)} /><small>Leave blank to keep this page out of navigation.</small></label>
-                        <label>Page status<select value={page.status} disabled={!canEdit} onChange={(event) => updatePage('status', event.target.value)}><option value="draft">Draft</option><option value="published">Published</option></select></label>
+                        <label>Page status<select value={page.status} disabled={!canEdit} onChange={(event) => updatePage('status', event.target.value)}><option value="draft">Draft</option><option value="published" disabled={!canArchive || !page.id}>Published — save a draft first</option></select><small>Save a draft and preview it first. Publishing also requires Pages publish permission.</small></label>
                     </div>
-                    <div className="section-divider"><span>PAGE CONTENT</span><span>{page.blocks.length}/30 blocks</span></div>
+                    {!page.id && canEdit && <div className="page-block-actions" aria-label="Page starter templates"><span>Start with:</span>{[['blank', 'Blank page'], ['service', 'Service page'], ['information', 'Information page']].map(([template, label]) => <button className="resource-edit-button" type="button" key={template} onClick={() => startNewPage(template)}>{label}</button>)}</div>}
+                    {!previewing && <><div className="section-divider"><span>PAGE CONTENT</span><span>{page.blocks.length}/30 blocks</span></div>
                     <div className="page-block-list">
                         {page.blocks.map((block, index) => (
                             <section
@@ -1177,8 +1260,178 @@ function PageManager({ user, setError, setNotice }) {
                         ))}
                     </div>
                     {canEdit && <div className="page-block-actions">{[['heading', 'Add heading'], ['paragraph', 'Add paragraph'], ['list', 'Add list'], ['link', 'Add link']].map(([type, label]) => <button className="resource-edit-button" key={type} type="button" disabled={page.blocks.length >= 30} onClick={() => addBlock(type)}>{label} +</button>)}</div>}
-                    {canEdit && <div className="save-bar"><span><span className="save-dot" /> Page content is escaped and validated before publishing.</span><button className="button-primary save-button" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save page'} <span>→</span></button></div>}
+                    </>}
+                    {previewing && <section className="feature-editor page-preview" aria-label="Page preview"><span className="card-eyebrow">LOCAL PREVIEW / NOT PUBLIC</span><h1>{page.title || 'Untitled page'}</h1>{page.blocks.map((block, index) => {
+                        if (block.type === 'heading') return block.level === 3 ? <h3 key={index}>{block.text}</h3> : <h2 key={index}>{block.text}</h2>;
+                        if (block.type === 'paragraph') return <p key={index}>{block.text}</p>;
+                        if (block.type === 'list') return <ul key={index}>{block.items.map((item, itemIndex) => <li key={itemIndex}>{item}</li>)}</ul>;
+                        if (block.type === 'link') return <p key={index}><strong>{block.text}</strong> · <code>{block.url}</code></p>;
+                        return null;
+                    })}</section>}
+                    {canEdit && <div className="save-bar"><span><span className="save-dot" /> Drafts stay private until you publish. Preview links are shown as text and are not activated.</span><button className="button-primary save-button" type="submit" disabled={saving}>{saving ? 'Saving…' : (page.status === 'published' ? 'Save & publish' : 'Save draft')} <span>→</span></button></div>}
                 </form>
+            )}
+        </>
+    );
+}
+
+function WorkflowManager({ user, setError, setNotice }) {
+    const [workflows, setWorkflows] = useState([]);
+    const [templates, setTemplates] = useState([]);
+    const [pages, setPages] = useState([]);
+    const [names, setNames] = useState({});
+    const [selectedPages, setSelectedPages] = useState({});
+    const [results, setResults] = useState({});
+    const [newWorkflow, setNewWorkflow] = useState({ name: '', templateKey: '' });
+    const [loading, setLoading] = useState(true);
+    const [saving, setSaving] = useState(false);
+    const [runningId, setRunningId] = useState(null);
+    const canReviewPages = hasPermission(user, 'pages.view');
+
+    async function loadWorkflows() {
+        const result = await apiRequest('/workflows');
+        setWorkflows(result.workflows);
+        setTemplates(result.templates);
+        setNames(Object.fromEntries(result.workflows.map((workflow) => [workflow.id, workflow.name])));
+        setNewWorkflow((current) => ({
+            ...current,
+            templateKey: current.templateKey || result.templates[0]?.key || '',
+        }));
+    }
+
+    useEffect(() => {
+        loadWorkflows()
+            .then(() => setError(''))
+            .catch((requestError) => setError(requestError.message))
+            .finally(() => setLoading(false));
+    }, [setError]);
+
+    useEffect(() => {
+        if (!canReviewPages) return;
+        apiRequest('/pages')
+            .then((result) => setPages(result.pages.filter((page) => page.status !== 'archived')))
+            .catch((requestError) => setError(requestError.message));
+    }, [canReviewPages, setError]);
+
+    async function createWorkflow(event) {
+        event.preventDefault();
+        setSaving(true);
+        setError('');
+        setNotice('');
+        try {
+            await apiRequest('/workflows', {
+                method: 'POST',
+                body: JSON.stringify(newWorkflow),
+            });
+            setNewWorkflow((current) => ({ ...current, name: '' }));
+            await loadWorkflows();
+            setNotice('Workflow added in disabled mode. Enable it when you are ready to run the safe demo.');
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            setSaving(false);
+        }
+    }
+
+    async function updateWorkflow(workflow, changes, successMessage) {
+        setError('');
+        setNotice('');
+        try {
+            await apiRequest(`/workflows/${workflow.id}`, {
+                method: 'PATCH',
+                body: JSON.stringify(changes),
+            });
+            await loadWorkflows();
+            setNotice(successMessage);
+        } catch (requestError) {
+            setError(requestError.message);
+        }
+    }
+
+    async function removeWorkflow(workflow) {
+        if (!window.confirm(`Remove "${workflow.name}" from the workflow list? This does not affect the website or team accounts.`)) return;
+        setError('');
+        setNotice('');
+        try {
+            await apiRequest(`/workflows/${workflow.id}`, { method: 'DELETE' });
+            await loadWorkflows();
+            setNotice('Workflow removed.');
+        } catch (requestError) {
+            setError(requestError.message);
+        }
+    }
+
+    async function runWorkflow(workflow) {
+        if (workflow.templateKey === 'local_page_review' && !selectedPages[workflow.id]) {
+            setError('Choose a page before running the review agent.');
+            return;
+        }
+        setRunningId(workflow.id);
+        setError('');
+        setNotice('');
+        try {
+            const result = await apiRequest(`/workflows/${workflow.id}/run`, {
+                method: 'POST',
+                body: JSON.stringify(workflow.templateKey === 'local_page_review'
+                    ? { pageId: selectedPages[workflow.id] }
+                    : {}),
+            });
+            setResults((current) => ({ ...current, [workflow.id]: result.result }));
+            setNotice('Workflow completed. It did not change website content.');
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            setRunningId(null);
+        }
+    }
+
+    if (loading) return <div className="loading-card"><span className="loader" /> Loading workflows…</div>;
+
+    return (
+        <>
+            <PageHeading eyebrow="AUTOMATION / SAFE DEMO" title="Manage API and agent workflows." description="Add, enable, run, and remove constrained demo workflows. All new workflows start disabled." />
+            <section className="card editor-intro">
+                <div className="editor-icon">↻</div>
+                <div><span className="card-eyebrow">SAFE DEMO MODE</span><h2>No secrets or write actions</h2><p>The API demo makes one read-only request to a fixed public test endpoint. The page review agent runs a local checklist; it is not connected to an external AI provider and never edits or publishes a page.</p></div>
+            </section>
+            <section className="card editor-section">
+                <div className="card-heading"><div><span className="card-eyebrow">ADD WORKFLOW</span><h2>Choose a safe demo template</h2></div></div>
+                <form className="editor-fields" onSubmit={createWorkflow}>
+                    <label>Workflow name<input value={newWorkflow.name} maxLength={80} minLength={2} required onChange={(event) => setNewWorkflow((current) => ({ ...current, name: event.target.value }))} /></label>
+                    <label>Template<select value={newWorkflow.templateKey} required onChange={(event) => setNewWorkflow((current) => ({ ...current, templateKey: event.target.value }))}>{templates.map((template) => <option key={template.key} value={template.key}>{template.label}</option>)}</select></label>
+                    <p className="field-wide role-help">{templates.find((template) => template.key === newWorkflow.templateKey)?.description}</p>
+                    <button className="button-primary" type="submit" disabled={saving || !templates.length}>{saving ? 'Adding…' : 'Add disabled workflow'} <span>＋</span></button>
+                </form>
+            </section>
+            <div className="section-divider"><span>WORKFLOWS</span><span>{workflows.length} entries</span></div>
+            {workflows.length === 0 ? <p className="empty-inline">No workflows yet. Add one of the safe demo templates above.</p> : (
+                <div className="service-editor-list">
+                    {workflows.map((workflow) => {
+                        const template = templates.find((item) => item.key === workflow.templateKey);
+                        return (
+                            <section className="card service-editor" key={workflow.id}>
+                                <div className="card-heading"><div><span className="card-eyebrow">{template?.kind === 'api' ? 'READ-ONLY API' : 'LOCAL AGENT DEMO'}</span><h2>{workflow.name}</h2></div><span className={`account-status ${workflow.enabled ? '' : 'inactive'}`}><i />{workflow.enabled ? 'Enabled' : 'Disabled'}</span></div>
+                                <p>{template?.description || 'Supported demo workflow.'}</p>
+                                <div className="editor-fields">
+                                    <label>Workflow name<input value={names[workflow.id] ?? workflow.name} maxLength={80} onChange={(event) => setNames((current) => ({ ...current, [workflow.id]: event.target.value }))} /></label>
+                                    <div className="page-row-actions">
+                                        <button className="resource-edit-button" type="button" disabled={(names[workflow.id] ?? workflow.name).trim() === workflow.name} onClick={() => updateWorkflow(workflow, { name: names[workflow.id] }, 'Workflow name saved.')}>Save name</button>
+                                        <button className="resource-edit-button" type="button" onClick={() => updateWorkflow(workflow, { enabled: !workflow.enabled }, workflow.enabled ? 'Workflow disabled.' : 'Workflow enabled.')}>{workflow.enabled ? 'Disable' : 'Enable'}</button>
+                                        <button className="resource-edit-button page-archive-button" type="button" onClick={() => removeWorkflow(workflow)}>Remove</button>
+                                    </div>
+                                </div>
+                                {workflow.templateKey === 'local_page_review' && canReviewPages && (
+                                    <label>Page to review<select value={selectedPages[workflow.id] || ''} onChange={(event) => setSelectedPages((current) => ({ ...current, [workflow.id]: event.target.value }))}><option value="">Choose a page</option>{pages.map((page) => <option key={page.id} value={page.id}>{page.title} · {page.status}</option>)}</select></label>
+                                )}
+                                {workflow.templateKey === 'local_page_review' && !canReviewPages && <p className="role-help">The role needs Pages view permission to run this demo agent.</p>}
+                                <div className="page-block-actions">
+                                    <button className="button-primary" type="button" disabled={!workflow.enabled || runningId === workflow.id || (workflow.templateKey === 'local_page_review' && (!canReviewPages || !selectedPages[workflow.id]))} onClick={() => runWorkflow(workflow)}>{runningId === workflow.id ? 'Running…' : 'Run demo'}</button>
+                                </div>
+                                {results[workflow.id] && <pre className="workflow-result">{JSON.stringify(results[workflow.id], null, 2)}</pre>}
+                            </section>
+                        );
+                    })}
+                </div>
             )}
         </>
     );
@@ -1377,6 +1630,19 @@ function UserManager({ user, onUserRefresh, setError, setNotice }) {
         }
     }
 
+    async function removeUser(account) {
+        if (!window.confirm(`Permanently remove ${account.email}? They will lose admin access immediately. Security audit history is retained; this cannot be undone.`)) return;
+        setError('');
+        setNotice('');
+        try {
+            await apiRequest(`/users/${account.id}`, { method: 'DELETE' });
+            setNotice('Team member permanently removed. Security audit history was retained.');
+            await loadUsers();
+        } catch (requestError) {
+            setError(requestError.message);
+        }
+    }
+
     const assignableRoles = roles.filter((role) => role.name !== 'super_admin' || user.role === 'super_admin');
     const selectedRole = assignableRoles.find((role) => role.name === form.role);
     useEffect(() => {
@@ -1407,7 +1673,7 @@ function UserManager({ user, onUserRefresh, setError, setNotice }) {
                         <section className="card role-guide"><span className="card-eyebrow">ROLE PERMISSIONS</span><h2>Right access for the right people.</h2>{roles.map((role) => <div className="role-guide-row" key={role.name}><span className="role-dot" /><strong>{role.label}</strong><span>{role.description}</span></div>)}</section>
                     </div>
                     <section className="card table-card"><div className="card-heading"><div><span className="card-eyebrow">AUTHORIZED ACCOUNTS</span><h2>Team members</h2></div><span className="card-period">{users.length} accounts</span></div>
-                        {loading ? <div className="chart-placeholder">Loading team…</div> : <div className="table-scroll"><table><thead><tr><th>ACCOUNT</th><th>ROLE</th><th>STATUS</th><th>ACCESS ACTION</th></tr></thead><tbody>{users.map((account) => <tr key={account.id}><td><span className="table-avatar">{account.email.slice(0, 1).toUpperCase()}</span>{account.email}</td><td><span className={`role-pill small ${account.role}`}>{roles.find((role) => role.name === account.role)?.label || formatRoleName(account.role)}</span></td><td><span className={`account-status ${account.active ? '' : 'inactive'}`}><i />{account.active ? 'Active' : 'Disabled'}</span></td><td><select aria-label={`Change role or status for ${account.email}`} disabled={account.role === 'super_admin' && user.role !== 'super_admin'} value={account.active ? account.role : 'disabled'} onChange={(event) => { const value = event.target.value; if (value === 'disabled') updateUser(account, { active: false }); else updateUser(account, { active: true, role: value }); }}><option value="disabled">Disable account</option>{assignableRoles.map((role) => <option key={role.name} value={role.name}>{role.label}</option>)}</select></td></tr>)}</tbody></table></div>}
+                        {loading ? <div className="chart-placeholder">Loading team…</div> : <div className="table-scroll"><table><thead><tr><th>ACCOUNT</th><th>ROLE</th><th>STATUS</th><th>ACCESS ACTION</th></tr></thead><tbody>{users.map((account) => <tr key={account.id}><td><span className="table-avatar">{account.email.slice(0, 1).toUpperCase()}</span>{account.email}</td><td><span className={`role-pill small ${account.role}`}>{roles.find((role) => role.name === account.role)?.label || formatRoleName(account.role)}</span></td><td><span className={`account-status ${account.active ? '' : 'inactive'}`}><i />{account.active ? 'Active' : 'Disabled'}</span></td><td><div className="page-row-actions"><select aria-label={`Change role or status for ${account.email}`} disabled={account.id === user.id || (account.role === 'super_admin' && user.role !== 'super_admin')} value={account.active ? account.role : 'disabled'} onChange={(event) => { const value = event.target.value; if (value === 'disabled') updateUser(account, { active: false }); else updateUser(account, { active: true, role: value }); }}><option value="disabled">Disable account</option>{assignableRoles.map((role) => <option key={role.name} value={role.name}>{role.label}</option>)}</select><button className="resource-edit-button page-archive-button" type="button" disabled={account.id === user.id || (account.role === 'super_admin' && user.role !== 'super_admin')} onClick={() => removeUser(account)}>Remove permanently</button></div></td></tr>)}</tbody></table></div>}
                     </section>
                 </>
             )}

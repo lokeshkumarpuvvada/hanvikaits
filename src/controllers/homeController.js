@@ -1,6 +1,6 @@
 const siteData = require('../data/siteData');
 const { getPool } = require('../admin/database');
-const { sanitizeHomeSectionOrder } = require('../admin/content');
+const { sanitizeHomeSectionOrder, sanitizeHomeSectionVisibility } = require('../admin/content');
 const { sanitizePage, sanitizeTheme } = require('../admin/pages');
 
 async function loadSiteData() {
@@ -20,6 +20,9 @@ async function loadSiteData() {
             freelancing: result.rows[0].payload.freelancing || siteData.freelancing,
             homeSectionOrder: sanitizeHomeSectionOrder(
                 result.rows[0].payload.homeSectionOrder || siteData.homeSectionOrder,
+            ),
+            homeSectionVisibility: sanitizeHomeSectionVisibility(
+                result.rows[0].payload.homeSectionVisibility,
             ),
         }
         : siteData;
@@ -42,6 +45,8 @@ function showHome(req, res, next) {
         .then(([content, pages]) => res.render('home', {
             ...content,
             pages,
+            navigationServices: content.homeSectionVisibility.services ? content.services : [],
+            footerServices: content.homeSectionVisibility.services ? content.services : [],
             isCustomPage: false,
             canonicalUrl: `${content.site.baseUrl}/`,
             pageTitle: `${content.site.name} | IT Infrastructure & Support in Guntur`,
@@ -81,6 +86,8 @@ async function showCustomPage(req, res, next) {
             ...content,
             page,
             pages,
+            navigationServices: content.homeSectionVisibility.services ? content.services : [],
+            footerServices: content.homeSectionVisibility.services ? content.services : [],
             isCustomPage: true,
             canonicalUrl: `${content.site.baseUrl}/pages/${page.slug}`,
             pageTitle: `${page.title} | ${content.site.name}`,

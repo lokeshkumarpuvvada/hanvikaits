@@ -1,0 +1,121 @@
+const assert = require('node:assert/strict');
+const { once } = require('node:events');
+const jwt = require('jsonwebtoken');
+const { Pool } = require('pg');
+const test = require('node:test');
+const createApp = require('../src/app');
+const { closePool } = require('../src/admin/database');
+const { COOKIE_NAME } = require('../src/admin/security');
+
+test('team account deletion is audited, refuses self-removal, and protects other super admins', async (t) => {
+    const previousEnv = {
+        ADMIN_ORIGIN: process.env.ADMIN_ORIGIN,
+        DATABASE_SSL: process.env.DATABASE_SSL,
+        DATABASE_URL: process.env.DATABASE_URL,
+        JWT_SECRET: process.env.JWT_SECRET,
+    };
+    const previousMethods = {
+        connect: Pool.prototype.connect,
+        end: Pool.prototype.end,
+        query: Pool.prototype.query,
+    };
+    const actorId = 'c0a80101-0000-4000-8000-000000000001';
+    const regularId = 'c0a80101-0000-4000-8000-000000000002';
+    const secondSuperAdminId = 'c0a80101-0000-4000-8000-000000000003';
+    const users = new Map([
+        [actorId, { id: actorId, email: 'owner@example.test', role: 'super_admin', active: true, auth_version: 0 }],
+        [regularId, { id: regularId, email: 'member@example.test', role: 'editor', active: true, auth_version: 0 }],
+        [secondSuperAdminId, { id: secondSuperAdminId, email: 'admin@example.test', role: 'super_admin', active: true, auth_version: 0 }],
+    ]);
+    const auditEvents = [];
+
+    process.env.ADMIN_ORIGIN = 'http://localhost:3001';
+    process.env.DATABASE_SSL = 'false';
+    process.env.DATABASE_URL = 'postgresql://test:test@localhost/admin';
+    process.env.JWT_SECRET = 'test-secret-with-more-than-thirty-two-bytes';
+
+    async function fakeQuery(query, params = []) {
+        const sql = query.replace(/\s+/g, ' ').trim().toLowerCase();
+        if (['begin', 'commit', 'rollback'].includes(sql)) return { rows: [] };
+        if (sql.startsWith('select id, email, role, auth_version from admin_users')) {
+            const user = users.get(params[0]);
+            return { rows: user?.active ? [{ ...user }] : [] };
+        }
+        if (sql.startsWith('select label, description, permissions from admin_roles')) {
+            const role = params[0] === 'super_admin'
+                ? { label: 'Super administrator', description: 'Full access.', permissions: ['users.manage'] }
+                : { label: 'Editor', description: 'Edit content.', permissions: [] };
+            return { rows: [role] };
+        }
+        if (sql.startsWith("select id from admin_users where role = 'super_admin' and active = true")) {
+            return { rows: [...users.values()]
+                .filter((user) => user.role === 'super_admin' && user.active)
+                .map((user) => ({ id: user.id })) };
+        }
+        if (sql.startsWith('select id, email, role, active from admin_users where id = $1 for update')) {
+            const user = users.get(params[0]);
+            return { rows: user ? [{ ...user }] : [] };
+        }
+        if (sql.startsWith('delete from admin_users where id = $1')) {
+            users.delete(params[0]);
+            return { rows: [] };
+        }
+        if (sql.startsWith('insert into security_logs')) {
+            auditEvents.push({ actorId: params[0], event: params[1], details: JSON.parse(params[2]) });
+            return { rows: [] };
+        }
+        throw new Error(`Unexpected test SQL: ${sql}`);
+    }
+
+    Pool.prototype.query = fakeQuery;
+    Pool.prototype.connect = async () => ({ query: fakeQuery, release() {} });
+    Pool.prototype.end = async () => {};
+    const server = createApp().listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    t.after(async () => {
+        await new Promise((resolve, reject) => {
+            server.close((error) => error ? reject(error) : resolve());
+            server.closeAllConnections();
+        });
+        await closePool();
+        Pool.prototype.connect = previousMethods.connect;
+        Pool.prototype.end = previousMethods.end;
+        Pool.prototype.query = previousMethods.query;
+        for (const [key, value] of Object.entries(previousEnv)) {
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+        }
+    });
+
+    const token = jwt.sign({ sub: actorId, ver: 0 }, process.env.JWT_SECRET, {
+        algorithm: 'HS256',
+        expiresIn: '2h',
+        issuer: 'hanvika-admin',
+    });
+    const baseUrl = `http://127.0.0.1:${server.address().port}/api/admin/users`;
+    const request = (id) => fetch(`${baseUrl}/${id}`, {
+        method: 'DELETE',
+        headers: {
+            Origin: process.env.ADMIN_ORIGIN,
+            Cookie: `${COOKIE_NAME}=${token}`,
+        },
+    });
+
+    const removedMember = await request(regularId);
+    assert.equal(removedMember.status, 204);
+    assert.equal(users.has(regularId), false);
+    assert.deepEqual(auditEvents[0], {
+        actorId,
+        event: 'user.deleted',
+        details: { userId: regularId, role: 'editor' },
+    });
+
+    const removedSuperAdmin = await request(secondSuperAdminId);
+    assert.equal(removedSuperAdmin.status, 204);
+    assert.equal(users.has(secondSuperAdminId), false);
+    assert.equal([...users.values()].filter((user) => user.role === 'super_admin' && user.active).length, 1);
+
+    const selfRemoval = await request(actorId);
+    assert.equal(selfRemoval.status, 400);
+    assert.equal(users.has(actorId), true);
+});

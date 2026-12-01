@@ -35,6 +35,24 @@ function sanitizeHomeSectionOrder(input) {
     return [...input];
 }
 
+function sanitizeHomeSectionVisibility(input) {
+    const visibility = input === undefined ? siteData.homeSectionVisibility : input;
+    if (!visibility || typeof visibility !== 'object' || Array.isArray(visibility)) {
+        throw invalid('Homepage section visibility must be an object.');
+    }
+
+    const allowed = siteData.homeSectionOrder;
+    if (Object.keys(visibility).some((section) => !allowed.includes(section))
+        || allowed.some((section) => visibility[section] !== undefined && typeof visibility[section] !== 'boolean')) {
+        throw invalid('Homepage section visibility must use true or false for supported sections.');
+    }
+
+    return Object.fromEntries(allowed.map((section) => [
+        section,
+        visibility[section] === undefined ? siteData.homeSectionVisibility[section] : visibility[section],
+    ]));
+}
+
 function sanitizeContent(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) {
         throw invalid('Content must be a JSON object.');
@@ -47,6 +65,7 @@ function sanitizeContent(input) {
     const homeSectionOrder = sanitizeHomeSectionOrder(
         input.homeSectionOrder === undefined ? siteData.homeSectionOrder : input.homeSectionOrder,
     );
+    const homeSectionVisibility = sanitizeHomeSectionVisibility(input.homeSectionVisibility);
 
     if (!sourceSite || typeof sourceSite !== 'object' || Array.isArray(sourceSite)) {
         throw invalid('Site content is required.');
@@ -205,6 +224,7 @@ function sanitizeContent(input) {
         theme: sanitizeTheme(input.theme || siteData.theme),
         freelancing,
         homeSectionOrder,
+        homeSectionVisibility,
         site: {
             ...siteData.site,
             name: editableText(sourceSite.name, 'Site name', 100),
@@ -240,5 +260,6 @@ function sanitizeContent(input) {
 
 module.exports = {
     sanitizeHomeSectionOrder,
+    sanitizeHomeSectionVisibility,
     sanitizeContent,
 };

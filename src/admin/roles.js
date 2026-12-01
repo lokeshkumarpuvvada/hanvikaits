@@ -4,13 +4,14 @@ const PERMISSION_CATALOG = [
     { id: 'content.edit', label: 'Edit website content' },
     { id: 'pages.view', label: 'View pages' },
     { id: 'pages.edit', label: 'Create and edit pages' },
-    { id: 'pages.publish', label: 'Archive and restore pages' },
+    { id: 'pages.publish', label: 'Publish, archive, and restore pages' },
     { id: 'resources.view', label: 'View database resources' },
     { id: 'resources.edit', label: 'Edit database resources' },
     { id: 'logs.view', label: 'View security logs' },
     { id: 'backups.manage', label: 'Download database backups' },
     { id: 'users.manage', label: 'Manage team accounts' },
     { id: 'roles.manage', label: 'Manage roles' },
+    { id: 'integrations.manage', label: 'Manage demo workflows' },
 ];
 
 const permissionIds = new Set(PERMISSION_CATALOG.map((permission) => permission.id));

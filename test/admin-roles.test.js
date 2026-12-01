@@ -40,9 +40,11 @@ test('role definitions accept custom names and permissions while rejecting inval
 test('built-in roles retain distinct default access', () => {
     const roles = Object.fromEntries(BUILTIN_ROLES.map((role) => [role.name, role.permissions]));
     assert.ok(roles.super_admin.includes('roles.manage'));
+    assert.ok(roles.super_admin.includes('integrations.manage'));
     assert.ok(roles.editor.includes('content.edit'));
     assert.ok(!roles.viewer.includes('content.edit'));
     assert.ok(!roles.admin.includes('users.manage'));
+    assert.ok(!roles.editor.includes('integrations.manage'));
 });
 
 test('permission middleware authorizes custom grants and denies missing permissions', () => {

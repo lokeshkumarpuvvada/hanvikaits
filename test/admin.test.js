@@ -6,8 +6,9 @@ const http = require('node:http');
 const test = require('node:test');
 const createApp = require('../src/app');
 const { buildPgDumpConfig, streamPgDump } = require('../src/admin/backup');
-const { sanitizeContent, sanitizeHomeSectionOrder } = require('../src/admin/content');
+const { sanitizeContent, sanitizeHomeSectionOrder, sanitizeHomeSectionVisibility } = require('../src/admin/content');
 const { sanitizePage, sanitizeTheme } = require('../src/admin/pages');
+const { normalizeWorkflowInput, reviewPage } = require('../src/admin/workflows');
 const { getPool } = require('../src/admin/database');
 const { getMailConfig, sendLoginCode } = require('../src/admin/mailer');
 const {
@@ -200,6 +201,7 @@ test('content updates support approved fields and preserve structural data', () 
     assert.deepEqual(content.services[0].features, siteData.services[0].features);
     assert.equal(content.freelancing.description, 'Updated freelancer introduction.');
     assert.equal(content.freelancing.cards[0].title, 'Updated network card');
+    assert.deepEqual(content.homeSectionVisibility, siteData.homeSectionVisibility);
     assert.deepEqual(
         sanitizeContent({ ...input, freelancing: undefined }).freelancing,
         siteData.freelancing,
@@ -218,6 +220,43 @@ test('homepage visual layout only accepts a complete, unique section order', () 
         () => sanitizeHomeSectionOrder(['home', 'services', 'services', 'estimator', 'contact']),
         /each supported section exactly once/i,
     );
+});
+
+test('homepage visibility defaults on, accepts partial updates, and rejects invalid flags', () => {
+    assert.deepEqual(sanitizeHomeSectionVisibility(undefined), siteData.homeSectionVisibility);
+    assert.deepEqual(
+        sanitizeHomeSectionVisibility({ services: false, contact: false }),
+        { ...siteData.homeSectionVisibility, services: false, contact: false },
+    );
+    assert.deepEqual(
+        sanitizeContent({ ...siteData, homeSectionVisibility: { services: false } }).homeSectionVisibility,
+        { ...siteData.homeSectionVisibility, services: false },
+    );
+    assert.throws(() => sanitizeHomeSectionVisibility({ services: 'false' }), /true or false/i);
+    assert.throws(() => sanitizeHomeSectionVisibility({ unknown: false }), /supported sections/i);
+});
+
+test('workflow templates validate safe inputs and page review reports content checks', () => {
+    assert.deepEqual(
+        normalizeWorkflowInput({ name: ' Local review ', templateKey: 'local_page_review' }),
+        { name: 'Local review', templateKey: 'local_page_review' },
+    );
+    assert.throws(
+        () => normalizeWorkflowInput({ name: 'Unsafe', templateKey: 'custom_url', endpoint: 'https://example.test' }),
+        /unsupported field/i,
+    );
+    const review = reviewPage({
+        title: 'Support',
+        slug: 'support',
+        status: 'draft',
+        blocks: [
+            { type: 'heading', text: 'Get help' },
+            { type: 'paragraph', text: 'Contact the support team.' },
+        ],
+    });
+    assert.equal(review.agent, 'Local page review (demo)');
+    assert.equal(review.summary, '4 of 4 content checks passed.');
+    assert.ok(review.checks.every((check) => check.passed));
 });
 
 test('content updates reject missing services and invalid text', () => {

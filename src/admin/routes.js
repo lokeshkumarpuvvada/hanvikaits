@@ -4,7 +4,7 @@ const rateLimit = require('express-rate-limit');
 const siteData = require('../data/siteData');
 const { withTransaction, writeAuditLog } = require('./audit');
 const { startPgDump, streamPgDump } = require('./backup');
-const { sanitizeContent } = require('./content');
+const { sanitizeContent, sanitizeHomeSectionVisibility } = require('./content');
 const { getPool } = require('./database');
 const { getMailConfig, sendEmailChangeCode, sendLoginCode } = require('./mailer');
 const { sanitizePage, sanitizeTheme } = require('./pages');
@@ -21,6 +21,13 @@ const {
     requireSameOrigin,
 } = require('./middleware');
 const { normalizeRoleData, PERMISSION_CATALOG } = require('./roles');
+const {
+    normalizeWorkflowInput,
+    reviewPage,
+    runReadOnlyDemoApi,
+    WORKFLOW_TEMPLATES,
+    workflowError,
+} = require('./workflows');
 const {
     clearAuthCookie,
     generateLoginCode,
@@ -606,6 +613,9 @@ router.get('/content', authenticate, requirePermissions('content.view'), asyncHa
                 ...result.rows[0].payload,
                 theme: sanitizeTheme(result.rows[0].payload.theme || siteData.theme),
                 freelancing: result.rows[0].payload.freelancing || siteData.freelancing,
+                homeSectionVisibility: sanitizeHomeSectionVisibility(
+                    result.rows[0].payload.homeSectionVisibility,
+                ),
             }
             : siteData,
         updatedAt: result.rows[0] ? result.rows[0].updated_at : null,
@@ -692,6 +702,9 @@ router.get('/pages/:id', authenticate, requirePermissions('pages.edit'), asyncHa
 
 router.post('/pages', authenticate, requirePermissions('pages.edit'), asyncHandler(async (req, res) => {
     const page = sanitizePage(req.body);
+    if (page.status !== 'draft') {
+        return res.status(400).json({ error: 'Create a page as a draft, preview it, then publish it from the saved draft.' });
+    }
     const created = await withTransaction(getPool(), async (client) => {
         const result = await client.query(
             `INSERT INTO site_pages (slug, title, nav_label, blocks, status, created_by, updated_by, published_at)
@@ -716,6 +729,20 @@ router.patch('/pages/:id', authenticate, requirePermissions('pages.edit'), async
     }
     const page = sanitizePage(req.body);
     const updated = await withTransaction(getPool(), async (client) => {
+        const current = await client.query(
+            'SELECT status FROM site_pages WHERE id = $1 FOR UPDATE',
+            [req.params.id],
+        );
+        if (!current.rows[0] || current.rows[0].status === 'archived') {
+            const error = new Error('Page not found or archived.');
+            error.status = 404;
+            throw error;
+        }
+        if (page.status !== current.rows[0].status && !req.adminUser.permissions.includes('pages.publish')) {
+            const error = new Error('Your role is not permitted to publish or unpublish pages.');
+            error.status = 403;
+            throw error;
+        }
         const result = await client.query(
             `UPDATE site_pages
              SET slug = $1, title = $2, nav_label = $3, blocks = $4::jsonb, status = $5,
@@ -881,6 +908,11 @@ router.patch('/users/:id', authenticate, requirePermissions('users.manage'), asy
                 throw error;
             }
         }
+        const activeSuperAdmins = await client.query(
+            `SELECT id FROM admin_users
+             WHERE role = 'super_admin' AND active = TRUE
+             ORDER BY id FOR UPDATE`,
+        );
         const current = await client.query(
             'SELECT id, email, role, active FROM admin_users WHERE id = $1 FOR UPDATE',
             [req.params.id],
@@ -901,12 +933,7 @@ router.patch('/users/:id', authenticate, requirePermissions('users.manage'), asy
         if (current.rows[0].role === 'super_admin'
             && current.rows[0].active
             && (nextRole !== 'super_admin' || !nextActive)) {
-            const activeSuperAdmins = await client.query(
-                `SELECT COUNT(*)::int AS count
-                 FROM admin_users
-                 WHERE role = 'super_admin' AND active = TRUE`,
-            );
-            if (activeSuperAdmins.rows[0].count <= 1) {
+            if (activeSuperAdmins.rows.length <= 1) {
                 const error = new Error('At least one active super administrator must remain.');
                 error.status = 409;
                 throw error;
@@ -928,6 +955,204 @@ router.patch('/users/:id', authenticate, requirePermissions('users.manage'), asy
     });
 
     res.json({ user: updated });
+}));
+
+router.delete('/users/:id', authenticate, requirePermissions('users.manage'), asyncHandler(async (req, res) => {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(req.params.id)) {
+        return res.status(400).json({ error: 'Admin user ID is invalid.' });
+    }
+    if (req.params.id === req.adminUser.id) {
+        return res.status(400).json({ error: 'You cannot remove your own account.' });
+    }
+
+    await withTransaction(getPool(), async (client) => {
+        const activeSuperAdmins = await client.query(
+            `SELECT id FROM admin_users
+             WHERE role = 'super_admin' AND active = TRUE
+             ORDER BY id FOR UPDATE`,
+        );
+        const current = await client.query(
+            'SELECT id, email, role, active FROM admin_users WHERE id = $1 FOR UPDATE',
+            [req.params.id],
+        );
+        if (!current.rows[0]) {
+            const error = new Error('Admin user not found.');
+            error.status = 404;
+            throw error;
+        }
+        if (current.rows[0].role === 'super_admin' && req.adminUser.role !== 'super_admin') {
+            const error = new Error('Only a super administrator can remove a super administrator account.');
+            error.status = 403;
+            throw error;
+        }
+        if (current.rows[0].role === 'super_admin'
+            && current.rows[0].active
+            && activeSuperAdmins.rows.length <= 1) {
+            const error = new Error('At least one active super administrator must remain.');
+            error.status = 409;
+            throw error;
+        }
+
+        await client.query('DELETE FROM admin_users WHERE id = $1', [req.params.id]);
+        await writeAuditLog(client, req.adminUser.id, 'user.deleted', {
+            userId: current.rows[0].id,
+            role: current.rows[0].role,
+        });
+    });
+    res.status(204).end();
+}));
+
+router.get('/workflows', authenticate, requirePermissions('integrations.manage'), asyncHandler(async (req, res) => {
+    const result = await getPool().query(
+        `SELECT id, name, template_key AS "templateKey", enabled, created_at, updated_at
+         FROM admin_workflows
+         ORDER BY created_at ASC`,
+    );
+    res.json({
+        workflows: result.rows,
+        templates: Object.values(WORKFLOW_TEMPLATES),
+    });
+}));
+
+router.post('/workflows', authenticate, requirePermissions('integrations.manage'), asyncHandler(async (req, res) => {
+    const workflow = normalizeWorkflowInput(req.body);
+    const created = await withTransaction(getPool(), async (client) => {
+        const result = await client.query(
+            `INSERT INTO admin_workflows (name, template_key, created_by, updated_by)
+             VALUES ($1, $2, $3, $3)
+             RETURNING id, name, template_key AS "templateKey", enabled, created_at, updated_at`,
+            [workflow.name, workflow.templateKey, req.adminUser.id],
+        );
+        await writeAuditLog(client, req.adminUser.id, 'workflow.created', {
+            workflowId: result.rows[0].id,
+            templateKey: workflow.templateKey,
+        });
+        return result.rows[0];
+    });
+    res.status(201).json({ workflow: created });
+}));
+
+router.patch('/workflows/:id', authenticate, requirePermissions('integrations.manage'), asyncHandler(async (req, res) => {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(req.params.id)) {
+        return res.status(400).json({ error: 'Workflow ID is invalid.' });
+    }
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)
+        || Object.keys(req.body).some((key) => !['name', 'enabled'].includes(key))) {
+        return res.status(400).json({ error: 'Workflow updates contain an unsupported field.' });
+    }
+    const { name, enabled } = req.body;
+    if (name === undefined && enabled === undefined) {
+        return res.status(400).json({ error: 'Provide a workflow name or enabled status to update.' });
+    }
+    if ((name !== undefined && (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 80))
+        || (enabled !== undefined && typeof enabled !== 'boolean')) {
+        return res.status(400).json({ error: 'Provide a valid workflow name and enabled status.' });
+    }
+
+    const updated = await withTransaction(getPool(), async (client) => {
+        const current = await client.query(
+            'SELECT id, name, template_key AS "templateKey", enabled FROM admin_workflows WHERE id = $1 FOR UPDATE',
+            [req.params.id],
+        );
+        if (!current.rows[0]) {
+            const error = new Error('Workflow not found.');
+            error.status = 404;
+            throw error;
+        }
+        const result = await client.query(
+            `UPDATE admin_workflows
+             SET name = $1, enabled = $2, updated_by = $3, updated_at = NOW()
+             WHERE id = $4
+             RETURNING id, name, template_key AS "templateKey", enabled, created_at, updated_at`,
+            [
+                name === undefined ? current.rows[0].name : name.trim(),
+                enabled === undefined ? current.rows[0].enabled : enabled,
+                req.adminUser.id,
+                req.params.id,
+            ],
+        );
+        await writeAuditLog(client, req.adminUser.id, 'workflow.updated', {
+            workflowId: result.rows[0].id,
+            templateKey: result.rows[0].templateKey,
+            enabled: result.rows[0].enabled,
+        });
+        return result.rows[0];
+    });
+    res.json({ workflow: updated });
+}));
+
+router.delete('/workflows/:id', authenticate, requirePermissions('integrations.manage'), asyncHandler(async (req, res) => {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(req.params.id)) {
+        return res.status(400).json({ error: 'Workflow ID is invalid.' });
+    }
+    await withTransaction(getPool(), async (client) => {
+        const result = await client.query(
+            `DELETE FROM admin_workflows
+             WHERE id = $1
+             RETURNING id, template_key AS "templateKey"`,
+            [req.params.id],
+        );
+        if (!result.rows[0]) {
+            const error = new Error('Workflow not found.');
+            error.status = 404;
+            throw error;
+        }
+        await writeAuditLog(client, req.adminUser.id, 'workflow.deleted', {
+            workflowId: result.rows[0].id,
+            templateKey: result.rows[0].templateKey,
+        });
+    });
+    res.status(204).end();
+}));
+
+router.post('/workflows/:id/run', authenticate, requirePermissions('integrations.manage'), asyncHandler(async (req, res) => {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(req.params.id)) {
+        return res.status(400).json({ error: 'Workflow ID is invalid.' });
+    }
+    const result = await getPool().query(
+        'SELECT id, template_key AS "templateKey", enabled FROM admin_workflows WHERE id = $1',
+        [req.params.id],
+    );
+    const workflow = result.rows[0];
+    if (!workflow) {
+        return res.status(404).json({ error: 'Workflow not found.' });
+    }
+    if (!workflow.enabled) {
+        return res.status(409).json({ error: 'Enable this workflow before running it.' });
+    }
+
+    let output;
+    if (workflow.templateKey === 'demo_users_api') {
+        output = await runReadOnlyDemoApi();
+    } else if (workflow.templateKey === 'local_page_review') {
+        if (!req.adminUser.permissions.includes('pages.view')) {
+            return res.status(403).json({ error: 'Your role needs Pages view permission to run this agent.' });
+        }
+        const pageId = req.body && req.body.pageId;
+        if (typeof pageId !== 'string'
+            || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(pageId)) {
+            throw workflowError('Choose a valid page to review.');
+        }
+        const pageResult = await getPool().query(
+            `SELECT title, slug, nav_label AS "navLabel", blocks, status
+             FROM site_pages WHERE id = $1 AND status <> 'archived'`,
+            [pageId],
+        );
+        if (!pageResult.rows[0]) {
+            return res.status(404).json({ error: 'Page not found or archived.' });
+        }
+        output = reviewPage(sanitizePage(pageResult.rows[0]));
+    } else {
+        throw workflowError('This workflow template is not supported.', 400);
+    }
+
+    await withTransaction(getPool(), async (client) => {
+        await writeAuditLog(client, req.adminUser.id, 'workflow.run', {
+            workflowId: workflow.id,
+            templateKey: workflow.templateKey,
+        });
+    });
+    res.json({ result: output });
 }));
 
 router.get('/roles', authenticate, requirePermissions('users.manage', 'roles.manage'), asyncHandler(async (req, res) => {
