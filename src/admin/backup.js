@@ -2,6 +2,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
+const { rootCertificates } = require('node:tls');
 
 const sslModes = new Set(['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full']);
 const channelBindingModes = new Set(['disable', 'prefer', 'require']);
@@ -92,11 +93,13 @@ async function buildPgDumpConfig() {
         env.PGCHANNELBINDING = channelBinding;
     }
 
-    if (process.env.DATABASE_SSL_CA) {
+    const rootCertificate = process.env.DATABASE_SSL_CA
+        || (['verify-ca', 'verify-full'].includes(env.PGSSLMODE) ? rootCertificates.join('\n') : '');
+    if (rootCertificate) {
         try {
             temporaryDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'hanvika-pg-ca-'));
             const certificatePath = path.join(temporaryDirectory, 'root.crt');
-            await fs.writeFile(certificatePath, process.env.DATABASE_SSL_CA, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+            await fs.writeFile(certificatePath, rootCertificate, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
             env.PGSSLROOTCERT = certificatePath;
         } catch (error) {
             await cleanup();

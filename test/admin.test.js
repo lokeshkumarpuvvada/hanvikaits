@@ -96,6 +96,30 @@ test('database backup TLS certificate is temporary and cleaned up', async () => 
     }
 });
 
+test('database backup verifies TLS using Node trusted roots when no provider CA is configured', async () => {
+    const previousDatabaseUrl = process.env.DATABASE_URL;
+    const previousDatabaseSsl = process.env.DATABASE_SSL;
+    const previousDatabaseSslCa = process.env.DATABASE_SSL_CA;
+    process.env.DATABASE_URL = 'postgresql://backup:secret@db.example.test/site?sslmode=verify-full';
+    delete process.env.DATABASE_SSL;
+    delete process.env.DATABASE_SSL_CA;
+
+    let config;
+    try {
+        config = await buildPgDumpConfig();
+        assert.equal(config.env.PGSSLMODE, 'verify-full');
+        assert.match(await fs.readFile(config.env.PGSSLROOTCERT, 'utf8'), /-----BEGIN CERTIFICATE-----/);
+    } finally {
+        if (config) await config.cleanup();
+        if (previousDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+        else process.env.DATABASE_URL = previousDatabaseUrl;
+        if (previousDatabaseSsl === undefined) delete process.env.DATABASE_SSL;
+        else process.env.DATABASE_SSL = previousDatabaseSsl;
+        if (previousDatabaseSslCa === undefined) delete process.env.DATABASE_SSL_CA;
+        else process.env.DATABASE_SSL_CA = previousDatabaseSslCa;
+    }
+});
+
 test('database backup stream ends only after pg_dump exits successfully', async () => {
     const child = new EventEmitter();
     child.stdout = new PassThrough();
