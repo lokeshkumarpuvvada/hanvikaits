@@ -12,6 +12,8 @@ async function main() {
         '002-admin-email-otp.sql',
         '003-admin-password-login.sql',
         '004-pages-and-theme.sql',
+        '005-admin-email-change.sql',
+        '006-admin-session-version.sql',
     ]) {
         const migration = await fs.readFile(
             path.join(__dirname, '..', 'migrations', migrationName),

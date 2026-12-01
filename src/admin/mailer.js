@@ -63,10 +63,7 @@ function getMailConfig(env = process.env) {
     };
 }
 
-async function sendLoginCode(config, email, code) {
-    const subject = 'Your Hanvika admin sign-in code';
-    const text = `Your Hanvika admin sign-in code is ${code}. It expires in 10 minutes. If you did not request it, you can ignore this email.`;
-
+async function sendEmail(config, email, subject, text) {
     if (config.provider === 'gmail-api') {
         const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
             method: 'POST',
@@ -127,7 +124,26 @@ async function sendLoginCode(config, email, code) {
     await transporter.sendMail({ from, to: email, subject, text });
 }
 
+async function sendLoginCode(config, email, code) {
+    return sendEmail(
+        config,
+        email,
+        'Your Hanvika admin sign-in code',
+        `Your Hanvika admin sign-in code is ${code}. It expires in 10 minutes. If you did not request it, you can ignore this email.`,
+    );
+}
+
+async function sendEmailChangeCode(config, email, code) {
+    return sendEmail(
+        config,
+        email,
+        'Confirm your Hanvika admin email change',
+        `Your Hanvika admin email confirmation code is ${code}. It expires in 10 minutes. If you did not request this change, you can ignore this email.`,
+    );
+}
+
 module.exports = {
     getMailConfig,
+    sendEmailChangeCode,
     sendLoginCode,
 };

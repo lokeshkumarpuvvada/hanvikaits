@@ -49,9 +49,9 @@ function getAdminOrigin() {
     return origin;
 }
 
-function setAuthCookie(res, userId) {
+function setAuthCookie(res, userId, authVersion = 0) {
     const token = jwt.sign(
-        { sub: userId },
+        { sub: userId, ver: authVersion },
         getJwtSecret(),
         { algorithm: 'HS256', expiresIn: '2h', issuer: 'hanvika-admin' },
     );
@@ -88,6 +88,12 @@ function generateLoginCode() {
 function hashLoginCode(userId, code) {
     return crypto.createHmac('sha256', getJwtSecret())
         .update(`${userId}:${code}`)
+        .digest('hex');
+}
+
+function hashEmailChangeCode(userId, email, code) {
+    return crypto.createHmac('sha256', getJwtSecret())
+        .update(`${userId}:${email}:${code}`)
         .digest('hex');
 }
 
@@ -128,6 +134,7 @@ module.exports = {
     ROLES,
     clearAuthCookie,
     generateLoginCode,
+    hashEmailChangeCode,
     getAdminOrigin,
     getJwtSecret,
     hashLoginCode,

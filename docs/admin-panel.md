@@ -133,6 +133,15 @@ must remain available and keep its existing Render address.
 - At least one active super administrator must always remain.
 - The first super administrator is created through the protected local
   bootstrap command, not a public registration page.
+- Each signed-in admin can update their own password and email from **My
+  account**. Existing passwords must be confirmed before changing them;
+  accounts that use email-code sign-in can set a password without an existing
+  password. New email addresses must be confirmed with a six-digit code sent
+  to that address. Codes expire after 10 minutes and allow at most five
+  verification attempts. Changing either credential revokes other active
+  sessions; the current browser receives a new session.
+- Account and team controls include English and Telugu guidance. Passwords and
+  email confirmation codes are never written to audit logs.
 
 ### 5. Pages and themes
 
@@ -163,6 +172,8 @@ Record:
 - Database backup download requests.
 - Page creation, edits, publishing, archiving, and restoration.
 - Admin account creation and role/status changes.
+- Password changes, email-change requests and completed email changes. Do not
+  record passwords, confirmation codes, or email values in event details.
 
 Logs are timestamped, retained in PostgreSQL, and visible only to `admin` and
 `super_admin` roles. Do not store unnecessary personal data in event details.
@@ -176,6 +187,8 @@ Logs are timestamped, retained in PostgreSQL, and visible only to `admin` and
 | `editor` | Yes | Yes | Yes | Yes | No | No | No |
 | `viewer` | Yes | Yes | No | View only | No | No | No |
 
+All authenticated roles can update only their own sign-in email and password;
+team role/status controls remain restricted to `super_admin`.
 Enforce permissions in the Express API for every request. Frontend navigation
 visibility is only a usability feature, never the authorization boundary.
 All authenticated roles can view page records. Editors can create/edit/publish;
@@ -189,9 +202,17 @@ only administrators can archive or restore.
   verification attempts. Requests and verification are rate-limited; only
   three codes per account may be sent within 15 minutes.
 - Passwords are stored as salted scrypt hashes and password sign-in attempts
-  are rate-limited. Set or reset an admin password through the local
-  `npm run admin:set-password` command; never store the plaintext password in
-  source control or permanent production environment settings.
+  are rate-limited. Authenticated admins may change their password in **My
+  account** after confirming their current password. If no password has been
+  set, an authenticated email-code session may set one. Passwords must be
+  12–128 characters. Never store plaintext passwords in source control or
+  permanent production environment settings.
+- Email changes require a current-password check when the account has a
+  password, plus a one-time confirmation code delivered to the proposed new
+  email. Codes are HMAC-hashed, single-use, rate-limited, and expire after 10
+  minutes. Email/password change actions are recorded without secret values.
+- Credential changes increment the account's session version, invalidating
+  previously issued admin tokens while refreshing the current browser session.
 - Older database migrations removed the previous password hashes. Those old
   passwords cannot be recovered; set a new password with the setup command.
 - JWTs are signed with `JWT_SECRET`, expire after two hours, and are stored only
@@ -230,6 +251,10 @@ only administrators can archive or restore.
 - `POST /api/admin/auth/password` — rate-limited password sign-in.
 - `POST /api/admin/auth/logout` — clear session cookie.
 - `GET /api/admin/auth/me` — current active user and role.
+- `POST /api/admin/profile/password` — update the signed-in user's password.
+- `POST /api/admin/profile/email/request-code` and
+  `POST /api/admin/profile/email/verify-code` — verify and update the
+  signed-in user's email address.
 - `GET /api/admin/dashboard?days=7|30|90` — analytics.
 - `GET /api/admin/content` and `PUT /api/admin/content` — view/publish website
   settings, quick links, services, approved images, estimator values, and theme
@@ -252,6 +277,12 @@ only administrators can archive or restore.
 - `GET /api/admin/logs` — latest security events.
 - `GET /api/admin/users`, `POST /api/admin/users`, `PATCH /api/admin/users/:id`
   — super-admin-only team controls.
+
+Apply migrations before deploying code that depends on them; run
+`npm run admin:migrate` against the configured PostgreSQL database first.
+Migrations `005-admin-email-change.sql` and
+`006-admin-session-version.sql` respectively create the email-change
+verification table and enable token revocation when credentials change.
 
 ## Environment variables
 

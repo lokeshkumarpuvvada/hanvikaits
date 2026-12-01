@@ -10,6 +10,7 @@ const navigation = [
     { id: 'backups', label: 'Database backup', icon: '⇩', roles: ['super_admin'] },
     { id: 'users', label: 'Team & roles', icon: '♙', roles: ['super_admin'] },
     { id: 'logs', label: 'Security logs', icon: '◈', roles: ['super_admin', 'admin'] },
+    { id: 'account', label: 'My account', icon: '◉' },
 ];
 
 const roleDescriptions = {
@@ -170,6 +171,7 @@ export default function AdminPage() {
                     {activeSection === 'backups' && user.role === 'super_admin' && <DatabaseBackups setError={setError} setNotice={setNotice} />}
                     {activeSection === 'users' && user.role === 'super_admin' && <UserManager setError={setError} setNotice={setNotice} />}
                     {activeSection === 'logs' && ['super_admin', 'admin'].includes(user.role) && <SecurityLogs setError={setError} />}
+                    {activeSection === 'account' && <AccountSettings user={user} onAccountUpdated={setUser} setError={setError} setNotice={setNotice} />}
                     {activeSection.startsWith('resource:') && (
                         <DatabaseResource
                             resourceId={activeSection.slice('resource:'.length)}
@@ -1088,6 +1090,129 @@ function PageManager({ user, setError, setNotice }) {
     );
 }
 
+function AccountSettings({ user, onAccountUpdated, setError, setNotice }) {
+    const [email, setEmail] = useState('');
+    const [emailPassword, setEmailPassword] = useState('');
+    const [emailCode, setEmailCode] = useState('');
+    const [emailCodeSent, setEmailCodeSent] = useState(false);
+    const [passwordCurrent, setPasswordCurrent] = useState('');
+    const [passwordNew, setPasswordNew] = useState('');
+    const [passwordConfirm, setPasswordConfirm] = useState('');
+    const [emailSaving, setEmailSaving] = useState(false);
+    const [passwordSaving, setPasswordSaving] = useState(false);
+
+    async function requestEmailCode(event) {
+        event.preventDefault();
+        setEmailSaving(true);
+        setError('');
+        setNotice('');
+        try {
+            const result = await apiRequest('/profile/email/request-code', {
+                method: 'POST',
+                body: JSON.stringify({ email, currentPassword: emailPassword }),
+            });
+            setEmailCodeSent(true);
+            setEmailPassword('');
+            setNotice(result.message);
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            setEmailSaving(false);
+        }
+    }
+
+    async function verifyEmailCode(event) {
+        event.preventDefault();
+        setEmailSaving(true);
+        setError('');
+        setNotice('');
+        try {
+            const result = await apiRequest('/profile/email/verify-code', {
+                method: 'POST',
+                body: JSON.stringify({ email, code: emailCode }),
+            });
+            onAccountUpdated(result.user);
+            setEmail('');
+            setEmailPassword('');
+            setEmailCode('');
+            setEmailCodeSent(false);
+            setNotice('Your account email has been updated.');
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            setEmailSaving(false);
+        }
+    }
+
+    async function changePassword(event) {
+        event.preventDefault();
+        setPasswordSaving(true);
+        setError('');
+        setNotice('');
+        try {
+            await apiRequest('/profile/password', {
+                method: 'POST',
+                body: JSON.stringify({
+                    currentPassword: passwordCurrent,
+                    newPassword: passwordNew,
+                    confirmPassword: passwordConfirm,
+                }),
+            });
+            setPasswordCurrent('');
+            setPasswordNew('');
+            setPasswordConfirm('');
+            setNotice('Your password has been updated.');
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            setPasswordSaving(false);
+        }
+    }
+
+    return (
+        <>
+            <PageHeading eyebrow="SECURITY / MY ACCOUNT" title="Protect your account." description={`Update the sign-in details for ${user.email}. Email changes are confirmed at the new address.`} />
+            <div className="dashboard-grid account-grid">
+                <section className="card account-card">
+                    <div className="card-heading"><div><span className="card-eyebrow">ACCOUNT EMAIL</span><h2>Change email address</h2></div><span className="mini-arrow">✉</span></div>
+                    <p className="bilingual-help">EN: We send a one-time code to the new address before changing your login email. తెలుగు: లాగిన్ ఇమెయిల్ మార్చే ముందు కొత్త చిరునామాకు ఒకసారి మాత్రమే ఉపయోగించే కోడ్ పంపిస్తాము.</p>
+                    <form className="user-create-form account-form" onSubmit={emailCodeSent ? verifyEmailCode : requestEmailCode}>
+                        <label htmlFor="account-new-email" title="EN: This becomes the email used to sign in. తెలుగు: ఇది సైన్ ఇన్ చేయడానికి ఉపయోగించే ఇమెయిల్ అవుతుంది.">New email address</label>
+                        <input id="account-new-email" type="email" autoComplete="email" value={email} maxLength={254} onChange={(event) => setEmail(event.target.value)} required disabled={emailCodeSent || emailSaving} />
+                        {!emailCodeSent ? (
+                            <>
+                                <label htmlFor="account-email-password" title="EN: Required when this account already has a password. తెలుగు: ఈ ఖాతాకు ఇప్పటికే పాస్‌వర్డ్ ఉంటే అవసరం.">Current password (if set)</label>
+                                <input id="account-email-password" type="password" autoComplete="current-password" value={emailPassword} maxLength={128} onChange={(event) => setEmailPassword(event.target.value)} />
+                                <button className="button-primary" type="submit" disabled={emailSaving} title="EN: Send a verification code to the new address. తెలుగు: కొత్త ఇమెయిల్‌కు ధృవీకరణ కోడ్ పంపుతుంది.">{emailSaving ? 'Sending code…' : 'Send email confirmation code'} <span>→</span></button>
+                            </>
+                        ) : (
+                            <>
+                                <label htmlFor="account-email-code" title="EN: Enter the six-digit code sent to the new address; it expires in 10 minutes. తెలుగు: కొత్త చిరునామాకు వచ్చిన ఆరు అంకెల కోడ్ నమోదు చేయండి; 10 నిమిషాల్లో గడువు ముగుస్తుంది.">Confirmation code</label>
+                                <input id="account-email-code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={emailCode} onChange={(event) => setEmailCode(event.target.value)} required />
+                                <button className="button-primary" type="submit" disabled={emailSaving} title="EN: Verify the code and save the new email. తెలుగు: కోడ్‌ను ధృవీకరించి కొత్త ఇమెయిల్‌ను సేవ్ చేస్తుంది.">{emailSaving ? 'Verifying…' : 'Verify and update email'} <span>→</span></button>
+                                <button className="text-action" type="button" disabled={emailSaving} onClick={() => { setEmailCodeSent(false); setEmailCode(''); }} title="EN: Cancel this confirmation and choose another address. తెలుగు: ఈ ధృవీకరణను రద్దు చేసి మరో చిరునామా ఎంచుకోండి.">Use a different email</button>
+                            </>
+                        )}
+                    </form>
+                </section>
+                <section className="card account-card">
+                    <div className="card-heading"><div><span className="card-eyebrow">ACCOUNT PASSWORD</span><h2>Change password</h2></div><span className="mini-arrow">⌑</span></div>
+                    <p className="bilingual-help">EN: Use at least 12 characters. If you have not set a password before, leave the current-password field empty. తెలుగు: కనీసం 12 అక్షరాలు ఉపయోగించండి. ఇంతకు ముందు పాస్‌వర్డ్ సెట్ చేయకపోతే ప్రస్తుత పాస్‌వర్డ్ ఖాళీగా ఉంచండి.</p>
+                    <form className="user-create-form account-form" onSubmit={changePassword}>
+                        <label htmlFor="account-current-password" title="EN: Confirms your identity before replacing an existing password. తెలుగు: ఉన్న పాస్‌వర్డ్‌ను మార్చే ముందు మీ గుర్తింపును ధృవీకరిస్తుంది.">Current password (if set)</label>
+                        <input id="account-current-password" type="password" autoComplete="current-password" value={passwordCurrent} maxLength={128} onChange={(event) => setPasswordCurrent(event.target.value)} />
+                        <label htmlFor="account-new-password" title="EN: Choose a unique password with 12–128 characters. తెలుగు: 12–128 అక్షరాల ప్రత్యేకమైన పాస్‌వర్డ్ ఎంచుకోండి.">New password</label>
+                        <input id="account-new-password" type="password" autoComplete="new-password" value={passwordNew} minLength={12} maxLength={128} onChange={(event) => setPasswordNew(event.target.value)} required />
+                        <label htmlFor="account-confirm-password" title="EN: Enter the same new password again to catch typing mistakes. తెలుగు: టైపింగ్ పొరపాట్లు నివారించడానికి కొత్త పాస్‌వర్డ్‌ను మళ్లీ నమోదు చేయండి.">Confirm new password</label>
+                        <input id="account-confirm-password" type="password" autoComplete="new-password" value={passwordConfirm} minLength={12} maxLength={128} onChange={(event) => setPasswordConfirm(event.target.value)} required />
+                        <button className="button-primary" type="submit" disabled={passwordSaving} title="EN: Save the new password securely as a salted hash. తెలుగు: కొత్త పాస్‌వర్డ్‌ను సాల్టెడ్ హ్యాష్‌గా సురక్షితంగా సేవ్ చేస్తుంది.">{passwordSaving ? 'Saving password…' : 'Update password'} <span>→</span></button>
+                    </form>
+                </section>
+            </div>
+        </>
+    );
+}
+
 function UserManager({ setError, setNotice }) {
     const [users, setUsers] = useState([]);
     const [form, setForm] = useState({ email: '', role: 'editor' });
@@ -1140,19 +1265,20 @@ function UserManager({ setError, setNotice }) {
     return (
         <>
             <PageHeading eyebrow="ACCESS / TEAM & ROLES" title="Manage your team." description="Create admin accounts and assign the minimum access each person needs." />
+            <p className="bilingual-help team-help">EN: Create accounts only for trusted team members and grant the least access they need. తెలుగు: నమ్మకమైన టీమ్ సభ్యులకే ఖాతాలు సృష్టించి, అవసరమైన కనీస అనుమతులు మాత్రమే ఇవ్వండి.</p>
             <div className="dashboard-grid user-grid">
                 <section className="card user-create-card"><div className="card-heading"><div><span className="card-eyebrow">INVITE A TEAM MEMBER</span><h2>Create account</h2></div><span className="mini-arrow">♙</span></div>
                     <form className="user-create-form" onSubmit={createUser}>
-                        <label htmlFor="new-email">Work email</label><input id="new-email" type="email" value={form.email} maxLength={254} onChange={(event) => setForm({ ...form, email: event.target.value })} required />
-                        <label htmlFor="new-role">Access role</label><select id="new-role" value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })}>{['admin', 'editor', 'viewer'].map((role) => <option key={role} value={role}>{role.replace('_', ' ')}</option>)}</select>
+                        <label htmlFor="new-email" title="EN: The invited admin will receive sign-in codes at this address. తెలుగు: ఆహ్వానిత అడ్మిన్ ఈ చిరునామాకు సైన్-ఇన్ కోడ్‌లు పొందుతారు.">Work email</label><input id="new-email" type="email" value={form.email} maxLength={254} onChange={(event) => setForm({ ...form, email: event.target.value })} required />
+                        <label htmlFor="new-role" title="EN: Select the minimum permissions this account needs. తెలుగు: ఈ ఖాతాకు అవసరమైన కనీస అనుమతులను ఎంచుకోండి.">Access role</label><select id="new-role" value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })}>{['admin', 'editor', 'viewer'].map((role) => <option key={role} value={role}>{role.replace('_', ' ')}</option>)}</select>
                         <p className="role-help">{roleDescriptions[form.role]}</p>
-                        <button className="button-primary" disabled={saving}>{saving ? 'Creating account…' : 'Create team account'} <span>→</span></button>
+                        <button className="button-primary" disabled={saving} title="EN: Create an account with the selected role. తెలుగు: ఎంచుకున్న పాత్రతో ఖాతాను సృష్టించండి.">{saving ? 'Creating account…' : 'Create team account'} <span>→</span></button>
                     </form>
                 </section>
                 <section className="card role-guide"><span className="card-eyebrow">ROLE PERMISSIONS</span><h2>Right access for the right people.</h2>{['super_admin', 'admin', 'editor', 'viewer'].map((role) => <div className="role-guide-row" key={role}><span className={`role-dot ${role}`} /><strong>{role.replace('_', ' ')}</strong><span>{roleDescriptions[role]}</span></div>)}</section>
             </div>
             <section className="card table-card"><div className="card-heading"><div><span className="card-eyebrow">AUTHORIZED ACCOUNTS</span><h2>Team members</h2></div><span className="card-period">{users.length} accounts</span></div>
-                {loading ? <div className="chart-placeholder">Loading team…</div> : <div className="table-scroll"><table><thead><tr><th>ACCOUNT</th><th>ROLE</th><th>STATUS</th><th>ACCESS ACTION</th></tr></thead><tbody>{users.map((user) => <tr key={user.id}><td><span className="table-avatar">{user.email.slice(0, 1).toUpperCase()}</span>{user.email}</td><td><span className={`role-pill small ${user.role}`}>{user.role.replace('_', ' ')}</span></td><td><span className={`account-status ${user.active ? '' : 'inactive'}`}><i />{user.active ? 'Active' : 'Disabled'}</span></td><td><select aria-label={`Change role or status for ${user.email}`} value={user.active ? user.role : 'disabled'} onChange={(event) => { const value = event.target.value; if (value === 'disabled') updateUser(user, { active: false }); else updateUser(user, { active: true, role: value }); }}><option value="disabled">Disable account</option>{['super_admin', 'admin', 'editor', 'viewer'].map((role) => <option key={role} value={role}>{role.replace('_', ' ')}</option>)}</select></td></tr>)}</tbody></table></div>}
+                {loading ? <div className="chart-placeholder">Loading team…</div> : <div className="table-scroll"><table><thead><tr><th>ACCOUNT</th><th>ROLE</th><th>STATUS</th><th>ACCESS ACTION</th></tr></thead><tbody>{users.map((user) => <tr key={user.id}><td><span className="table-avatar">{user.email.slice(0, 1).toUpperCase()}</span>{user.email}</td><td><span className={`role-pill small ${user.role}`}>{user.role.replace('_', ' ')}</span></td><td><span className={`account-status ${user.active ? '' : 'inactive'}`}><i />{user.active ? 'Active' : 'Disabled'}</span></td><td><select aria-label={`Change role or status for ${user.email}`} title="EN: Change this account's role or disable/reactivate it. తెలుగు: ఈ ఖాతా పాత్రను మార్చండి లేదా నిలిపివేయండి/మళ్లీ ప్రారంభించండి." value={user.active ? user.role : 'disabled'} onChange={(event) => { const value = event.target.value; if (value === 'disabled') updateUser(user, { active: false }); else updateUser(user, { active: true, role: value }); }}><option value="disabled">Disable account</option>{['super_admin', 'admin', 'editor', 'viewer'].map((role) => <option key={role} value={role}>{role.replace('_', ' ')}</option>)}</select></td></tr>)}</tbody></table></div>}
             </section>
         </>
     );

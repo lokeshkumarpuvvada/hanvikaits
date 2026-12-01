@@ -6,7 +6,7 @@ const { withTransaction, writeAuditLog } = require('./audit');
 const { startPgDump, streamPgDump } = require('./backup');
 const { sanitizeContent } = require('./content');
 const { getPool } = require('./database');
-const { getMailConfig, sendLoginCode } = require('./mailer');
+const { getMailConfig, sendEmailChangeCode, sendLoginCode } = require('./mailer');
 const { sanitizePage, sanitizeTheme } = require('./pages');
 const {
     buildUpdateStatement,
@@ -24,8 +24,10 @@ const {
     ROLES,
     clearAuthCookie,
     generateLoginCode,
+    hashEmailChangeCode,
     getJwtSecret,
     hashLoginCode,
+    hashPassword,
     verifyPassword,
     setAuthCookie,
 } = require('./security');
@@ -54,6 +56,13 @@ const passwordLoginLimiter = rateLimit({
     legacyHeaders: false,
     message: { error: 'Too many sign-in attempts. Try again in 15 minutes.' },
 });
+const accountSecurityLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 8,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'Too many account security changes. Try again in 15 minutes.' },
+});
 const isUuid = (value) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 
 router.use((req, res, next) => {
@@ -79,7 +88,7 @@ router.post('/auth/password', passwordLoginLimiter, asyncHandler(async (req, res
 
     const pool = getPool();
     const result = await pool.query(
-        'SELECT id, email, role, password_hash FROM admin_users WHERE email = $1 AND active = TRUE',
+        'SELECT id, email, role, password_hash, auth_version FROM admin_users WHERE email = $1 AND active = TRUE',
         [email],
     );
     const user = result.rows[0];
@@ -103,7 +112,7 @@ router.post('/auth/password', passwordLoginLimiter, asyncHandler(async (req, res
          VALUES ($1, 'auth.password_login_succeeded', '{}'::jsonb)`,
         [user.id],
     );
-    setAuthCookie(res, user.id);
+    setAuthCookie(res, user.id, user.auth_version);
     return res.json({
         user: {
             id: user.id,
@@ -250,7 +259,7 @@ router.post('/auth/verify-code', otpVerifyLimiter, asyncHandler(async (req, res)
            AND users.active = TRUE AND otp.code_hash = $2
            AND otp.consumed_at IS NULL AND otp.expires_at > NOW()
            AND otp.attempts < $3
-         RETURNING users.id, users.email, users.role`,
+         RETURNING users.id, users.email, users.role, users.auth_version`,
         [challenge.id, hashLoginCode(challenge.user_id, code), maxCodeAttempts],
     );
     const authenticatedUser = consumed.rows[0];
@@ -263,7 +272,7 @@ router.post('/auth/verify-code', otpVerifyLimiter, asyncHandler(async (req, res)
          VALUES ($1, 'auth.login_succeeded', '{}'::jsonb)`,
         [authenticatedUser.id],
     );
-    setAuthCookie(res, authenticatedUser.id);
+    setAuthCookie(res, authenticatedUser.id, authenticatedUser.auth_version);
     return res.json({
         user: {
             id: authenticatedUser.id,
@@ -281,6 +290,235 @@ router.post('/auth/logout', (req, res) => {
 router.get('/auth/me', authenticate, (req, res) => {
     res.json({ user: req.adminUser });
 });
+
+router.post('/profile/password', authenticate, accountSecurityLimiter, asyncHandler(async (req, res) => {
+    const currentPassword = typeof req.body.currentPassword === 'string' ? req.body.currentPassword : '';
+    const newPassword = typeof req.body.newPassword === 'string' ? req.body.newPassword : '';
+    const confirmPassword = typeof req.body.confirmPassword === 'string' ? req.body.confirmPassword : '';
+
+    if (newPassword.length < 12
+        || newPassword.length > 128
+        || Buffer.byteLength(newPassword, 'utf8') > 512) {
+        return res.status(400).json({ error: 'Password must be 12 to 128 characters long.' });
+    }
+    if (newPassword !== confirmPassword) {
+        return res.status(400).json({ error: 'New password and confirmation do not match.' });
+    }
+
+    const updated = await withTransaction(getPool(), async (client) => {
+        const account = await client.query(
+            'SELECT id, email, role, password_hash FROM admin_users WHERE id = $1 AND active = TRUE FOR UPDATE',
+            [req.adminUser.id],
+        );
+        const current = account.rows[0];
+        if (!current) {
+            return { status: 401, error: 'Account is inactive or no longer exists.' };
+        }
+        if (current.password_hash && !await verifyPassword(currentPassword, current.password_hash)) {
+            return { status: 401, error: 'Current password is incorrect.' };
+        }
+        if (current.password_hash && await verifyPassword(newPassword, current.password_hash)) {
+            return { status: 400, error: 'Choose a password different from your current password.' };
+        }
+
+        const passwordHash = await hashPassword(newPassword);
+        const result = await client.query(
+            `UPDATE admin_users
+             SET password_hash = $1, auth_version = auth_version + 1, updated_at = NOW()
+             WHERE id = $2
+             RETURNING id, email, role, auth_version`,
+            [passwordHash, current.id],
+        );
+        await writeAuditLog(client, current.id, 'auth.password_changed');
+        const { id, email, role, auth_version: authVersion } = result.rows[0];
+        return { user: { id, email, role }, authVersion };
+    });
+
+    if (updated.error) {
+        return res.status(updated.status).json({ error: updated.error });
+    }
+    setAuthCookie(res, updated.user.id, updated.authVersion);
+    return res.json({ user: updated.user });
+}));
+
+router.post('/profile/email/request-code', authenticate, accountSecurityLimiter, asyncHandler(async (req, res) => {
+    const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const currentPassword = typeof req.body.currentPassword === 'string' ? req.body.currentPassword : '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+        return res.status(400).json({ error: 'Enter a valid email address.' });
+    }
+
+    const pool = getPool();
+    const code = generateLoginCode();
+    const challenge = await withTransaction(pool, async (client) => {
+        const account = await client.query(
+            'SELECT id, email, password_hash FROM admin_users WHERE id = $1 AND active = TRUE FOR UPDATE',
+            [req.adminUser.id],
+        );
+        const current = account.rows[0];
+        if (!current) {
+            return { status: 401, error: 'Account is inactive or no longer exists.' };
+        }
+        if (email === current.email) {
+            return { status: 400, error: 'That is already the email address on your account.' };
+        }
+        if (current.password_hash && !await verifyPassword(currentPassword, current.password_hash)) {
+            return { status: 401, error: 'Current password is incorrect.' };
+        }
+
+        const existing = await client.query(
+            'SELECT id FROM admin_users WHERE email = $1',
+            [email],
+        );
+        if (existing.rows[0]) {
+            return { status: 409, error: 'That email address is already assigned to an admin account.' };
+        }
+
+        const recentChallenges = await client.query(
+            `SELECT COUNT(*)::int AS count
+             FROM admin_email_change_otps
+             WHERE user_id = $1 AND created_at >= NOW() - INTERVAL '15 minutes'`,
+            [current.id],
+        );
+        if (recentChallenges.rows[0].count >= 3) {
+            return { status: 429, error: 'Too many email confirmation codes. Try again in 15 minutes.' };
+        }
+
+        await client.query(
+            `UPDATE admin_email_change_otps SET consumed_at = NOW()
+             WHERE user_id = $1 AND consumed_at IS NULL`,
+            [current.id],
+        );
+        const created = await client.query(
+            `INSERT INTO admin_email_change_otps (user_id, target_email, code_hash, expires_at)
+             VALUES ($1, $2, $3, NOW() + INTERVAL '10 minutes')
+             RETURNING id`,
+            [current.id, email, hashEmailChangeCode(current.id, email, code)],
+        );
+        await writeAuditLog(client, current.id, 'user.email_change_requested');
+        return { id: created.rows[0].id, userId: current.id };
+    });
+
+    if (challenge.error) {
+        return res.status(challenge.status).json({ error: challenge.error });
+    }
+
+    try {
+        await sendEmailChangeCode(getMailConfig(), email, code);
+    } catch (error) {
+        await pool.query(
+            'UPDATE admin_email_change_otps SET consumed_at = NOW() WHERE id = $1 AND consumed_at IS NULL',
+            [challenge.id],
+        );
+        console.error('Admin email change confirmation delivery failed:', error);
+        const deliveryError = new Error('Could not send the email confirmation code. Check the email provider settings and try again.');
+        deliveryError.status = 503;
+        throw deliveryError;
+    }
+
+    return res.status(202).json({
+        message: 'A confirmation code has been sent to the new email address.',
+    });
+}));
+
+router.post('/profile/email/verify-code', authenticate, accountSecurityLimiter, asyncHandler(async (req, res) => {
+    const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const code = typeof req.body.code === 'string' ? req.body.code.trim() : '';
+    const invalidCode = () => res.status(401).json({ error: 'Invalid or expired email confirmation code.' });
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || !/^\d{6}$/.test(code)) {
+        return invalidCode();
+    }
+
+    let updated;
+    try {
+        updated = await withTransaction(getPool(), async (client) => {
+            const account = await client.query(
+                'SELECT id, email, role FROM admin_users WHERE id = $1 AND active = TRUE FOR UPDATE',
+                [req.adminUser.id],
+            );
+            const current = account.rows[0];
+            if (!current) {
+                return { status: 401, error: 'Account is inactive or no longer exists.' };
+            }
+
+            const result = await client.query(
+                `SELECT id, code_hash
+                 FROM admin_email_change_otps
+                 WHERE user_id = $1 AND target_email = $2
+                   AND consumed_at IS NULL AND expires_at > NOW() AND attempts < $3
+                 ORDER BY created_at DESC
+                 LIMIT 1
+                 FOR UPDATE`,
+                [current.id, email, maxCodeAttempts],
+            );
+            const challenge = result.rows[0];
+            if (!challenge) {
+                return { status: 401, error: 'Invalid or expired email confirmation code.' };
+            }
+
+            const candidateHash = Buffer.from(hashEmailChangeCode(current.id, email, code), 'hex');
+            const storedHash = Buffer.from(challenge.code_hash, 'hex');
+            const codeMatches = candidateHash.length === storedHash.length
+                && crypto.timingSafeEqual(candidateHash, storedHash);
+            if (!codeMatches) {
+                await client.query(
+                    `UPDATE admin_email_change_otps
+                     SET attempts = attempts + 1,
+                         consumed_at = CASE WHEN attempts + 1 >= $2 THEN NOW() ELSE consumed_at END
+                     WHERE id = $1 AND consumed_at IS NULL
+                       AND expires_at > NOW() AND attempts < $2`,
+                    [challenge.id, maxCodeAttempts],
+                );
+                await writeAuditLog(client, current.id, 'auth.email_change_code_failed');
+                return { status: 401, error: 'Invalid or expired email confirmation code.' };
+            }
+
+            const duplicate = await client.query(
+                'SELECT id FROM admin_users WHERE email = $1 AND id <> $2',
+                [email, current.id],
+            );
+            if (duplicate.rows[0]) {
+                await client.query(
+                    'UPDATE admin_email_change_otps SET consumed_at = NOW() WHERE id = $1',
+                    [challenge.id],
+                );
+                return { status: 409, error: 'That email address is already assigned to an admin account.' };
+            }
+
+            const saved = await client.query(
+                `UPDATE admin_users
+                 SET email = $1, auth_version = auth_version + 1, updated_at = NOW()
+                 WHERE id = $2
+                 RETURNING id, email, role, auth_version`,
+                [email, current.id],
+            );
+            await client.query(
+                `UPDATE admin_email_change_otps SET consumed_at = NOW()
+                 WHERE user_id = $1 AND consumed_at IS NULL`,
+                [current.id],
+            );
+            await client.query(
+                `UPDATE admin_login_otps SET consumed_at = NOW()
+                 WHERE user_id = $1 AND consumed_at IS NULL`,
+                [current.id],
+            );
+            await writeAuditLog(client, current.id, 'user.email_changed');
+            const { id, email: updatedEmail, role, auth_version: authVersion } = saved.rows[0];
+            return { user: { id, email: updatedEmail, role }, authVersion };
+        });
+    } catch (error) {
+        if (error.code === '23505') {
+            return res.status(409).json({ error: 'That email address is already assigned to an admin account.' });
+        }
+        throw error;
+    }
+
+    if (updated.error) {
+        return res.status(updated.status).json({ error: updated.error });
+    }
+    setAuthCookie(res, updated.user.id, updated.authVersion);
+    return res.json({ user: updated.user });
+}));
 
 router.post('/backups/download', requireSameOrigin, authenticate, requireRoles('super_admin'), asyncHandler(async (req, res) => {
     if (backupInProgress) {

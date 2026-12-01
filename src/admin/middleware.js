@@ -60,14 +60,18 @@ const authenticate = asyncHandler(async (req, res, next) => {
     }
 
     const result = await getPool().query(
-        'SELECT id, email, role FROM admin_users WHERE id = $1 AND active = TRUE',
+        'SELECT id, email, role, auth_version FROM admin_users WHERE id = $1 AND active = TRUE',
         [payload.sub],
     );
-    if (!result.rows[0]) {
+    const user = result.rows[0];
+    if (!user) {
         return res.status(401).json({ error: 'Account is inactive or no longer exists.' });
     }
+    if ((Number.isSafeInteger(payload.ver) ? payload.ver : 0) !== user.auth_version) {
+        return res.status(401).json({ error: 'Session is invalid or expired.' });
+    }
 
-    req.adminUser = result.rows[0];
+    req.adminUser = { id: user.id, email: user.email, role: user.role };
     return next();
 });
 

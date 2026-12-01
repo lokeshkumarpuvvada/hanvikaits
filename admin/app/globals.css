@@ -235,6 +235,12 @@ a { color: inherit; text-decoration: none; }
 
 .user-grid { align-items: start; }
 .user-create-card, .role-guide { min-height: 300px; }
+.account-grid { align-items: start; }
+.account-card { min-width: 0; }
+.account-form { margin-top: 12px; }
+.account-form .text-action { margin-top: 10px; }
+.bilingual-help { margin: 0 0 14px; color: #8996aa; font-size: 10px; line-height: 1.65; }
+.team-help { margin-top: -13px; }
 .user-create-form { margin-top: 8px; }
 .user-create-form label { display: flex; justify-content: space-between; }
 .user-create-form label span { color: #738197; font-size: 9px; font-weight: 400; }
