@@ -6,7 +6,12 @@ const { withTransaction, writeAuditLog } = require('./audit');
 const { startPgDump, streamPgDump } = require('./backup');
 const { sanitizeContent, sanitizeHomeSectionVisibility } = require('./content');
 const { getPool } = require('./database');
-const { getMailConfig, sendEmailChangeCode, sendLoginCode } = require('./mailer');
+const {
+    getMailConfig,
+    sendAdminVerificationLink: sendVerificationLinkEmail,
+    sendEmailChangeCode,
+    sendLoginCode,
+} = require('./mailer');
 const { getCustomDomain, sanitizePage, sanitizeTheme } = require('./pages');
 const { createPageFromReference } = require('./page-import');
 const pageClientRoutes = require('./page-client-routes');
@@ -42,8 +47,11 @@ const {
 } = require('./workflows');
 const {
     clearAuthCookie,
+    generateEmailVerificationToken,
     generateLoginCode,
     hashEmailChangeCode,
+    hashEmailVerificationToken,
+    getAdminOrigin,
     getJwtSecret,
     hashLoginCode,
     hashPassword,
@@ -172,6 +180,60 @@ async function sendAdminLoginCode(pool, user) {
         throw deliveryError;
     }
     return true;
+}
+
+async function sendAdminVerificationLink(pool, user) {
+    const mailConfig = getMailConfig();
+    const token = generateEmailVerificationToken();
+    const adminPath = process.env.NODE_ENV === 'production' ? '/admin' : '';
+    const verificationUrl = `${getAdminOrigin()}${adminPath}/verify-email#token=${token}`;
+    const result = await withTransaction(pool, async (client) => {
+        const activeUser = await client.query(
+            'SELECT id, email_verified_at FROM admin_users WHERE id = $1 AND active = TRUE FOR UPDATE',
+            [user.id],
+        );
+        if (!activeUser.rows[0] || activeUser.rows[0].email_verified_at) {
+            return 'already_verified';
+        }
+
+        const recentLinks = await client.query(
+            `SELECT COUNT(*)::int AS count
+             FROM admin_email_verification_tokens
+             WHERE user_id = $1 AND created_at >= NOW() - INTERVAL '15 minutes'`,
+            [user.id],
+        );
+        if (recentLinks.rows[0].count >= 3) return 'rate_limited';
+
+        await client.query(
+            `UPDATE admin_email_verification_tokens SET consumed_at = NOW()
+             WHERE user_id = $1 AND consumed_at IS NULL`,
+            [user.id],
+        );
+        const created = await client.query(
+            `INSERT INTO admin_email_verification_tokens (user_id, token_hash, expires_at)
+             VALUES ($1, $2, NOW() + INTERVAL '24 hours')
+             RETURNING id`,
+            [user.id, hashEmailVerificationToken(token)],
+        );
+        await writeAuditLog(client, user.id, 'auth.verification_link_requested');
+        return created.rows[0] ? 'created' : 'rate_limited';
+    });
+
+    if (result !== 'created') return result;
+    try {
+        await sendVerificationLinkEmail(mailConfig, user.email, verificationUrl);
+    } catch (error) {
+        await pool.query(
+            `UPDATE admin_email_verification_tokens SET consumed_at = NOW()
+             WHERE token_hash = $1 AND consumed_at IS NULL`,
+            [hashEmailVerificationToken(token)],
+        );
+        console.error('Admin email verification link delivery failed:', error);
+        const deliveryError = new Error('Could not send the verification link. Check the email provider settings and try again.');
+        deliveryError.status = 503;
+        throw deliveryError;
+    }
+    return 'sent';
 }
 
 function normalizePageClientAssignments(value, { allowEmpty = false } = {}) {
@@ -326,6 +388,65 @@ router.post('/auth/request-code', otpRequestLimiter, asyncHandler(async (req, re
 
     return res.status(202).json({
         message: 'If this email belongs to an active admin, a sign-in code has been sent.',
+    });
+}));
+
+router.post('/auth/verify-email-link', accountSecurityLimiter, asyncHandler(async (req, res) => {
+    getJwtSecret();
+    const token = typeof req.body.token === 'string' ? req.body.token.trim() : '';
+    if (!token || token.length > 128) {
+        return res.status(400).json({ error: 'This verification link is invalid or incomplete.' });
+    }
+
+    const pool = getPool();
+    const authenticatedUser = await withTransaction(pool, async (client) => {
+        const challenge = await client.query(
+            `SELECT link.id, link.user_id
+             FROM admin_email_verification_tokens AS link
+             JOIN admin_users AS users ON users.id = link.user_id
+             WHERE link.token_hash = $1
+               AND link.consumed_at IS NULL
+               AND link.expires_at > NOW()
+               AND users.active = TRUE
+             FOR UPDATE OF link`,
+            [hashEmailVerificationToken(token)],
+        );
+        if (!challenge.rows[0]) return null;
+
+        await client.query(
+            `UPDATE admin_email_verification_tokens
+             SET consumed_at = NOW()
+             WHERE id = $1 AND consumed_at IS NULL`,
+            [challenge.rows[0].id],
+        );
+        const verified = await client.query(
+            `UPDATE admin_users
+             SET email_verified_at = COALESCE(email_verified_at, NOW()),
+                 email_verification_required = FALSE
+             WHERE id = $1 AND active = TRUE
+             RETURNING id, email, role, active, auth_version, email_verified_at,
+                       email_verification_required`,
+            [challenge.rows[0].user_id],
+        );
+        const verifiedUser = verified.rows[0];
+        if (!verifiedUser) return null;
+
+        await ensureAdminPageClient(client, verifiedUser);
+        await writeAuditLog(client, verifiedUser.id, 'auth.email_verification_link_succeeded');
+        return verifiedUser;
+    });
+
+    if (!authenticatedUser) {
+        return res.status(400).json({ error: 'This verification link is invalid or expired.' });
+    }
+
+    setAuthCookie(res, authenticatedUser.id, authenticatedUser.auth_version);
+    return res.json({
+        user: {
+            id: authenticatedUser.id,
+            email: authenticatedUser.email,
+            role: authenticatedUser.role,
+        },
     });
 }));
 

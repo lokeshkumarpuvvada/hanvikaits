@@ -133,6 +133,15 @@ async function sendLoginCode(config, email, code) {
     );
 }
 
+async function sendAdminVerificationLink(config, email, verificationUrl) {
+    return sendEmail(
+        config,
+        email,
+        'Verify and create your Hanvika account',
+        `Verify and create your Hanvika account by opening this link:\n\n${verificationUrl}\n\nThis link expires in 24 hours. If you did not request this account, you can ignore this email.`,
+    );
+}
+
 async function sendPageClientLoginCode(config, email, code) {
     return sendEmail(
         config,
@@ -153,6 +162,7 @@ async function sendEmailChangeCode(config, email, code) {
 
 module.exports = {
     getMailConfig,
+    sendAdminVerificationLink,
     sendEmailChangeCode,
     sendLoginCode,
     sendPageClientLoginCode,

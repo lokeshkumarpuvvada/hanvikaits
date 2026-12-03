@@ -21,6 +21,7 @@ async function main() {
         '011-page-shells.sql',
         '012-page-clients.sql',
         '013-admin-client-portal-role-auth.sql',
+        '014-admin-email-verification-links.sql',
     ]) {
         const migration = await fs.readFile(
             path.join(__dirname, '..', 'migrations', migrationName),

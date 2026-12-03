@@ -118,6 +118,16 @@ function generateLoginCode() {
     return crypto.randomInt(0, 1000000).toString().padStart(6, '0');
 }
 
+function generateEmailVerificationToken() {
+    return crypto.randomBytes(32).toString('base64url');
+}
+
+function hashEmailVerificationToken(token) {
+    return crypto.createHmac('sha256', getJwtSecret())
+        .update(`admin-email-verification:${token}`)
+        .digest('hex');
+}
+
 function hashLoginCode(userId, code) {
     return crypto.createHmac('sha256', getJwtSecret())
         .update(`${userId}:${code}`)
@@ -174,8 +184,10 @@ module.exports = {
     ROLES,
     clearAuthCookie,
     clearPageClientAuthCookie,
+    generateEmailVerificationToken,
     generateLoginCode,
     hashEmailChangeCode,
+    hashEmailVerificationToken,
     getAdminOrigin,
     getJwtSecret,
     hashLoginCode,
