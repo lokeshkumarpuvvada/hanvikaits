@@ -37,6 +37,14 @@ branch. The Admin Uptime tab can also monitor public websites on configurable
 5-minute-to-24-hour intervals and shows each site's latest status without
 keeping check history.
 
+## Continuous integration
+
+The `CI` GitHub Actions workflow runs `npm run check` and
+`npm run admin:build` on every push and on pull requests targeting `main`.
+To prevent failing pull requests from merging, enable branch protection for
+`main`, require pull requests, and require the `CI / tests-and-admin-build`
+status check.
+
 ## Website structure
 
 - `/` — landing page
