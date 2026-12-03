@@ -256,6 +256,7 @@ module.exports = {
     MIN_INTERVAL_MINUTES,
     checkAndSaveUptimeTarget,
     checkWebsite,
+    isPublicAddress,
     normalizeIntervalMinutes,
     normalizeUptimeTarget,
     requestWebsite,
