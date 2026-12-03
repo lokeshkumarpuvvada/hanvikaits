@@ -49,13 +49,14 @@ must remain available and keep its existing Render address.
 - **Requested behavior:** Add any public website in the Admin Uptime tab, choose
   how often it is checked, and show only its latest status.
 - **Implemented locally:** Target management API, interval scheduler,
-  PostgreSQL migration, Admin add/check/edit/remove controls, and status display.
+  PostgreSQL migration, Admin add/check/edit/remove controls, and a concise
+  LIVE/DOWN status for each listed website.
 - **Validation:** Full project check passes (49/49 tests), the Admin production
-  build passes, and the live Hanvika health endpoint returned HTTP 200 through
-  the new checker. Browser smoke testing could not run because the local
-  admin/API servers are stopped.
-- **Not done:** Migration `010` has not been applied to production. These
-  changes have not been pushed or deployed.
+  build passes, and the local Admin browser shows the added target as LIVE.
+  Its check returned HTTP 303 (the monitored site redirects); the independent
+  request followed that redirect and returned HTTP 200.
+- **Not done:** Production Render deployment and migration `010` have not been
+  confirmed.
 - Update this handoff block when implementation or verification reaches the
   next milestone.
 - **CMS scope:** business/SEO details, phone and WhatsApp numbers, service
@@ -267,6 +268,8 @@ The local page-review demo also requires `pages.view`.
   5 minutes to 24 hours, check a target immediately, change its interval, or
   remove it. Only roles with `integrations.manage` can change targets;
   `dashboard.view` allows viewing status and checking a target.
+- The target list shows each URL, its check interval, and a LIVE or DOWN status;
+  check timestamps, response times, and HTTP codes are not displayed there.
 - The Express service polls for due targets once per minute. Requests do not
   follow redirects and only connect to public IP addresses; localhost, private
   addresses, credentials, query strings, and URL fragments are rejected.

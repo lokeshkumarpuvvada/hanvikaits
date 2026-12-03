@@ -537,8 +537,8 @@ html[data-admin-theme="light"] .theme-switch-preview strong { color: #ffffff; }
 .uptime-target-info strong, .uptime-target-info small { display: block; overflow-wrap: anywhere; }
 .uptime-target-info strong { color: #dce5f2; font-size: 11px; font-weight: 600; }
 .uptime-target-info small { margin-top: 5px; color: #7e8ba0; font-size: 9px; line-height: 1.5; }
-.uptime-status { display: inline-flex; min-width: 76px; align-items: center; gap: 6px; color: #8491a4; font-size: 9px; font-weight: 700; }
-.uptime-status i { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: currentColor; }
+.uptime-status { display: inline-flex; min-width: 76px; align-items: center; gap: 6px; color: #8491a4; font-size: 11px; font-weight: 700; letter-spacing: .04em; }
+.uptime-status i { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: currentColor; }
 .uptime-status.online { color: var(--mint); }
 .uptime-status.offline { color: #ff858d; }
 .uptime-status.pending { color: #f0b968; }

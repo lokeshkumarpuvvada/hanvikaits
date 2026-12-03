@@ -542,17 +542,9 @@ function UptimeMonitor({ user, setNotice }) {
                             <div className="uptime-target-row" key={target.id}>
                                 <div className="uptime-target-info">
                                     <strong>{target.url}</strong>
-                                    <small>
-                                        Every {target.intervalMinutes} min · {target.lastCheckedAt
-                                            ? `Checked ${new Date(target.lastCheckedAt).toLocaleString('en-IN')}`
-                                            : 'Waiting for first check'}
-                                        {target.lastResponseMs !== null && target.lastResponseMs !== undefined
-                                            ? ` · ${target.lastResponseMs} ms`
-                                            : ''}
-                                        {target.lastHttpStatus ? ` · HTTP ${target.lastHttpStatus}` : ''}
-                                    </small>
+                                    <small>Every {target.intervalMinutes} min</small>
                                 </div>
-                                <span className={`uptime-status ${status}`}><i />{isChecking ? 'Checking…' : status === 'pending' ? 'Waiting' : status === 'online' ? 'Online' : 'Offline'}</span>
+                                <span className={`uptime-status ${status}`}><i aria-hidden="true" />{isChecking || status === 'pending' ? 'CHECKING' : status === 'online' ? 'LIVE' : 'DOWN'}</span>
                                 <div className="uptime-row-actions">
                                     {canManage && (
                                         <>
