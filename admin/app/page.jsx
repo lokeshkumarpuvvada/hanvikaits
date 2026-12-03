@@ -1353,7 +1353,7 @@ function PageManager({ user, setError, setNotice }) {
 
     function applyPageTemplate(template) {
         const starter = pageStarters[template];
-        if (!starter || !page || !page.pageType) return;
+        if (!starter || !page) return;
         setPage((current) => current
             ? {
                 ...current,
@@ -1472,6 +1472,9 @@ function PageManager({ user, setError, setNotice }) {
             return {
                 ...current,
                 [key]: value,
+                ...(key === 'pageType' && value === 'standalone' && !current.id
+                    ? { blocks: current.blocks.filter((block) => block.type !== 'link') }
+                    : {}),
                 ...(key === 'title' && slugIsAutomatic ? { slug: slugifyPageTitle(value) } : {}),
                 ...(key === 'title' && (!layout.brandName || layout.brandName === current.title)
                     ? { layout: { ...layout, brandName: value } }
@@ -1649,7 +1652,7 @@ function PageManager({ user, setError, setNotice }) {
                         <label>Page status<select value={page.status} disabled={!canEdit} onChange={(event) => updatePage('status', event.target.value)}><option value="draft">Draft</option><option value="published" disabled={!canPublish}>Published — public</option></select><small>Publishing requires Pages publish permission and confirmation.</small></label>
                     </div>
                     {page.pageType === 'standalone' && <PageLayoutFields layout={page.layout} onChange={(value) => updatePage('layout', value)} disabled={!canEdit} />}
-                    {!page.id && canEdit && <div className="page-block-actions" aria-label="Page starter templates"><span>Start with:</span>{[['blank', 'Blank'], ['landing', 'Landing page'], ['service', 'Service page'], ['information', 'Information page'], ['contact', 'Contact page'], ['faq', 'FAQ']].map(([template, label]) => <button className="resource-edit-button" type="button" key={template} disabled={!page.pageType} onClick={() => applyPageTemplate(template)}>{label}</button>)}<small>Choose the page destination first. Templates are editable starters; replace the prompts with confirmed details before publishing.</small></div>}
+                    {!page.id && canEdit && <div className="page-block-actions" aria-label="Page starter templates"><span>Start with:</span>{[['blank', 'Blank'], ['landing', 'Landing page'], ['service', 'Service page'], ['information', 'Information page'], ['contact', 'Contact page'], ['faq', 'FAQ']].map(([template, label]) => <button className="resource-edit-button" type="button" key={template} onClick={() => applyPageTemplate(template)}>{label}</button>)}<small>Choose Main or Standalone before saving. Templates are editable starters; replace the prompts with confirmed details before publishing.</small></div>}
                     {!previewing && <><div className="section-divider"><span>PAGE CONTENT</span><span>{page.blocks.length}/30 blocks</span></div>
                     <div className="page-block-list">
                         {page.blocks.map((block, index) => (
@@ -1692,6 +1695,7 @@ function PageManager({ user, setError, setNotice }) {
 
 function PageClientAccessManager({ pages, setError, setNotice }) {
     const [clients, setClients] = useState([]);
+    const [selectedClientId, setSelectedClientId] = useState('');
     const [email, setEmail] = useState('');
     const [editingId, setEditingId] = useState(null);
     const [assignments, setAssignments] = useState({});
@@ -1702,6 +1706,11 @@ function PageClientAccessManager({ pages, setError, setNotice }) {
         try {
             const result = await apiRequest('/page-clients');
             setClients(result.clients);
+            setSelectedClientId((current) => (
+                result.clients.some((client) => client.id === current)
+                    ? current
+                    : result.clients[0]?.id || ''
+            ));
         } catch (requestError) {
             setError(requestError.message);
         } finally {
@@ -1775,10 +1784,11 @@ function PageClientAccessManager({ pages, setError, setNotice }) {
                 });
                 setNotice('Client page access updated. Any previous pending edits were canceled.');
             } else {
-                await apiRequest('/page-clients', {
+                const result = await apiRequest('/page-clients', {
                     method: 'POST',
                     body: JSON.stringify({ email, assignments: selected }),
                 });
+                setSelectedClientId(result.client.id);
                 setNotice('Client account created. They can sign in at /admin/client in production using an email code.');
             }
             resetForm();
@@ -1819,6 +1829,8 @@ function PageClientAccessManager({ pages, setError, setNotice }) {
         }
     }
 
+    const selectedClient = clients.find((client) => client.id === selectedClientId);
+
     return (
         <section className="card page-client-access-card">
             <div className="card-heading"><div><span className="card-eyebrow">CLIENT PAGE USERS</span><h2>Create a separate client login</h2></div><span className="card-period">{clients.length} clients</span></div>
@@ -1850,26 +1862,46 @@ function PageClientAccessManager({ pages, setError, setNotice }) {
             </form>
             <div className="page-client-list">
                 <div className="section-divider"><span>CLIENT ACCOUNTS</span></div>
-                {loading ? <p className="empty-inline">Loading client accounts…</p> : clients.length === 0 ? <p className="empty-inline">No client logins yet.</p> : clients.map((client) => (
-                    <article className="page-client-row" key={client.id}>
+                {loading ? <p className="empty-inline">Loading client accounts…</p> : clients.length === 0 ? <p className="empty-inline">No client logins yet.</p> : (
+                    <>
+                        <div className="editor-fields">
+                            <label className="field-wide">Select a client account
+                                <select
+                                    value={selectedClientId}
+                                    onChange={(event) => {
+                                        setSelectedClientId(event.target.value);
+                                        if (editingId) resetForm();
+                                    }}
+                                >
+                                    {clients.map((client) => (
+                                        <option key={client.id} value={client.id}>
+                                            {client.email}{client.active ? '' : ' · Disabled'}
+                                        </option>
+                                    ))}
+                                </select>
+                                <small>Choose an account to view or change its page access.</small>
+                            </label>
+                        </div>
+                        {selectedClient && <article className="page-client-row" key={selectedClient.id}>
                         <div>
-                            <strong>{client.email}</strong>
-                            <small>{client.roleBasedAccess
-                                ? `All non-archived pages via ${client.adminRole} role`
-                                : (client.adminManaged
+                            <strong>{selectedClient.email}</strong>
+                            <small>{selectedClient.roleBasedAccess
+                                ? `All non-archived pages via ${selectedClient.adminRole} role`
+                                : (selectedClient.adminManaged
                                     ? 'Not eligible for client OTP: verify email and assign an approved built-in role'
-                                    : (client.assignments.length ? client.assignments.map((item) => item.pageTitle || 'Archived page').join(', ') : 'No pages assigned'))}</small>
-                            {!client.adminManaged && <div className="client-edit-permissions">{client.assignments.map((item) => (
+                                    : (selectedClient.assignments.length ? selectedClient.assignments.map((item) => item.pageTitle || 'Archived page').join(', ') : 'No pages assigned'))}</small>
+                            {!selectedClient.adminManaged && <div className="client-edit-permissions">{selectedClient.assignments.map((item) => (
                                 <span key={item.pageId}>{item.pageTitle}: {[item.editContent && 'content', item.editLayout && 'header/footer', item.editIdentity && 'title/URL'].filter(Boolean).join(', ') || 'no edit options'}</span>
                             ))}</div>}
                         </div>
                         <div className="page-row-actions">
-                            <button className="resource-edit-button" type="button" disabled={client.adminManaged} onClick={() => editClient(client)}>Edit access</button>
-                            <button className="resource-edit-button" type="button" onClick={() => setClientActive(client, !client.active)}>{client.active ? 'Disable' : 'Enable'}</button>
-                            <button className="resource-edit-button page-archive-button" type="button" disabled={client.adminManaged} onClick={() => deleteClient(client)}>Remove</button>
+                            <button className="resource-edit-button" type="button" disabled={selectedClient.adminManaged} onClick={() => editClient(selectedClient)}>Edit access</button>
+                            <button className="resource-edit-button" type="button" onClick={() => setClientActive(selectedClient, !selectedClient.active)}>{selectedClient.active ? 'Disable' : 'Enable'}</button>
+                            <button className="resource-edit-button page-archive-button" type="button" disabled={selectedClient.adminManaged} onClick={() => deleteClient(selectedClient)}>Remove</button>
                         </div>
-                    </article>
-                ))}
+                        </article>}
+                    </>
+                )}
             </div>
         </section>
     );
