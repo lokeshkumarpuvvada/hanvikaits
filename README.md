@@ -41,9 +41,10 @@ keeping check history.
 
 The `CI` GitHub Actions workflow runs `npm run check` and
 `npm run admin:build` on every push and on pull requests targeting `main`.
-To prevent failing pull requests from merging, enable branch protection for
-`main`, require pull requests, and require the `CI / tests-and-admin-build`
-status check.
+Render's `autoDeployTrigger: checksPass` waits for the linked branch's CI
+checks before deploying. This gates deployment, not merging; blocking a merge
+still requires branch protection for `main` with pull requests and the
+`CI / tests-and-admin-build` status check required.
 
 ## Website structure
 
