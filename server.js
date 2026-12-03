@@ -1,6 +1,7 @@
 require('./scripts/load-env');
 
 const createApp = require('./src/app');
+const { startUptimeScheduler } = require('./src/admin/uptime');
 
 const port = Number.parseInt(process.env.PORT || '3000', 10);
 
@@ -11,6 +12,7 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 const server = createApp().listen(port, '0.0.0.0', () => {
     console.log(`Hanvika IT Solutions listening on port ${port}`);
 });
+const stopUptimeScheduler = startUptimeScheduler();
 
 server.on('error', (error) => {
     console.error('HTTP server failed to start:', error);
@@ -26,6 +28,7 @@ function shutDown(signal) {
 
     isShuttingDown = true;
     console.log(`Received ${signal}; closing the HTTP server.`);
+    stopUptimeScheduler();
 
     server.close((error) => {
         if (error) {

@@ -33,7 +33,9 @@ Its build installs PostgreSQL 18 client tools so database backups can use
 `pg_dump`.
 The repository includes a GitHub Actions workflow to ping the public health
 endpoint every 10 minutes; scheduling begins after it reaches the default
-branch.
+branch. The Admin Uptime tab can also monitor public websites on configurable
+5-minute-to-24-hour intervals and shows each site's latest status without
+keeping check history.
 
 ## Website structure
 

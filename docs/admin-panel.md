@@ -33,14 +33,31 @@ must remain available and keep its existing Render address.
   this path to the separate Next.js service so browser requests and the
   HttpOnly session cookie stay same-origin.
 - **Persistent data:** PostgreSQL stores edited content, admin accounts, page
-  view totals, and audit events. Do not use in-memory state for these records.
-- **Uptime ping:** GitHub Actions runs an independent scheduled health ping;
-  results are not stored in PostgreSQL.
-- **Current implementation status:** The working tree includes the current
-  admin workflows and migration `008-admin-workflows.sql`. Production changes
-  require an approved push/deploy; existing production credentials are not
-  changed by these code updates. The Render website startup command runs
-  `npm run admin:migrate` before starting the application.
+  view totals, audit events, monitored website URLs, check intervals, and each
+  target's latest status. Uptime history is not stored.
+- **Uptime checks:** GitHub Actions keeps the Hanvika Render service awake.
+  The Express service checks admin-configured website targets on their
+  selected intervals and stores only the latest result.
+- **Current implementation status:** Admin-managed uptime targets and migration
+  `010-uptime-targets.sql` are implemented locally. Changes require an approved
+  push/deploy; production credentials are not changed by these code updates.
+  The Render website startup command runs `npm run admin:migrate` before
+  starting the application.
+
+## Current work handoff — 2026-12-03
+
+- **Requested behavior:** Add any public website in the Admin Uptime tab, choose
+  how often it is checked, and show only its latest status.
+- **Implemented locally:** Target management API, interval scheduler,
+  PostgreSQL migration, Admin add/check/edit/remove controls, and status display.
+- **Validation:** Full project check passes (49/49 tests), the Admin production
+  build passes, and the live Hanvika health endpoint returned HTTP 200 through
+  the new checker. Browser smoke testing could not run because the local
+  admin/API servers are stopped.
+- **Not done:** Migration `010` has not been applied to production. These
+  changes have not been pushed or deployed.
+- Update this handoff block when implementation or verification reaches the
+  next milestone.
 - **CMS scope:** business/SEO details, phone and WhatsApp numbers, service
   area/location, homepage quick links, service navigation labels/titles/
   summaries/feature groups, approved illustration selection/alt text, and
@@ -199,6 +216,7 @@ Record:
 - Page creation, edits, publishing, archiving, and restoration.
 - Admin account creation and role/status changes.
 - Account removal and API/agent workflow create, update, delete, and run events.
+- Uptime target creation, interval changes, and removal (not individual checks).
 - Password changes, email-change requests and completed email changes. Do not
   record passwords, confirmation codes, or email values in event details.
 
@@ -240,21 +258,30 @@ The local page-review demo also requires `pages.view`.
 - Migration `008-admin-workflows.sql` creates the workflow table, seeds both
   templates disabled, and grants `integrations.manage` to the built-in
   super-administrator role. These workflows require no new environment keys.
+- Migration `010-uptime-targets.sql` stores monitored website settings and the
+  latest check result without retaining check history.
 
 ### 8. Uptime monitor
 
-- The admin panel links to a GitHub Actions workflow that requests the public
-  website's `/healthz` endpoint every 10 minutes and can also be run manually.
-- The monitor runs on GitHub-hosted runners, outside the Render service, and
-  retries once to allow a sleeping Render service to wake up. It writes no
-  check records to the app database; GitHub retains the workflow run history.
-- One health ping keeps the website service receiving traffic, which also
-  serves all page subdomains. The separate Next.js admin service is not pinged.
-- The schedule starts after the workflow is pushed to the repository's default
-  branch and GitHub Actions is enabled. The optional GitHub Actions repository
-  variable `UPTIME_URL` changes the target; it defaults to
-  `https://hanvikaits.onrender.com/healthz`. For a custom domain, set it to that
-  domain's `/healthz` URL.
+- Admins can add up to 25 public HTTP/HTTPS websites, choose an interval from
+  5 minutes to 24 hours, check a target immediately, change its interval, or
+  remove it. Only roles with `integrations.manage` can change targets;
+  `dashboard.view` allows viewing status and checking a target.
+- The Express service polls for due targets once per minute. Requests do not
+  follow redirects and only connect to public IP addresses; localhost, private
+  addresses, credentials, query strings, and URL fragments are rejected.
+- PostgreSQL stores each target URL, interval, and latest check status,
+  response time, HTTP status, and timestamp. Older checks are overwritten;
+  there is no uptime history.
+- A GitHub Actions workflow separately requests the Hanvika service's
+  `/healthz` endpoint every 10 minutes and retries once to wake Render. This
+  keeps the website service active so its interval checks can run; page
+  subdomains share that service. The separate Next.js admin service is not
+  pinged.
+- The GitHub workflow starts after it is pushed to the default branch and
+  Actions is enabled. The repository variable `UPTIME_URL` controls the
+  keep-alive endpoint and defaults to
+  `https://hanvikaits.onrender.com/healthz`.
 - Regular pings can prevent idle sleep, but consume Render Free instance hours
   (about 720 hours per month for a continuously warm service). Render shares
   750 free hours across workspace services, including the separate admin
@@ -355,6 +382,12 @@ The local page-review demo also requires `pages.view`.
   `PATCH|DELETE /api/admin/workflows/:id`, and
   `POST /api/admin/workflows/:id/run` — safe demo workflow management and
   manual execution for roles with `integrations.manage`.
+- `GET /api/admin/uptime/targets` — view current target settings and status.
+- `POST /api/admin/uptime/targets` — add a public website and check interval.
+- `POST /api/admin/uptime/targets/:id/check` — check now and replace the
+  target's latest status.
+- `PATCH /api/admin/uptime/targets/:id` — update the check interval.
+- `DELETE /api/admin/uptime/targets/:id` — stop monitoring a target.
 
 Apply migrations before deploying code that depends on them; Render runs
 `npm run admin:migrate` before application startup. For manual environments,
@@ -364,6 +397,8 @@ Migrations `005-admin-email-change.sql` and
 verification table and enable token revocation when credentials change.
 Migration `008-admin-workflows.sql` creates the safe demo workflow registry and
 adds its permission to the built-in super-administrator role.
+Migration `010-uptime-targets.sql` creates the monitored website configuration
+and latest-status table.
 
 ## Environment variables
 
@@ -519,7 +554,9 @@ testing), and redeploy. Do not set
 
 To enable the scheduled uptime ping, push `.github/workflows/uptime-ping.yml`
 to the repository's default branch and ensure GitHub Actions is enabled. No
-secret or database setup is required. GitHub sends workflow failure
+extra GitHub secret is required. Admin-managed target settings require the
+migrated PostgreSQL database; the configured Render startup command applies
+migrations before starting the uptime scheduler. GitHub sends workflow failure
 notifications according to the repository owner's notification settings.
 
 If GitHub is not used as the code host, create an account with a platform that

@@ -17,6 +17,7 @@ async function main() {
         '007-admin-roles.sql',
         '008-admin-workflows.sql',
         '009-page-subdomains.sql',
+        '010-uptime-targets.sql',
     ]) {
         const migration = await fs.readFile(
             path.join(__dirname, '..', 'migrations', migrationName),

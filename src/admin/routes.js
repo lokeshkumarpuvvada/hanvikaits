@@ -9,6 +9,12 @@ const { getPool } = require('./database');
 const { getMailConfig, sendEmailChangeCode, sendLoginCode } = require('./mailer');
 const { getCustomDomain, sanitizePage, sanitizeTheme } = require('./pages');
 const {
+    checkAndSaveUptimeTarget,
+    MAX_UPTIME_TARGETS,
+    normalizeIntervalMinutes,
+    normalizeUptimeTarget,
+} = require('./uptime');
+const {
     buildUpdateStatement,
     discoverResources,
     getResource,
@@ -1153,6 +1159,149 @@ router.post('/workflows/:id/run', authenticate, requirePermissions('integrations
         });
     });
     res.json({ result: output });
+}));
+
+router.get('/uptime/targets', authenticate, requirePermissions('dashboard.view'), asyncHandler(async (req, res) => {
+    const result = await getPool().query(
+        `SELECT id, url, interval_minutes AS "intervalMinutes",
+                last_status AS "lastStatus", last_http_status AS "lastHttpStatus",
+                last_response_ms AS "lastResponseMs", last_checked_at AS "lastCheckedAt"
+         FROM uptime_targets
+         ORDER BY created_at DESC
+         LIMIT $1`,
+        [MAX_UPTIME_TARGETS],
+    );
+    res.json({ targets: result.rows });
+}));
+
+router.post('/uptime/targets', authenticate, requirePermissions('integrations.manage'), asyncHandler(async (req, res) => {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)
+        || Object.keys(req.body).some((key) => !['url', 'intervalMinutes'].includes(key))) {
+        return res.status(400).json({ error: 'Website details contain an unsupported field.' });
+    }
+
+    let url;
+    let intervalMinutes;
+    try {
+        url = normalizeUptimeTarget(req.body.url).href;
+        intervalMinutes = normalizeIntervalMinutes(req.body.intervalMinutes);
+    } catch (error) {
+        return res.status(error.status || 400).json({ error: error.message });
+    }
+
+    const pool = getPool();
+    const countResult = await pool.query('SELECT COUNT(*)::int AS count FROM uptime_targets');
+    if (countResult.rows[0].count >= MAX_UPTIME_TARGETS) {
+        return res.status(409).json({ error: `You can monitor up to ${MAX_UPTIME_TARGETS} websites.` });
+    }
+
+    try {
+        const target = await withTransaction(pool, async (client) => {
+            const result = await client.query(
+                `INSERT INTO uptime_targets (url, interval_minutes, created_by)
+                 VALUES ($1, $2, $3)
+                 RETURNING id, url, interval_minutes AS "intervalMinutes",
+                           last_status AS "lastStatus", last_http_status AS "lastHttpStatus",
+                           last_response_ms AS "lastResponseMs", last_checked_at AS "lastCheckedAt"`,
+                [url, intervalMinutes, req.adminUser.id],
+            );
+            await writeAuditLog(client, req.adminUser.id, 'uptime.target.created', {
+                targetId: result.rows[0].id,
+                intervalMinutes,
+            });
+            return result.rows[0];
+        });
+        return res.status(201).json({ target });
+    } catch (error) {
+        if (error.code === '23505') {
+            return res.status(409).json({ error: 'That website is already being monitored.' });
+        }
+        throw error;
+    }
+}));
+
+router.post('/uptime/targets/:id/check', authenticate, requirePermissions('dashboard.view'), asyncHandler(async (req, res) => {
+    if (!isUuid(req.params.id)) {
+        return res.status(400).json({ error: 'Website ID is invalid.' });
+    }
+
+    const pool = getPool();
+    const result = await pool.query(
+        'SELECT id, url FROM uptime_targets WHERE id = $1',
+        [req.params.id],
+    );
+    if (!result.rows[0]) {
+        return res.status(404).json({ error: 'Website monitor was not found.' });
+    }
+
+    const target = await checkAndSaveUptimeTarget(pool, result.rows[0]);
+    if (!target) {
+        return res.status(404).json({ error: 'Website monitor was not found.' });
+    }
+    return res.json({ target });
+}));
+
+router.patch('/uptime/targets/:id', authenticate, requirePermissions('integrations.manage'), asyncHandler(async (req, res) => {
+    if (!isUuid(req.params.id)) {
+        return res.status(400).json({ error: 'Website ID is invalid.' });
+    }
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)
+        || Object.keys(req.body).length !== 1 || !Object.hasOwn(req.body, 'intervalMinutes')) {
+        return res.status(400).json({ error: 'Only the check interval can be updated.' });
+    }
+
+    let intervalMinutes;
+    try {
+        intervalMinutes = normalizeIntervalMinutes(req.body.intervalMinutes);
+    } catch (error) {
+        return res.status(error.status || 400).json({ error: error.message });
+    }
+
+    const updated = await withTransaction(getPool(), async (client) => {
+        const result = await client.query(
+            `UPDATE uptime_targets
+             SET interval_minutes = $1, updated_at = NOW()
+             WHERE id = $2
+             RETURNING id, url, interval_minutes AS "intervalMinutes",
+                       last_status AS "lastStatus", last_http_status AS "lastHttpStatus",
+                       last_response_ms AS "lastResponseMs", last_checked_at AS "lastCheckedAt"`,
+            [intervalMinutes, req.params.id],
+        );
+        if (!result.rows[0]) {
+            const error = new Error('Website monitor was not found.');
+            error.status = 404;
+            throw error;
+        }
+        await writeAuditLog(client, req.adminUser.id, 'uptime.target.interval_updated', {
+            targetId: req.params.id,
+            intervalMinutes,
+        });
+        return result.rows[0];
+    });
+
+    return res.json({ target: updated });
+}));
+
+router.delete('/uptime/targets/:id', authenticate, requirePermissions('integrations.manage'), asyncHandler(async (req, res) => {
+    if (!isUuid(req.params.id)) {
+        return res.status(400).json({ error: 'Website ID is invalid.' });
+    }
+
+    await withTransaction(getPool(), async (client) => {
+        const result = await client.query(
+            'DELETE FROM uptime_targets WHERE id = $1 RETURNING id',
+            [req.params.id],
+        );
+        if (!result.rows[0]) {
+            const error = new Error('Website monitor was not found.');
+            error.status = 404;
+            throw error;
+        }
+        await writeAuditLog(client, req.adminUser.id, 'uptime.target.deleted', {
+            targetId: req.params.id,
+        });
+    });
+    return res.status(204).end();
 }));
 
 router.get('/roles', authenticate, requirePermissions('users.manage', 'roles.manage'), asyncHandler(async (req, res) => {

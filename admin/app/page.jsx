@@ -246,7 +246,7 @@ export default function AdminPage() {
                     {notice && <div className="toast success" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Dismiss">×</button></div>}
                     {error && <div className="toast error" role="alert">{error}<button onClick={() => setError('')} aria-label="Dismiss">×</button></div>}
                     {activeSection === 'overview' && <Overview user={user} setError={setError} />}
-                    {activeSection === 'uptime' && <UptimeMonitor />}
+                    {activeSection === 'uptime' && <UptimeMonitor user={user} setNotice={setNotice} />}
                     {activeSection === 'content' && <ContentManager user={user} setError={setError} setNotice={setNotice} />}
                     {activeSection === 'pages' && <PageManager user={user} setError={setError} setNotice={setNotice} />}
                     {activeSection === 'backups' && hasPermission(user, 'backups.manage') && <DatabaseBackups setError={setError} setNotice={setNotice} />}
@@ -401,31 +401,188 @@ function PageHeading({ eyebrow, title, description, actions }) {
     );
 }
 
-function UptimeMonitor() {
+function UptimeMonitor({ user, setNotice }) {
     const workflowUrl = 'https://github.com/lokeshkumarpuvvada/hanvikaits/actions/workflows/uptime-ping.yml';
+    const canManage = hasPermission(user, 'integrations.manage');
+    const [targets, setTargets] = useState([]);
+    const [url, setUrl] = useState('');
+    const [intervalMinutes, setIntervalMinutes] = useState(10);
+    const [intervalDrafts, setIntervalDrafts] = useState({});
+    const [loading, setLoading] = useState(true);
+    const [saving, setSaving] = useState(false);
+    const [checking, setChecking] = useState([]);
+    const [error, setError] = useState('');
+    const [refreshVersion, setRefreshVersion] = useState(0);
+
+    useEffect(() => {
+        let mounted = true;
+        const loadTargets = async (showLoading = false) => {
+            if (showLoading) setLoading(true);
+            try {
+                const result = await apiRequest('/uptime/targets');
+                if (mounted) {
+                    setTargets(result.targets);
+                    setError('');
+                }
+            } catch (requestError) {
+                if (mounted) setError(requestError.message);
+            } finally {
+                if (mounted && showLoading) setLoading(false);
+            }
+        };
+        loadTargets(true);
+        const timer = setInterval(() => loadTargets(), 30_000);
+        return () => {
+            mounted = false;
+            clearInterval(timer);
+        };
+    }, [refreshVersion]);
+
+    async function checkTarget(id) {
+        setChecking((current) => [...current, id]);
+        try {
+            const result = await apiRequest(`/uptime/targets/${id}/check`, { method: 'POST' });
+            setTargets((current) => current.map((target) => target.id === id ? result.target : target));
+            setError('');
+            return result.target;
+        } catch (requestError) {
+            setError(requestError.message);
+            return null;
+        } finally {
+            setChecking((current) => current.filter((targetId) => targetId !== id));
+        }
+    }
+
+    async function addTarget(event) {
+        event.preventDefault();
+        setSaving(true);
+        setError('');
+        try {
+            const result = await apiRequest('/uptime/targets', {
+                method: 'POST',
+                body: JSON.stringify({ url, intervalMinutes: Number(intervalMinutes) }),
+            });
+            setTargets((current) => [result.target, ...current]);
+            setUrl('');
+            setNotice('Website added. Checking its status now.');
+            await checkTarget(result.target.id);
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            setSaving(false);
+        }
+    }
+
+    async function saveInterval(target) {
+        const value = Number(intervalDrafts[target.id] ?? target.intervalMinutes);
+        if (!Number.isInteger(value) || value < 5 || value > 1440) {
+            setError('Check interval must be between 5 minutes and 24 hours.');
+            return;
+        }
+        try {
+            const result = await apiRequest(`/uptime/targets/${target.id}`, {
+                method: 'PATCH',
+                body: JSON.stringify({ intervalMinutes: value }),
+            });
+            setTargets((current) => current.map((item) => item.id === target.id ? result.target : item));
+            setIntervalDrafts((current) => {
+                const next = { ...current };
+                delete next[target.id];
+                return next;
+            });
+            setError('');
+            setNotice('Website check interval updated.');
+        } catch (requestError) {
+            setError(requestError.message);
+        }
+    }
+
+    async function removeTarget(target) {
+        if (!window.confirm(`Stop monitoring ${target.url}?`)) return;
+        try {
+            await apiRequest(`/uptime/targets/${target.id}`, { method: 'DELETE' });
+            setTargets((current) => current.filter((item) => item.id !== target.id));
+            setNotice('Website removed from the uptime monitor.');
+            setError('');
+        } catch (requestError) {
+            setError(requestError.message);
+        }
+    }
 
     return (
         <>
             <PageHeading
                 eyebrow="OPERATIONS / UPTIME"
-                title="Keep the website awake."
-                description="A GitHub Actions workflow is configured to ping the public website every 10 minutes after it is pushed to the default branch."
-                actions={<span className="permission-badge editable">10-MINUTE SCHEDULE</span>}
+                title="Monitor your websites."
+                description="Add a public website, choose how often to check it, and see its latest status here."
+                actions={<span className="permission-badge editable">5 MIN – 24 HOURS</span>}
             />
             <section className="card">
                 <div className="card-heading">
-                    <div><span className="card-eyebrow">EXTERNAL HEALTH CHECK</span><h2>Website ping monitor</h2></div>
-                    <span className="permission-badge">GITHUB ACTIONS</span>
+                    <div><span className="card-eyebrow">WEBSITE UPTIME</span><h2>Monitored websites</h2></div>
+                    <button className="resource-edit-button" type="button" onClick={() => setRefreshVersion((current) => current + 1)}>Refresh</button>
                 </div>
-                <p className="bilingual-help">The scheduled workflow requests the configured UPTIME_URL, defaulting to https://hanvikaits.onrender.com/healthz. It retries once if Render is waking up and stores no check results in the website database.</p>
-                <p className="bilingual-help">To change the target after connecting a custom domain, set the GitHub Actions repository variable UPTIME_URL to that domain's /healthz address.</p>
-                <p className="bilingual-help">All current and future page subdomains share the same website service, so one ping keeps that service active. The separate admin frontend is not pinged.</p>
-                <p className="privacy-note"><span>◈</span> GitHub Actions keeps its workflow run history; the app does not collect uptime history.</p>
-                <a className="button-primary" href={workflowUrl} target="_blank" rel="noopener noreferrer">Open monitor / run now <span aria-hidden="true">↗</span></a>
+                <p className="bilingual-help">Add any public HTTP or HTTPS website. Checks run on the selected interval; only the URL, interval, and latest status are saved—there is no status history.</p>
+                {canManage && (
+                    <form className="uptime-add-form" onSubmit={addTarget}>
+                        <label>Website URL<input type="url" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://example.com" maxLength={2048} required disabled={saving} /><small>Public website URLs only. Credentials and query strings are not accepted.</small></label>
+                        <label>Check every (minutes)<input type="number" value={intervalMinutes} onChange={(event) => setIntervalMinutes(event.target.value)} min="5" max="1440" step="1" required disabled={saving} /><small>Choose 5 to 1440 minutes.</small></label>
+                        <button className="button-primary" type="submit" disabled={saving}>{saving ? 'Adding…' : 'Add website'}</button>
+                    </form>
+                )}
+                {!canManage && <p className="privacy-note">You can view and check websites. Integration management permission is required to add or change targets.</p>}
+                {error && <div className="form-message error" role="alert">{error}</div>}
+                <div className="uptime-target-list" aria-live="polite">
+                    {loading ? <div className="chart-placeholder">Loading monitored websites…</div> : targets.length === 0 ? (
+                        <div className="empty-inline">No websites added yet.</div>
+                    ) : targets.map((target) => {
+                        const status = target.lastStatus || 'pending';
+                        const isChecking = checking.includes(target.id);
+                        return (
+                            <div className="uptime-target-row" key={target.id}>
+                                <div className="uptime-target-info">
+                                    <strong>{target.url}</strong>
+                                    <small>
+                                        Every {target.intervalMinutes} min · {target.lastCheckedAt
+                                            ? `Checked ${new Date(target.lastCheckedAt).toLocaleString('en-IN')}`
+                                            : 'Waiting for first check'}
+                                        {target.lastResponseMs !== null && target.lastResponseMs !== undefined
+                                            ? ` · ${target.lastResponseMs} ms`
+                                            : ''}
+                                        {target.lastHttpStatus ? ` · HTTP ${target.lastHttpStatus}` : ''}
+                                    </small>
+                                </div>
+                                <span className={`uptime-status ${status}`}><i />{isChecking ? 'Checking…' : status === 'pending' ? 'Waiting' : status === 'online' ? 'Online' : 'Offline'}</span>
+                                <div className="uptime-row-actions">
+                                    {canManage && (
+                                        <>
+                                            <div className="uptime-interval-edit">
+                                                <input
+                                                    type="number"
+                                                    min="5"
+                                                    max="1440"
+                                                    step="1"
+                                                    aria-label={`Check interval in minutes for ${target.url}`}
+                                                    value={intervalDrafts[target.id] ?? target.intervalMinutes}
+                                                    onChange={(event) => setIntervalDrafts((current) => ({ ...current, [target.id]: event.target.value }))}
+                                                />
+                                            </div>
+                                            <button className="resource-edit-button" type="button" onClick={() => saveInterval(target)}>Save time</button>
+                                            <button className="resource-edit-button page-archive-button" type="button" onClick={() => removeTarget(target)}>Remove</button>
+                                        </>
+                                    )}
+                                    <button className="resource-edit-button" type="button" onClick={() => checkTarget(target.id)} disabled={isChecking}>{isChecking ? 'Checking…' : 'Check now'}</button>
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
+                <p className="privacy-note"><span>◈</span> The latest check is shown only; older results are not kept.</p>
+                <a className="text-action" href={workflowUrl} target="_blank" rel="noopener noreferrer">Open scheduled keep-alive workflow <span aria-hidden="true">↗</span></a>
             </section>
             <section className="card">
                 <span className="card-eyebrow">RENDER FREE PLAN</span>
-                <p className="bilingual-help">Regular pings can prevent the website service's idle sleep, but may use about 720 monthly hours. Render shares 750 free hours across services, including the separate admin frontend. Pings cannot prevent platform restarts or guarantee uninterrupted uptime.</p>
+                <p className="bilingual-help">The scheduled keep-alive ping keeps the Hanvika service awake so its interval checks can run. Render may still restart services, and external scheduled checks cannot guarantee uninterrupted uptime.</p>
             </section>
         </>
     );
