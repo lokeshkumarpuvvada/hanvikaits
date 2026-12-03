@@ -2224,8 +2224,10 @@ function UserManager({ user, onUserRefresh, setError, setNotice }) {
     const [roles, setRoles] = useState([]);
     const [permissionCatalog, setPermissionCatalog] = useState([]);
     const [form, setForm] = useState({ email: '', role: 'editor' });
+    const [accessDrafts, setAccessDrafts] = useState({});
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
+    const [updatingUserId, setUpdatingUserId] = useState(null);
     const [activeTab, setActiveTab] = useState(canManageUsers ? 'accounts' : 'roles');
 
     const loadRoles = useCallback(async () => {
@@ -2275,15 +2277,34 @@ function UserManager({ user, onUserRefresh, setError, setNotice }) {
         }
     }
 
-    async function updateUser(user, changes) {
+    async function saveUserAccess(user) {
+        const selectedAccess = accessDrafts[user.id];
+        if (selectedAccess === undefined) return;
+
         setError('');
         setNotice('');
+        setUpdatingUserId(user.id);
         try {
-            await apiRequest(`/users/${user.id}`, { method: 'PATCH', body: JSON.stringify(changes) });
-            setNotice('Team member permissions updated.');
+            const changes = selectedAccess === 'disabled'
+                ? { active: false }
+                : { active: true, role: selectedAccess };
+            await apiRequest(`/users/${user.id}`, {
+                method: 'PATCH',
+                body: JSON.stringify(changes),
+            });
+            setAccessDrafts((current) => {
+                const next = { ...current };
+                delete next[user.id];
+                return next;
+            });
+            setNotice(selectedAccess === 'disabled'
+                ? 'Team member access disabled.'
+                : 'Team member role updated.');
             await loadUsers();
         } catch (requestError) {
             setError(requestError.message);
+        } finally {
+            setUpdatingUserId(null);
         }
     }
 
@@ -2330,7 +2351,53 @@ function UserManager({ user, onUserRefresh, setError, setNotice }) {
                         <section className="card role-guide"><span className="card-eyebrow">ROLE PERMISSIONS</span><h2>Right access for the right people.</h2>{roles.map((role) => <div className="role-guide-row" key={role.name}><span className="role-dot" /><strong>{role.label}</strong><span>{role.description}</span></div>)}</section>
                     </div>
                     <section className="card table-card"><div className="card-heading"><div><span className="card-eyebrow">AUTHORIZED ACCOUNTS</span><h2>Team members</h2></div><span className="card-period">{users.length} accounts</span></div>
-                        {loading ? <div className="chart-placeholder">Loading team…</div> : <div className="table-scroll"><table><thead><tr><th>ACCOUNT</th><th>ROLE</th><th>STATUS</th><th>ACCESS ACTION</th></tr></thead><tbody>{users.map((account) => <tr key={account.id}><td><span className="table-avatar">{account.email.slice(0, 1).toUpperCase()}</span>{account.email}</td><td><span className={`role-pill small ${account.role}`}>{roles.find((role) => role.name === account.role)?.label || formatRoleName(account.role)}</span></td><td><span className={`account-status ${account.active ? '' : 'inactive'}`}><i />{account.active ? 'Active' : 'Disabled'}</span></td><td><div className="page-row-actions"><select aria-label={`Change role or status for ${account.email}`} disabled={account.id === user.id || (account.role === 'super_admin' && user.role !== 'super_admin')} value={account.active ? account.role : 'disabled'} onChange={(event) => { const value = event.target.value; if (value === 'disabled') updateUser(account, { active: false }); else updateUser(account, { active: true, role: value }); }}><option value="disabled">Disable account</option>{assignableRoles.map((role) => <option key={role.name} value={role.name}>{role.label}</option>)}</select><button className="resource-edit-button page-archive-button" type="button" disabled={account.id === user.id || (account.role === 'super_admin' && user.role !== 'super_admin')} onClick={() => removeUser(account)}>Remove permanently</button></div></td></tr>)}</tbody></table></div>}
+                        {loading ? <div className="chart-placeholder">Loading team…</div> : <div className="table-scroll"><table><thead><tr><th>ACCOUNT</th><th>ROLE</th><th>STATUS</th><th>ACCESS ACTION</th></tr></thead><tbody>{users.map((account) => {
+                            const currentAccess = account.active ? account.role : 'disabled';
+                            const selectedAccess = accessDrafts[account.id] ?? currentAccess;
+                            const canManageAccount = account.id !== user.id
+                                && (account.role !== 'super_admin' || user.role === 'super_admin');
+                            return (
+                                <tr key={account.id}>
+                                    <td><span className="table-avatar">{account.email.slice(0, 1).toUpperCase()}</span>{account.email}</td>
+                                    <td><span className={`role-pill small ${account.role}`}>{roles.find((role) => role.name === account.role)?.label || formatRoleName(account.role)}</span></td>
+                                    <td><span className={`account-status ${account.active ? '' : 'inactive'}`}><i />{account.active ? 'Active' : 'Disabled'}</span></td>
+                                    <td>
+                                        <div className="page-row-actions">
+                                            <select
+                                                aria-label={`Change role or status for ${account.email}`}
+                                                disabled={!canManageAccount || updatingUserId === account.id}
+                                                value={selectedAccess}
+                                                onChange={(event) => setAccessDrafts((current) => ({
+                                                    ...current,
+                                                    [account.id]: event.target.value,
+                                                }))}
+                                            >
+                                                <option value="disabled">Disable account</option>
+                                                {assignableRoles.map((role) => <option key={role.name} value={role.name}>{role.label}</option>)}
+                                            </select>
+                                            <button
+                                                className="resource-edit-button"
+                                                type="button"
+                                                disabled={!canManageAccount
+                                                    || updatingUserId === account.id
+                                                    || selectedAccess === currentAccess}
+                                                onClick={() => saveUserAccess(account)}
+                                            >
+                                                {updatingUserId === account.id ? 'Saving…' : 'Save'}
+                                            </button>
+                                            <button
+                                                className="resource-edit-button page-archive-button"
+                                                type="button"
+                                                disabled={!canManageAccount || updatingUserId === account.id}
+                                                onClick={() => removeUser(account)}
+                                            >
+                                                Remove permanently
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            );
+                        })}</tbody></table></div>}
                     </section>
                 </>
             )}
