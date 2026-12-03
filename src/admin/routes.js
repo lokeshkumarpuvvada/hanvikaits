@@ -1511,14 +1511,15 @@ router.post('/users', authenticate, requirePermissions('users.manage'), asyncHan
         return result.rows[0];
     });
 
-    const codeSent = await sendAdminLoginCode(pool, created);
-    if (!codeSent) {
-        const error = new Error('Could not send the verification code. The team account remains pending; request a new code from the admin sign-in page.');
-        error.status = 503;
-        throw error;
+    let verificationEmailStatus;
+    try {
+        verificationEmailStatus = await sendAdminVerificationLink(pool, created);
+    } catch (error) {
+        console.error('New team member verification link delivery failed:', error);
+        verificationEmailStatus = 'failed';
     }
 
-    res.status(201).json({ user: created });
+    res.status(201).json({ user: created, verificationEmailStatus });
 }));
 
 router.patch('/users/:id', authenticate, requirePermissions('users.manage'), asyncHandler(async (req, res) => {
@@ -1619,7 +1620,7 @@ router.patch('/users/:id', authenticate, requirePermissions('users.manage'), asy
     let verificationEmailStatus = null;
     if (updated.active && !updated.email_verified_at) {
         try {
-            verificationEmailStatus = await sendAdminLoginCode(pool, updated) ? 'sent' : 'rate_limited';
+            verificationEmailStatus = await sendAdminVerificationLink(pool, updated);
         } catch (error) {
             console.error('Team member role was saved but verification email delivery failed:', error);
             verificationEmailStatus = 'failed';

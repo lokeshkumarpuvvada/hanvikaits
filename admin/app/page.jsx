@@ -2270,9 +2270,15 @@ function UserManager({ user, onUserRefresh, setError, setNotice }) {
         setError('');
         setNotice('');
         try {
-            await apiRequest('/users', { method: 'POST', body: JSON.stringify(form) });
+            const result = await apiRequest('/users', { method: 'POST', body: JSON.stringify(form) });
             setForm({ email: '', role: 'editor' });
-            setNotice('Team member created. A verification code was sent; Admin access starts after verification, and Client Portal access also requires an approved built-in role.');
+            if (result.verificationEmailStatus === 'sent') {
+                setNotice('Team member created. A verification link was sent; Admin access starts after verification, and Client Portal access also requires an approved built-in role.');
+            } else if (result.verificationEmailStatus === 'rate_limited') {
+                setError('Team member was created, but the verification-link limit was reached. Wait 15 minutes before trying again.');
+            } else {
+                setError('Team member was created, but the verification link could not be sent. Check the email provider settings and try again.');
+            }
             await loadUsers();
         } catch (requestError) {
             setError(requestError.message);
@@ -2305,9 +2311,9 @@ function UserManager({ user, onUserRefresh, setError, setNotice }) {
             if (selectedAccess === 'disabled') {
                 setNotice('Team member access disabled.');
             } else if (result.verificationEmailStatus === 'sent') {
-                setNotice('Team member role updated. A verification code was sent to their email.');
+                setNotice('Team member role updated. A verification link was sent to their email.');
             } else if (result.verificationEmailStatus === 'rate_limited') {
-                setError('Team member role was saved, but the verification-code limit was reached. Wait 15 minutes before requesting another code.');
+                setError('Team member role was saved, but the verification-link limit was reached. Wait 15 minutes before requesting another link.');
             } else if (result.verificationEmailStatus === 'failed') {
                 setError('Team member role was saved, but the verification email could not be sent. Check the email provider logs or try again later.');
             } else {
