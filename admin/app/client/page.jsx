@@ -38,6 +38,24 @@ function ClientLogin({ onLogin, initialError = '' }) {
         }
     }
 
+    async function resendCode() {
+        setBusy(true);
+        setError('');
+        setNotice('');
+        try {
+            await apiRequest('/client/auth/request-code', {
+                method: 'POST',
+                body: JSON.stringify({ email }),
+            });
+            setCode('');
+            setNotice('If this email has client portal access, a new one-time code has been sent.');
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            setBusy(false);
+        }
+    }
+
     return (
         <main className="client-login-shell">
             <section className="card client-login-card">
@@ -50,6 +68,7 @@ function ClientLogin({ onLogin, initialError = '' }) {
                     {codeRequested && <>
                         <label htmlFor="client-code">One-time email code</label>
                         <input id="client-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required disabled={busy} value={code} onChange={(event) => setCode(event.target.value)} />
+                        <button className="client-link-button" type="button" disabled={busy} onClick={resendCode}>Resend code</button>
                     </>}
                     {notice && <p className="client-message" role="status">{notice}</p>}
                     {error && <p className="client-message error" role="alert">{error}</p>}
