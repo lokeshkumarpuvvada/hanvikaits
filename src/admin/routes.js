@@ -236,6 +236,63 @@ async function sendAdminVerificationLink(pool, user) {
     return 'sent';
 }
 
+async function sendAdminInvitationLink(pool, { email, role, invitedBy }) {
+    const mailConfig = getMailConfig();
+    const token = generateEmailVerificationToken();
+    const adminPath = process.env.NODE_ENV === 'production' ? '/admin' : '';
+    const verificationUrl = `${getAdminOrigin()}${adminPath}/verify-email#token=${token}`;
+    const result = await withTransaction(pool, async (client) => {
+        const existingUser = await client.query(
+            'SELECT id FROM admin_users WHERE email = $1 FOR UPDATE',
+            [email],
+        );
+        if (existingUser.rows[0]) return 'already_exists';
+
+        const recentLinks = await client.query(
+            `SELECT COUNT(*)::int AS count
+             FROM admin_user_invitations
+             WHERE email = $1 AND created_at >= NOW() - INTERVAL '15 minutes'`,
+            [email],
+        );
+        if (recentLinks.rows[0].count >= 3) return 'rate_limited';
+
+        const created = await client.query(
+            `INSERT INTO admin_user_invitations (email, role, invited_by, token_hash, expires_at)
+             VALUES ($1, $2, $3, $4, NOW() + INTERVAL '24 hours')
+             ON CONFLICT (email) DO UPDATE
+             SET role = EXCLUDED.role,
+                 invited_by = EXCLUDED.invited_by,
+                 token_hash = EXCLUDED.token_hash,
+                 created_at = NOW(),
+                 expires_at = EXCLUDED.expires_at,
+                 consumed_at = NULL
+             RETURNING id`,
+            [email, role, invitedBy, hashEmailVerificationToken(token)],
+        );
+        await writeAuditLog(client, invitedBy, 'user.invitation_requested', {
+            email,
+            role,
+        });
+        return created.rows[0] ? 'created' : 'rate_limited';
+    });
+
+    if (result !== 'created') return result;
+    try {
+        await sendVerificationLinkEmail(mailConfig, email, verificationUrl);
+    } catch (error) {
+        await pool.query(
+            `UPDATE admin_user_invitations SET consumed_at = NOW()
+             WHERE token_hash = $1 AND consumed_at IS NULL`,
+            [hashEmailVerificationToken(token)],
+        );
+        console.error('Admin invitation email delivery failed:', error);
+        const deliveryError = new Error('Could not send the verification link. Check the email provider settings and try again.');
+        deliveryError.status = 503;
+        throw deliveryError;
+    }
+    return 'sent';
+}
+
 function normalizePageClientAssignments(value, { allowEmpty = false } = {}) {
     if (!Array.isArray(value) || value.length > 100 || (!allowEmpty && value.length === 0)) {
         throw pageClientError(`Choose between ${allowEmpty ? 0 : 1} and 100 pages to assign.`);
@@ -400,6 +457,42 @@ router.post('/auth/verify-email-link', accountSecurityLimiter, asyncHandler(asyn
 
     const pool = getPool();
     const authenticatedUser = await withTransaction(pool, async (client) => {
+        const invitation = await client.query(
+            `SELECT id, email, role, invited_by
+             FROM admin_user_invitations
+             WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > NOW()
+             FOR UPDATE`,
+            [hashEmailVerificationToken(token)],
+        );
+        if (invitation.rows[0]) {
+            const pending = invitation.rows[0];
+            const created = await client.query(
+                `INSERT INTO admin_users (email, role, email_verified_at, email_verification_required)
+                 VALUES ($1, $2, NOW(), FALSE)
+                 ON CONFLICT (email) DO NOTHING
+                 RETURNING id, email, role, active, auth_version, email_verified_at,
+                           email_verification_required`,
+                [pending.email, pending.role],
+            );
+            await client.query(
+                `UPDATE admin_user_invitations
+                 SET consumed_at = NOW()
+                 WHERE id = $1 AND consumed_at IS NULL`,
+                [pending.id],
+            );
+            const newUser = created.rows[0];
+            if (!newUser) return null;
+
+            await ensureAdminPageClient(client, newUser);
+            await writeAuditLog(client, pending.invited_by, 'user.created', {
+                userId: newUser.id,
+                email: newUser.email,
+                role: newUser.role,
+            });
+            await writeAuditLog(client, newUser.id, 'auth.email_verification_link_succeeded');
+            return newUser;
+        }
+
         const challenge = await client.query(
             `SELECT link.id, link.user_id
              FROM admin_email_verification_tokens AS link
@@ -1490,36 +1583,34 @@ router.post('/users', authenticate, requirePermissions('users.manage'), asyncHan
     }
 
     const pool = getPool();
-    const created = await withTransaction(pool, async (client) => {
-        const roleResult = await client.query('SELECT name FROM admin_roles WHERE name = $1', [role]);
-        if (!roleResult.rows[0]) {
-            const error = new Error('Choose an existing role.');
-            error.status = 400;
-            throw error;
-        }
-        const result = await client.query(
-            `INSERT INTO admin_users (email, role, email_verification_required)
-             VALUES ($1, $2, TRUE)
-             RETURNING id, email, role, active, email_verified_at,
-                       email_verification_required, created_at`,
-            [email, role],
-        );
-        await writeAuditLog(client, req.adminUser.id, 'user.created', {
-            userId: result.rows[0].id,
-            role,
-        });
-        return result.rows[0];
-    });
+    const roleResult = await pool.query('SELECT name FROM admin_roles WHERE name = $1', [role]);
+    if (!roleResult.rows[0]) {
+        const error = new Error('Choose an existing role.');
+        error.status = 400;
+        throw error;
+    }
 
     let verificationEmailStatus;
     try {
-        verificationEmailStatus = await sendAdminVerificationLink(pool, created);
+        verificationEmailStatus = await sendAdminInvitationLink(pool, {
+            email,
+            role,
+            invitedBy: req.adminUser.id,
+        });
     } catch (error) {
-        console.error('New team member verification link delivery failed:', error);
+        console.error('New team member invitation delivery failed:', error);
         verificationEmailStatus = 'failed';
     }
+    if (verificationEmailStatus === 'already_exists') {
+        const error = new Error('An account already exists for this email address.');
+        error.status = 409;
+        throw error;
+    }
 
-    res.status(201).json({ user: created, verificationEmailStatus });
+    res.status(202).json({
+        invitation: { email, role },
+        verificationEmailStatus,
+    });
 }));
 
 router.patch('/users/:id', authenticate, requirePermissions('users.manage'), asyncHandler(async (req, res) => {

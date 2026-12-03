@@ -2273,11 +2273,11 @@ function UserManager({ user, onUserRefresh, setError, setNotice }) {
             const result = await apiRequest('/users', { method: 'POST', body: JSON.stringify(form) });
             setForm({ email: '', role: 'editor' });
             if (result.verificationEmailStatus === 'sent') {
-                setNotice('Team member created. A verification link was sent; Admin access starts after verification, and Client Portal access also requires an approved built-in role.');
+                setNotice('Invitation sent. The team account will be created after email verification; Client Portal access also requires an approved built-in role.');
             } else if (result.verificationEmailStatus === 'rate_limited') {
-                setError('Team member was created, but the verification-link limit was reached. Wait 15 minutes before trying again.');
+                setError('Invitation was not sent because the verification-link limit was reached. Wait 15 minutes before trying again.');
             } else {
-                setError('Team member was created, but the verification link could not be sent. Check the email provider settings and try again.');
+                setError('The invitation could not be sent. Check the email provider settings and try again.');
             }
             await loadUsers();
         } catch (requestError) {

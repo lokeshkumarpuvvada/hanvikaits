@@ -54,6 +54,7 @@ test('new team members verify email before role-based client OTP access', async 
     const clientOtps = [];
     const pageClients = new Map();
     const verificationLinks = [];
+    const invitations = [];
     const sentMessages = [];
     let otpId = 0;
 
@@ -87,19 +88,52 @@ test('new team members verify email before role-based client OTP access', async 
         if (sql.startsWith('select name from admin_roles where name = $1')) {
             return { rows: roles.has(params[0]) ? [{ name: params[0] }] : [] };
         }
-        if (sql.startsWith('insert into admin_users (email, role, email_verification_required)')) {
+        if (sql.startsWith('select id from admin_users where email = $1 for update')) {
+            const user = [...users.values()].find((candidate) => candidate.email === params[0]);
+            return { rows: user ? [{ id: user.id }] : [] };
+        }
+        if (sql.startsWith('select count(*)::int as count from admin_user_invitations')) {
+            return { rows: [{ count: invitations.filter((invite) => invite.email === params[0]).length }] };
+        }
+        if (sql.startsWith('insert into admin_user_invitations')) {
+            const invite = {
+                id: `invitation-${invitations.length + 1}`,
+                email: params[0],
+                role: params[1],
+                invited_by: params[2],
+                token_hash: params[3],
+                consumed: false,
+            };
+            invitations.push(invite);
+            return { rows: [{ id: invite.id }] };
+        }
+        if (sql.startsWith('select id, email, role, invited_by from admin_user_invitations')) {
+            const invite = invitations.find((candidate) => candidate.token_hash === params[0] && !candidate.consumed);
+            return { rows: invite ? [{
+                id: invite.id,
+                email: invite.email,
+                role: invite.role,
+                invited_by: invite.invited_by,
+            }] : [] };
+        }
+        if (sql.startsWith('insert into admin_users (email, role, email_verified_at, email_verification_required)')) {
             const user = {
                 id: memberId,
                 email: params[0],
                 role: params[1],
                 active: true,
                 auth_version: 0,
-                email_verified_at: null,
-                email_verification_required: true,
+                email_verified_at: new Date(1),
+                email_verification_required: false,
                 created_at: new Date(0),
             };
             users.set(memberId, user);
             return { rows: [{ ...user }] };
+        }
+        if (sql.startsWith('update admin_user_invitations set consumed_at = now()')) {
+            const invite = invitations.find((candidate) => candidate.id === params[0]);
+            if (invite) invite.consumed = true;
+            return { rows: [] };
         }
         if (sql.startsWith('select id from admin_users where id = $1 and active = true for update')) {
             const user = users.get(params[0]);
@@ -361,22 +395,13 @@ test('new team members verify email before role-based client OTP access', async 
     });
 
     const created = await request('/users', { email: 'member@example.test', role: 'custom_editor' });
-    assert.equal(created.status, 201);
-    assert.equal(users.get(memberId).email_verified_at, null);
+    assert.equal(created.status, 202);
+    assert.equal(users.has(memberId), false);
     assert.equal(pageClients.size, 0);
     assert.equal(sentMessages.length, 1);
     const createdResult = await created.json();
     assert.equal(createdResult.verificationEmailStatus, 'sent');
     const verificationToken = new URL(sentMessages[0].text.match(/https?:\/\/\S+/)[0]).hash.slice('#token='.length);
-    const memberToken = jwt.sign({ sub: memberId, ver: 0 }, process.env.JWT_SECRET, {
-        algorithm: 'HS256',
-        expiresIn: '2h',
-        issuer: 'hanvika-admin',
-    });
-    const unverifiedAdmin = await fetch(`${baseUrl}/auth/me`, {
-        headers: { Cookie: `${COOKIE_NAME}=${memberToken}` },
-    });
-    assert.equal(unverifiedAdmin.status, 403);
     const unverifiedClientOtp = await fetch(`${baseUrl}/client/auth/request-code`, {
         method: 'POST',
         headers: { Origin: process.env.ADMIN_ORIGIN, 'Content-Type': 'application/json' },
@@ -388,7 +413,8 @@ test('new team members verify email before role-based client OTP access', async 
     const verification = await request('/auth/verify-email-link', { token: verificationToken }, '');
     assert.equal(verification.status, 200, await verification.clone().text());
     assert.ok(users.get(memberId).email_verified_at);
-    assert.equal(verificationLinks[0].consumed, true);
+    assert.equal(users.get(memberId).email_verification_required, false);
+    assert.equal(invitations[0].consumed, true);
 
     const changedRole = await request(`/users/${memberId}`, { role: 'viewer' }, token, 'PATCH');
     assert.equal(changedRole.status, 200, await changedRole.clone().text());
