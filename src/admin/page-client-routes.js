@@ -1,37 +1,36 @@
-const crypto = require('node:crypto');
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const { withTransaction } = require('./audit');
 const { getPool } = require('./database');
-const { getMailConfig, sendPageClientLoginCode } = require('./mailer');
+const { getMailConfig, sendPageClientLoginLink } = require('./mailer');
 const { sanitizePage } = require('./pages');
 const { sanitizeClientPageRevision } = require('./page-client');
 const { isClientPortalRole } = require('./roles');
 const {
     clearPageClientAuthCookie,
-    generateLoginCode,
+    generatePageClientLoginToken,
+    getAdminOrigin,
     getJwtSecret,
-    hashPageClientLoginCode,
+    hashPageClientLoginToken,
     setPageClientAuthCookie,
 } = require('./security');
 const { asyncHandler, authenticatePageClient } = require('./middleware');
 
 const router = express.Router();
-const maxCodeAttempts = 5;
 const isUuid = (value) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 const requestLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 5,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
-    message: { error: 'Too many code requests. Try again in 15 minutes.' },
+    message: { error: 'Too many sign-in link requests. Try again in 15 minutes.' },
 });
 const verifyLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 8,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
-    message: { error: 'Too many verification attempts. Try again in 15 minutes.' },
+    message: { error: 'Too many sign-in link attempts. Try again in 15 minutes.' },
 });
 
 function logClientEvent(client, clientId, event, details = {}) {
@@ -58,7 +57,7 @@ function getRolePageAccess(user) {
     };
 }
 
-router.post('/auth/request-code', requestLimiter, asyncHandler(async (req, res) => {
+router.post('/auth/request-link', requestLimiter, asyncHandler(async (req, res) => {
     getJwtSecret();
     const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
@@ -81,14 +80,14 @@ router.post('/auth/request-code', requestLimiter, asyncHandler(async (req, res) 
     const pageClient = result.rows[0];
     if (!pageClient || !allowsClientPortalAuthentication(pageClient)) {
         return res.status(202).json({
-            message: 'If this email has client portal access, a sign-in code has been sent.',
+            message: 'If this email has client portal access, a sign-in link has been sent.',
         });
     }
     const mailConfig = getMailConfig();
 
-    const code = generateLoginCode();
-    const codeHash = hashPageClientLoginCode(pageClient.id, code);
-    const challengeId = await withTransaction(pool, async (client) => {
+    const token = generatePageClientLoginToken();
+    const tokenHash = hashPageClientLoginToken(token);
+    const linkId = await withTransaction(pool, async (client) => {
         const activeClient = await client.query(
             'SELECT id FROM page_clients WHERE id = $1 AND active = TRUE FOR UPDATE',
             [pageClient.id],
@@ -97,105 +96,83 @@ router.post('/auth/request-code', requestLimiter, asyncHandler(async (req, res) 
 
         const recentChallenges = await client.query(
             `SELECT COUNT(*)::int AS count
-             FROM page_client_login_otps
+             FROM page_client_login_links
              WHERE client_id = $1 AND created_at >= NOW() - INTERVAL '15 minutes'`,
             [pageClient.id],
         );
         if (recentChallenges.rows[0].count >= 3) return null;
 
         await client.query(
-            `UPDATE page_client_login_otps SET consumed_at = NOW()
+            `UPDATE page_client_login_links SET consumed_at = NOW()
              WHERE client_id = $1 AND consumed_at IS NULL`,
             [pageClient.id],
         );
         const created = await client.query(
-            `INSERT INTO page_client_login_otps (client_id, code_hash, expires_at)
+            `INSERT INTO page_client_login_links (client_id, token_hash, expires_at)
              VALUES ($1, $2, NOW() + INTERVAL '10 minutes')
              RETURNING id`,
-            [pageClient.id, codeHash],
+            [pageClient.id, tokenHash],
         );
-        await logClientEvent(client, pageClient.id, 'page_client.otp_requested');
+        await logClientEvent(client, pageClient.id, 'page_client.login_link_requested');
         return created.rows[0].id;
     });
 
-    if (challengeId) {
-        try {
-            await sendPageClientLoginCode(mailConfig, email, code);
-        } catch (error) {
-            await pool.query(
-                'UPDATE page_client_login_otps SET consumed_at = NOW() WHERE id = $1 AND consumed_at IS NULL',
-                [challengeId],
-            );
-            console.error('Page client sign-in code email delivery failed:', error);
-            const deliveryError = new Error('Could not send the sign-in code. Check the email provider settings and try again.');
-            deliveryError.status = 503;
-            throw deliveryError;
-        }
+    if (!linkId) {
+        return res.status(202).json({
+            message: 'If this email has client portal access, a sign-in link has been sent.',
+        });
+    }
+
+    const adminPath = process.env.NODE_ENV === 'production' ? '/admin' : '';
+    const loginUrl = `${getAdminOrigin()}${adminPath}/client/verify#token=${token}`;
+    try {
+        await sendPageClientLoginLink(mailConfig, email, loginUrl);
+    } catch (error) {
+        await pool.query(
+            'UPDATE page_client_login_links SET consumed_at = NOW() WHERE id = $1 AND consumed_at IS NULL',
+            [linkId],
+        );
+        console.error('Page client sign-in link email delivery failed:', error);
+        const deliveryError = new Error('Could not send the sign-in link. Check the email provider settings and try again.');
+        deliveryError.status = 503;
+        throw deliveryError;
     }
 
     return res.status(202).json({
-        message: 'If this email has client portal access, a sign-in code has been sent.',
+        message: 'If this email has client portal access, a sign-in link has been sent.',
     });
 }));
 
-router.post('/auth/verify-code', verifyLimiter, asyncHandler(async (req, res) => {
+router.post('/auth/verify-link', verifyLimiter, asyncHandler(async (req, res) => {
     getJwtSecret();
-    const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-    const code = typeof req.body.code === 'string' ? req.body.code.trim() : '';
-    const invalidCode = () => res.status(401).json({ error: 'Invalid or expired sign-in code.' });
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
-        return invalidCode();
-    }
+    const token = typeof req.body.token === 'string' ? req.body.token.trim() : '';
+    const invalidLink = () => res.status(401).json({
+        error: 'This sign-in link is invalid, expired, or already used.',
+    });
+    if (!/^[A-Za-z0-9_-]{40,50}$/.test(token)) return invalidLink();
 
     const pool = getPool();
+    const tokenHash = hashPageClientLoginToken(token);
     const result = await pool.query(
-        `SELECT otp.id, otp.code_hash, clients.id AS client_id,
+        `SELECT link.id, link.token_hash, clients.id AS client_id,
                 clients.admin_user_id AS "adminUserId",
                 admins.id AS "adminId", admins.active AS "adminActive",
                 admins.email_verified_at AS "emailVerifiedAt",
                 admins.role, roles.permissions
-         FROM page_client_login_otps AS otp
-         JOIN page_clients AS clients ON clients.id = otp.client_id
+         FROM page_client_login_links AS link
+         JOIN page_clients AS clients ON clients.id = link.client_id
          LEFT JOIN admin_users AS admins ON admins.id = clients.admin_user_id
          LEFT JOIN admin_roles AS roles ON roles.name = admins.role
-         WHERE clients.email = $1 AND clients.active = TRUE
-           AND otp.consumed_at IS NULL AND otp.expires_at > NOW()
-           AND otp.attempts < $2
-         ORDER BY otp.created_at DESC
+         WHERE link.token_hash = $1 AND clients.active = TRUE
+           AND link.consumed_at IS NULL AND link.expires_at > NOW()
          LIMIT 1`,
-        [email, maxCodeAttempts],
+        [tokenHash],
     );
     const challenge = result.rows[0];
-    if (!challenge || !allowsClientPortalAuthentication(challenge)) return invalidCode();
-
-    let codeMatches = false;
-    if (/^\d{6}$/.test(code)) {
-        const candidateHash = Buffer.from(hashPageClientLoginCode(challenge.client_id, code), 'hex');
-        const storedHash = Buffer.from(challenge.code_hash, 'hex');
-        codeMatches = candidateHash.length === storedHash.length
-            && crypto.timingSafeEqual(candidateHash, storedHash);
-    }
-
-    if (!codeMatches) {
-        await pool.query(
-            `UPDATE page_client_login_otps
-             SET attempts = attempts + 1,
-                 consumed_at = CASE WHEN attempts + 1 >= $2 THEN NOW() ELSE consumed_at END
-             WHERE id = $1 AND consumed_at IS NULL
-               AND expires_at > NOW() AND attempts < $2`,
-            [challenge.id, maxCodeAttempts],
-        );
-        await pool.query(
-            `INSERT INTO security_logs (actor_id, event, details)
-             VALUES (NULL, 'page_client.otp_failed', $1::jsonb)`,
-            [JSON.stringify({ clientId: challenge.client_id })],
-        );
-        return invalidCode();
-    }
+    if (!challenge || !allowsClientPortalAuthentication(challenge)) return invalidLink();
 
     const authenticatedClient = await withTransaction(pool, async (client) => {
         let adminRole = null;
-
         if (challenge.adminUserId) {
             const adminAccount = await client.query(
                 `SELECT users.id AS "adminId", users.active AS "adminActive",
@@ -215,32 +192,43 @@ router.post('/auth/verify-code', verifyLimiter, asyncHandler(async (req, res) =>
             adminRole = currentAdmin.role;
         }
 
-        const clientAccount = await client.query(
-            'SELECT id, admin_user_id FROM page_clients WHERE id = $1 AND active = TRUE FOR UPDATE',
+        const activeClient = await client.query(
+            `SELECT id, email, auth_version, admin_user_id AS "adminUserId"
+             FROM page_clients
+             WHERE id = $1 AND active = TRUE
+             FOR UPDATE`,
             [challenge.client_id],
         );
-        if (!clientAccount.rows[0]
-            || clientAccount.rows[0].admin_user_id !== (challenge.adminUserId || null)) return null;
+        if (!activeClient.rows[0]
+            || (activeClient.rows[0].adminUserId || null) !== (challenge.adminUserId || null)) return null;
+
+        const activeLink = await client.query(
+            `SELECT id
+             FROM page_client_login_links
+             WHERE id = $1 AND client_id = $2 AND token_hash = $3
+               AND consumed_at IS NULL AND expires_at > NOW()
+             FOR UPDATE`,
+            [challenge.id, challenge.client_id, tokenHash],
+        );
+        if (!activeLink.rows[0]) return null;
 
         const consumed = await client.query(
-            `UPDATE page_client_login_otps AS otp SET consumed_at = NOW()
-             FROM page_clients AS clients
-             WHERE otp.id = $1 AND otp.client_id = clients.id
-               AND clients.active = TRUE AND otp.code_hash = $2
-               AND otp.consumed_at IS NULL AND otp.expires_at > NOW()
-               AND otp.attempts < $3
-             RETURNING clients.id, clients.email, clients.auth_version`,
-            [challenge.id, hashPageClientLoginCode(challenge.client_id, code), maxCodeAttempts],
+            `UPDATE page_client_login_links
+             SET consumed_at = NOW()
+             WHERE id = $1 AND token_hash = $2
+               AND consumed_at IS NULL AND expires_at > NOW()
+             RETURNING id`,
+            [challenge.id, tokenHash],
         );
         if (!consumed.rows[0]) return null;
-        await logClientEvent(client, consumed.rows[0].id, 'page_client.login_succeeded');
+        await logClientEvent(client, activeClient.rows[0].id, 'page_client.login_link_succeeded');
         return {
-            ...consumed.rows[0],
-            isAdminTeam: Boolean(challenge.adminUserId),
+            ...activeClient.rows[0],
+            isAdminTeam: Boolean(activeClient.rows[0].adminUserId),
             role: adminRole,
         };
     });
-    if (!authenticatedClient) return invalidCode();
+    if (!authenticatedClient) return invalidLink();
     setPageClientAuthCookie(res, authenticatedClient.id, authenticatedClient.auth_version);
     return res.json({
         user: {

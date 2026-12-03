@@ -144,6 +144,7 @@ test('authenticated admins can securely update their password and verified email
         }
         if (sql.startsWith('update page_clients set email = $1')) return { rows: [] };
         if (sql.startsWith('update page_client_login_otps set consumed_at = now()')) return { rows: [] };
+        if (sql.startsWith('update page_client_login_links set consumed_at = now()')) return { rows: [] };
         if (sql.startsWith('update admin_login_otps set consumed_at = now()')) return { rows: [] };
         if (sql.startsWith('insert into security_logs')) {
             auditEvents.push({ event: params[1], details: params[2] || '{}' });

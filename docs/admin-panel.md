@@ -59,9 +59,9 @@ must remain available and keep its existing Render address.
   per-page grants.
 - **Validation:** `npm run check` passes (59 tests) and `npm run admin:build`
   passes. The production `/admin/client` route was checked and displays the
-  client email-code sign-in form. The unauthenticated client session endpoint
+  client email-link sign-in form. The unauthenticated client session endpoint
   responds with the expected 401.
-- **Remaining verification:** A complete client invitation, OTP delivery,
+- **Remaining verification:** A complete client invitation, sign-in-link delivery,
   assigned-page edit, and admin approval flow has not been exercised with a
   real invited email. The Render dashboard was not available to confirm the
   exact deployed commit. Production deployment of the Uptime update is also
@@ -196,11 +196,19 @@ must remain available and keep its existing Render address.
   brand. Footer choices are simple, contact, and section links. Header/footer
   text and any footer link are bounded and validated; unsafe URLs and arbitrary
   HTML/CSS are rejected.
-- Client portal authentication is API-only and uses a separate OTP table,
-  token issuer, and HttpOnly cookie at `/admin/client` in production
+- Client portal authentication is API-only and uses hashed, single-use email
+  sign-in links stored separately from Admin sessions, plus its own token
+  issuer and HttpOnly cookie at `/admin/client` in production
   (`http://localhost:3001/client` locally). Admin team email verification and
-  client portal OTP are separate steps; an Admin session is never accepted as
-  a client portal session.
+  client portal sign-in links are separate steps; an Admin session is never
+  accepted as a client portal session.
+- Client sign-in links expire after 10 minutes and are consumed only after the
+  user explicitly continues from the link page, so email link scanners do not
+  sign in or consume a link automatically.
+- Client sign-in uses the same response for eligible and ineligible email
+  addresses to prevent account enumeration. If no link arrives, the UI tells
+  users to stop retrying and ask an administrator to verify their invitation,
+  email verification, and role.
 - Newly added Admin team members receive an email OTP and cannot sign in to
   Admin or the client portal until the code is verified. Existing accounts
   keep their existing Admin access; they must complete one OTP sign-in to
@@ -228,9 +236,16 @@ must remain available and keep its existing Render address.
 - Client edits do not create or publish pages, change page type, subdomain,
   navigation, publication status, or global site content. Admins retain the
   final publish/archive controls.
-- A page can reserve one unique subdomain label (for example, `services`).
-  Without `CUSTOM_DOMAIN`, pages continue to work at `/pages/<slug>` and the
-  label is inactive. When a custom root domain is available, set
+- Selecting a manual page template generates a unique subdomain label from the
+  template name and page title; the label follows title edits until manually
+  changed. Drafts remain private. Once published, everyone can view the page
+  at `/pages/<slug>`. Editing is limited by the current role's `pages.edit`
+  permission, while publishing and archiving require `pages.publish`.
+- A page can reserve one unique subdomain label (for example,
+  `service-page-network-support`). Without `CUSTOM_DOMAIN`, pages continue to
+  work at `/pages/<slug>` and the label is inactive; choosing a template does
+  not provision DNS or hosting by itself. When a custom root domain is
+  available, set
   `CUSTOM_DOMAIN` on the website service and attach both the root and wildcard
   domain to that Render service; published pages with labels then resolve at
   `https://<label>.<CUSTOM_DOMAIN>/`. Reserved labels include `admin`, `api`,
@@ -239,9 +254,22 @@ must remain available and keep its existing Render address.
   subdomains because its DNS is managed by Render. Keep using page paths until
   you own a domain and configure its wildcard DNS. Render requires the root
   domain to point to the service as well as `*` for wildcard domains.
-- Manual page starters include blank, landing, service, information, contact,
-  and FAQ templates. Their editable prompts are not factual claims. The title
-  generates a URL slug automatically unless the editor changes it.
+- The page builder provides 10 templates (blank, landing, service, information,
+  contact, FAQ, portfolio, product, event, and course) in
+  `admin/app/page-templates/`. Each template creates editable page blocks; its
+  prompts are not factual claims. The title generates a URL slug automatically
+  unless the editor changes it. All pages use the shared `/pages/<slug>` route
+  and existing Render service; no per-page Render services are created.
+- **Manage website pages** opens manual create/edit in a keyboard-accessible
+  dialog and gives new pages a three-step setup guide. The list shows each
+  page's status and URL. Published pages have a public View link; drafts can be
+  previewed in a website-style private preview or published directly from the
+  list with confirmation. Edit opens the form with Save controls. Successful
+  publishing displays a clickable public URL in the editor or below the list,
+  depending on where the publish action was started. Users with
+  `pages.edit` can edit active pages, while users with
+  `pages.publish` can publish drafts or remove them from the active list by
+  archiving them. Archiving is reversible through Restore.
 - Editors can save a draft for private preview or publish a complete page
   directly. Publishing or unpublishing requires `pages.publish`; built-in
   `editor` does not have this permission. The API rejects arbitrary HTML,
@@ -260,7 +288,7 @@ must remain available and keep its existing Render address.
   to public. Custom roles can do this only if granted `pages.publish`.
 - Page changes and archive/restore actions are recorded in the security log
   in the same database transaction.
-- Client invitations, page access changes, OTP activity, edit submissions, and
+- Client invitations, page access changes, sign-in link activity, edit submissions, and
   admin approval/rejection are audited. Client email addresses are not copied
   into audit details; client account IDs are used for attribution.
 - Theme colors are global. Only background, surface, text, and accent colors
@@ -441,12 +469,12 @@ client permissions.
 - `GET /api/admin/page-client-edits` and
   `POST /api/admin/page-client-edits/:id/review` — review client submissions;
   requires `pages.publish`.
-- `POST /api/admin/client/auth/request-code` and
-  `POST /api/admin/client/auth/verify-code` — check the client portal whitelist
-  and perform separate email-code sign-in. `GET /api/admin/client/pages` lists
-  role-authorized pages for verified Admin team accounts or assigned pages for
-  external clients. `POST /api/admin/client/pages/:id/submit` submits permitted
-  changes for approval.
+- `POST /api/admin/client/auth/request-link` and
+  `POST /api/admin/client/auth/verify-link` — check the client portal whitelist
+  and perform separate single-use email-link sign-in.
+  `GET /api/admin/client/pages` lists role-authorized pages for verified Admin
+  team accounts or assigned pages for external clients.
+  `POST /api/admin/client/pages/:id/submit` submits permitted changes for approval.
 - `DELETE /api/admin/pages/:id` — archive a page; `POST
   /api/admin/pages/:id/restore` — restore it as a draft. Both are restricted
   to `super_admin` and `admin`.
@@ -485,9 +513,10 @@ Migration `010-uptime-targets.sql` creates the monitored website configuration
 and latest-status table.
 Migration `011-page-shells.sql` adds the main/standalone page type and
 standalone header/footer settings. Migration `012-page-clients.sql` creates
-the client accounts, OTPs, page grants, and approval queue. Migration
-`013-admin-client-portal-role-auth.sql` adds Admin email verification and links
-eligible team accounts to role-based client portal access.
+the client accounts, legacy OTP challenges, page grants, and approval queue.
+Migration `013-admin-client-portal-role-auth.sql` adds Admin email verification
+and links eligible team accounts to role-based client portal access.
+Migration `016-page-client-login-links.sql` adds single-use client sign-in links.
 
 ## Environment variables
 

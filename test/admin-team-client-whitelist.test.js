@@ -9,7 +9,7 @@ const { closePool } = require('../src/admin/database');
 const { BUILTIN_ROLES } = require('../src/admin/roles');
 const { COOKIE_NAME } = require('../src/admin/security');
 
-test('new team members verify email before role-based client OTP access', async (t) => {
+test('new team members verify email before role-based client sign-in links', async (t) => {
     const previousEnv = {
         ADMIN_EMAIL_PROVIDER: process.env.ADMIN_EMAIL_PROVIDER,
         ADMIN_ORIGIN: process.env.ADMIN_ORIGIN,
@@ -52,11 +52,13 @@ test('new team members verify email before role-based client OTP access', async 
     });
     const adminOtps = [];
     const clientOtps = [];
+    const clientLoginLinks = [];
     const pageClients = new Map();
     const verificationLinks = [];
     const invitations = [];
     const sentMessages = [];
     let otpId = 0;
+    let clientLinkId = 0;
 
     process.env.ADMIN_ORIGIN = 'http://localhost:3001';
     process.env.DATABASE_SSL = 'false';
@@ -289,6 +291,71 @@ test('new team members verify email before role-based client OTP access', async 
                 permissions: role?.permissions,
             }] : [] };
         }
+        if (sql.startsWith('select count(*)::int as count from page_client_login_links')) {
+            const recent = clientLoginLinks.filter((link) => link.client_id === params[0]);
+            return { rows: [{ count: recent.length }] };
+        }
+        if (sql.startsWith('update page_client_login_links set consumed_at = now() where id = $1')) {
+            const link = clientLoginLinks.find((candidate) => (
+                candidate.id === params[0]
+                && candidate.token_hash === params[1]
+                && !candidate.consumed
+            ));
+            if (link) link.consumed = true;
+            return { rows: link ? [{ id: link.id }] : [] };
+        }
+        if (sql.startsWith('update page_client_login_links set consumed_at = now()')) {
+            clientLoginLinks.forEach((link) => {
+                const pageClient = [...pageClients.values()].find((candidate) => candidate.id === link.client_id);
+                if (link.client_id === params[0] || pageClient?.admin_user_id === params[0]) link.consumed = true;
+            });
+            return { rows: [] };
+        }
+        if (sql.startsWith('insert into page_client_login_links')) {
+            const link = {
+                id: `client-link-${++clientLinkId}`,
+                client_id: params[0],
+                token_hash: params[1],
+                consumed: false,
+            };
+            clientLoginLinks.push(link);
+            return { rows: [{ id: link.id }] };
+        }
+        if (sql.startsWith('select link.id, link.token_hash, clients.id as client_id')) {
+            const link = clientLoginLinks.find((candidate) => candidate.token_hash === params[0] && !candidate.consumed);
+            const pageClient = [...pageClients.values()].find((candidate) => candidate.id === link?.client_id);
+            const user = users.get(pageClient?.admin_user_id);
+            const role = roles.get(user?.role);
+            return { rows: link && pageClient?.active ? [{
+                id: link.id,
+                token_hash: link.token_hash,
+                client_id: pageClient.id,
+                adminUserId: pageClient.admin_user_id,
+                adminId: user?.id,
+                adminActive: user?.active,
+                emailVerifiedAt: user?.email_verified_at,
+                role: user?.role,
+                permissions: role?.permissions,
+            }] : [] };
+        }
+        if (sql.startsWith('select id, email, auth_version, admin_user_id as "adminuserid" from page_clients')) {
+            const pageClient = [...pageClients.values()].find((candidate) => candidate.id === params[0] && candidate.active);
+            return { rows: pageClient ? [{
+                id: pageClient.id,
+                email: pageClient.email,
+                auth_version: pageClient.auth_version,
+                adminUserId: pageClient.admin_user_id,
+            }] : [] };
+        }
+        if (sql.startsWith('select id from page_client_login_links where id = $1 and client_id = $2')) {
+            const link = clientLoginLinks.find((candidate) => (
+                candidate.id === params[0]
+                && candidate.client_id === params[1]
+                && candidate.token_hash === params[2]
+                && !candidate.consumed
+            ));
+            return { rows: link ? [{ id: link.id }] : [] };
+        }
         if (sql.startsWith('select count(*)::int as count from page_client_login_otps')) {
             const recent = clientOtps.filter((otp) => otp.client_id === params[0]);
             return { rows: [{ count: recent.length }] };
@@ -402,19 +469,37 @@ test('new team members verify email before role-based client OTP access', async 
     const createdResult = await created.json();
     assert.equal(createdResult.verificationEmailStatus, 'sent');
     const verificationToken = new URL(sentMessages[0].text.match(/https?:\/\/\S+/)[0]).hash.slice('#token='.length);
-    const unverifiedClientOtp = await fetch(`${baseUrl}/client/auth/request-code`, {
+    const unverifiedClientLink = await fetch(`${baseUrl}/client/auth/request-link`, {
         method: 'POST',
         headers: { Origin: process.env.ADMIN_ORIGIN, 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: 'member@example.test' }),
     });
-    assert.equal(unverifiedClientOtp.status, 202);
+    assert.equal(unverifiedClientLink.status, 202);
     assert.equal(sentMessages.length, 1);
+    const genericLinkResponse = await unverifiedClientLink.json();
 
     const verification = await request('/auth/verify-email-link', { token: verificationToken }, '');
     assert.equal(verification.status, 200, await verification.clone().text());
     assert.ok(users.get(memberId).email_verified_at);
     assert.equal(users.get(memberId).email_verification_required, false);
     assert.equal(invitations[0].consumed, true);
+
+    const unapprovedRoleLink = await fetch(`${baseUrl}/client/auth/request-link`, {
+        method: 'POST',
+        headers: { Origin: process.env.ADMIN_ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'member@example.test' }),
+    });
+    assert.equal(unapprovedRoleLink.status, 202);
+    assert.deepEqual(await unapprovedRoleLink.json(), genericLinkResponse);
+    assert.equal(sentMessages.length, 1);
+    const unknownClientLink = await fetch(`${baseUrl}/client/auth/request-link`, {
+        method: 'POST',
+        headers: { Origin: process.env.ADMIN_ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'unknown@example.test' }),
+    });
+    assert.equal(unknownClientLink.status, 202);
+    assert.deepEqual(await unknownClientLink.json(), genericLinkResponse);
+    assert.equal(sentMessages.length, 1);
 
     const changedRole = await request(`/users/${memberId}`, { role: 'viewer' }, token, 'PATCH');
     assert.equal(changedRole.status, 200, await changedRole.clone().text());
@@ -423,21 +508,35 @@ test('new team members verify email before role-based client OTP access', async 
     assert.equal(pageClients.size, 1);
     assert.equal(pageClients.get('member@example.test').admin_user_id, memberId);
 
-    const clientCodeRequest = await fetch(`${baseUrl}/client/auth/request-code`, {
+    const clientLinkRequest = await fetch(`${baseUrl}/client/auth/request-link`, {
         method: 'POST',
         headers: { Origin: process.env.ADMIN_ORIGIN, 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: 'member@example.test' }),
     });
-    assert.equal(clientCodeRequest.status, 202);
+    assert.equal(clientLinkRequest.status, 202);
     assert.equal(sentMessages.length, 2);
-    const clientCode = sentMessages[1].text.match(/\b(\d{6})\b/)[1];
+    assert.deepEqual(await clientLinkRequest.json(), genericLinkResponse);
+    assert.match(sentMessages[1].subject, /Client Portal link/);
+    assert.match(sentMessages[1].html, /HANVIKA/);
+    assert.match(sentMessages[1].html, /Access Client Portal/);
+    const clientLoginUrl = new URL(sentMessages[1].text.match(/https?:\/\/\S+/)[0]);
+    assert.equal(clientLoginUrl.pathname, '/client/verify');
+    const clientLinkToken = new URLSearchParams(clientLoginUrl.hash.slice(1)).get('token');
+    assert.ok(clientLinkToken);
+    assert.notEqual(clientLoginLinks[0].token_hash, clientLinkToken);
 
-    const clientLogin = await fetch(`${baseUrl}/client/auth/verify-code`, {
+    const clientLogin = await fetch(`${baseUrl}/client/auth/verify-link`, {
         method: 'POST',
         headers: { Origin: process.env.ADMIN_ORIGIN, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: 'member@example.test', code: clientCode }),
+        body: JSON.stringify({ token: clientLinkToken }),
     });
     assert.equal(clientLogin.status, 200, await clientLogin.clone().text());
+    const reusedClientLink = await fetch(`${baseUrl}/client/auth/verify-link`, {
+        method: 'POST',
+        headers: { Origin: process.env.ADMIN_ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: clientLinkToken }),
+    });
+    assert.equal(reusedClientLink.status, 401);
     const clientCookie = clientLogin.headers.get('set-cookie').split(';', 1)[0];
     const pageList = await fetch(`${baseUrl}/client/pages`, {
         headers: { Cookie: clientCookie },

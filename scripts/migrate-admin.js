@@ -23,6 +23,7 @@ async function main() {
         '013-admin-client-portal-role-auth.sql',
         '014-admin-email-verification-links.sql',
         '015-admin-user-invitations.sql',
+        '016-page-client-login-links.sql',
     ]) {
         const migration = await fs.readFile(
             path.join(__dirname, '..', 'migrations', migrationName),

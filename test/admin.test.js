@@ -11,7 +11,7 @@ const { getCustomDomain, getPageSubdomain, sanitizePage, sanitizeTheme } = requi
 const { sanitizeClientPageRevision } = require('../src/admin/page-client');
 const { normalizeWorkflowInput, reviewPage } = require('../src/admin/workflows');
 const { getPool } = require('../src/admin/database');
-const { getMailConfig, sendLoginCode } = require('../src/admin/mailer');
+const { getMailConfig, sendLoginCode, sendPageClientLoginLink } = require('../src/admin/mailer');
 const {
     COOKIE_NAME,
     PAGE_CLIENT_COOKIE_NAME,
@@ -687,6 +687,30 @@ test('Gmail API sends login email over HTTPS and reports delivery failures', asy
         assert.match(rawMessage, /^From: admin@example\.test\r\n/m);
         assert.match(rawMessage, /^To: admin@example\.test\r\n/m);
         assert.match(rawMessage, /Your Hanvika admin sign-in code is 123456/);
+
+        requests.length = 0;
+        await sendPageClientLoginLink(config, 'client@example.test', 'https://example.test/client/verify#token=secret');
+        const clientEmail = Buffer.from(
+            JSON.parse(requests[1].options.body).raw,
+            'base64url',
+        ).toString('utf8');
+        const boundary = clientEmail.match(/boundary="([^"]+)"/)[1];
+        const [plainPart, htmlPart] = clientEmail.split(`--${boundary}`).slice(1, 3);
+        const plainBody = Buffer.from(
+            plainPart.split('\r\n\r\n').slice(1).join('\r\n\r\n').trim(),
+            'base64',
+        ).toString('utf8');
+        const htmlBody = Buffer.from(
+            htmlPart.split('\r\n\r\n').slice(1).join('\r\n\r\n').trim(),
+            'base64',
+        ).toString('utf8');
+        assert.match(clientEmail, /multipart\/alternative/);
+        assert.match(clientEmail, /^To: client@example\.test\r\n/m);
+        assert.match(plainBody, /Welcome to the Hanvika Client Portal/);
+        assert.match(htmlBody, /Access Client Portal/);
+        assert.match(htmlBody, /HANVIKA/);
+        assert.match(htmlBody, /IT SOLUTIONS/);
+        assert.match(htmlBody, /https:\/\/example\.test\/client\/verify#token=secret/);
 
         global.fetch = async (url) => {
             if (url === 'https://oauth2.googleapis.com/token') {

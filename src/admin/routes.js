@@ -879,6 +879,14 @@ router.post('/profile/email/verify-code', authenticate, accountSecurityLimiter, 
                  ) AND consumed_at IS NULL`,
                 [current.id],
             );
+            await client.query(
+                `UPDATE page_client_login_links
+                 SET consumed_at = NOW()
+                 WHERE client_id IN (
+                     SELECT id FROM page_clients WHERE admin_user_id = $1
+                 ) AND consumed_at IS NULL`,
+                [current.id],
+            );
             await writeAuditLog(client, current.id, 'user.email_changed');
             const { id, email: updatedEmail, role, auth_version: authVersion } = saved.rows[0];
             return { user: { id, email: updatedEmail, role }, authVersion };
@@ -1187,6 +1195,11 @@ router.patch('/page-clients/:id', authenticate, requirePermissions('users.manage
         if (!input.active) {
             await client.query(
                 `UPDATE page_client_login_otps SET consumed_at = NOW()
+                 WHERE client_id = $1 AND consumed_at IS NULL`,
+                [req.params.id],
+            );
+            await client.query(
+                `UPDATE page_client_login_links SET consumed_at = NOW()
                  WHERE client_id = $1 AND consumed_at IS NULL`,
                 [req.params.id],
             );
@@ -1699,6 +1712,14 @@ router.patch('/users/:id', authenticate, requirePermissions('users.manage'), asy
              ) AND consumed_at IS NULL`,
             [result.rows[0].id],
         );
+        await client.query(
+            `UPDATE page_client_login_links
+             SET consumed_at = NOW()
+             WHERE client_id IN (
+                 SELECT id FROM page_clients WHERE admin_user_id = $1
+             ) AND consumed_at IS NULL`,
+            [result.rows[0].id],
+        );
         await ensureAdminPageClient(client, result.rows[0]);
         await writeAuditLog(client, req.adminUser.id, 'user.updated', {
             userId: result.rows[0].id,
@@ -1759,6 +1780,14 @@ router.delete('/users/:id', authenticate, requirePermissions('users.manage'), as
 
         await client.query(
             `UPDATE page_client_login_otps
+             SET consumed_at = NOW()
+             WHERE client_id IN (
+                 SELECT id FROM page_clients WHERE admin_user_id = $1
+             ) AND consumed_at IS NULL`,
+            [current.rows[0].id],
+        );
+        await client.query(
+            `UPDATE page_client_login_links
              SET consumed_at = NOW()
              WHERE client_id IN (
                  SELECT id FROM page_clients WHERE admin_user_id = $1

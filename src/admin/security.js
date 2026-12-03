@@ -122,21 +122,25 @@ function generateEmailVerificationToken() {
     return crypto.randomBytes(32).toString('base64url');
 }
 
+function generatePageClientLoginToken() {
+    return crypto.randomBytes(32).toString('base64url');
+}
+
 function hashEmailVerificationToken(token) {
     return crypto.createHmac('sha256', getJwtSecret())
         .update(`admin-email-verification:${token}`)
         .digest('hex');
 }
 
-function hashLoginCode(userId, code) {
+function hashPageClientLoginToken(token) {
     return crypto.createHmac('sha256', getJwtSecret())
-        .update(`${userId}:${code}`)
+        .update(`page-client-login:${token}`)
         .digest('hex');
 }
 
-function hashPageClientLoginCode(clientId, code) {
+function hashLoginCode(userId, code) {
     return crypto.createHmac('sha256', getJwtSecret())
-        .update(`page-client:${clientId}:${code}`)
+        .update(`${userId}:${code}`)
         .digest('hex');
 }
 
@@ -186,12 +190,13 @@ module.exports = {
     clearPageClientAuthCookie,
     generateEmailVerificationToken,
     generateLoginCode,
+    generatePageClientLoginToken,
     hashEmailChangeCode,
     hashEmailVerificationToken,
     getAdminOrigin,
     getJwtSecret,
     hashLoginCode,
-    hashPageClientLoginCode,
+    hashPageClientLoginToken,
     hashPassword,
     setAuthCookie,
     setPageClientAuthCookie,

@@ -3,10 +3,9 @@
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../lib/api';
 
-function ClientLogin({ onLogin, initialError = '' }) {
+function ClientLogin({ initialError = '' }) {
     const [email, setEmail] = useState('');
-    const [code, setCode] = useState('');
-    const [codeRequested, setCodeRequested] = useState(false);
+    const [linkRequested, setLinkRequested] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(initialError);
     const [notice, setNotice] = useState('');
@@ -17,38 +16,12 @@ function ClientLogin({ onLogin, initialError = '' }) {
         setError('');
         setNotice('');
         try {
-            if (codeRequested) {
-                const result = await apiRequest('/client/auth/verify-code', {
-                    method: 'POST',
-                    body: JSON.stringify({ email, code }),
-                });
-                onLogin(result.user);
-            } else {
-                await apiRequest('/client/auth/request-code', {
-                    method: 'POST',
-                    body: JSON.stringify({ email }),
-                });
-                setCodeRequested(true);
-                setNotice('If this email has client portal access, a one-time code has been sent.');
-            }
-        } catch (requestError) {
-            setError(requestError.message);
-        } finally {
-            setBusy(false);
-        }
-    }
-
-    async function resendCode() {
-        setBusy(true);
-        setError('');
-        setNotice('');
-        try {
-            await apiRequest('/client/auth/request-code', {
+            await apiRequest('/client/auth/request-link', {
                 method: 'POST',
                 body: JSON.stringify({ email }),
             });
-            setCode('');
-            setNotice('If this email has client portal access, a new one-time code has been sent.');
+            setLinkRequested(true);
+            setNotice('If this email has client portal access, a sign-in link has been sent. Check your inbox and spam folder. If no email arrives, stop here and ask an administrator to check your invitation, email verification, and role.');
         } catch (requestError) {
             setError(requestError.message);
         } finally {
@@ -61,19 +34,14 @@ function ClientLogin({ onLogin, initialError = '' }) {
             <section className="card client-login-card">
                 <span className="card-eyebrow">CLIENT PAGE ACCESS</span>
                 <h1>Sign in to the client portal.</h1>
-                <p className="bilingual-help">Use your verified Admin team email or an invited client email. Admin team access follows the assigned role; invited client access follows its page assignments. Suggested changes require approval before going public.</p>
+                <p className="bilingual-help">Use a verified Admin team email with an approved role, or an invited client email. Admin team access follows the assigned role; invited client access follows its page assignments. Sign in with the secure link sent to your email.</p>
                 <form className="client-login-form" onSubmit={submit}>
                     <label htmlFor="client-email">Email address</label>
-                    <input id="client-email" type="email" autoComplete="email" maxLength={254} required disabled={busy || codeRequested} value={email} onChange={(event) => setEmail(event.target.value)} />
-                    {codeRequested && <>
-                        <label htmlFor="client-code">One-time email code</label>
-                        <input id="client-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required disabled={busy} value={code} onChange={(event) => setCode(event.target.value)} />
-                        <button className="client-link-button" type="button" disabled={busy} onClick={resendCode}>Resend code</button>
-                    </>}
+                    <input id="client-email" type="email" autoComplete="email" maxLength={254} required disabled={busy || linkRequested} value={email} onChange={(event) => setEmail(event.target.value)} />
                     {notice && <p className="client-message" role="status">{notice}</p>}
                     {error && <p className="client-message error" role="alert">{error}</p>}
-                    <button className="button-primary" type="submit" disabled={busy}>{busy ? 'Please wait…' : (codeRequested ? 'Verify and sign in' : 'Send sign-in code')} <span aria-hidden="true">→</span></button>
-                    {codeRequested && <button className="client-link-button" type="button" disabled={busy} onClick={() => { setCodeRequested(false); setCode(''); setNotice(''); setError(''); }}>Use a different email</button>}
+                    {!linkRequested && <button className="button-primary" type="submit" disabled={busy}>{busy ? 'Sending link…' : 'Email me a sign-in link'} <span aria-hidden="true">→</span></button>}
+                    {linkRequested && <button className="client-link-button" type="button" disabled={busy} onClick={() => { setLinkRequested(false); setEmail(''); setNotice(''); setError(''); }}>Use a different email</button>}
                 </form>
             </section>
         </main>
@@ -275,7 +243,7 @@ export default function ClientPortal() {
     }
 
     if (loading) return <main className="client-login-shell"><div className="loading-card"><span className="loader" /> Checking page access…</div></main>;
-    if (!user) return <ClientLogin initialError={error} onLogin={(client) => { setError(''); setUser(client); }} />;
+    if (!user) return <ClientLogin initialError={error} />;
 
     return (
         <main className="client-portal">

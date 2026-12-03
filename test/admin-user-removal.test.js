@@ -57,6 +57,7 @@ test('team account deletion is audited, refuses self-removal, and protects other
             return { rows: user ? [{ ...user }] : [] };
         }
         if (sql.startsWith('update page_client_login_otps set consumed_at = now()')) return { rows: [] };
+        if (sql.startsWith('update page_client_login_links set consumed_at = now()')) return { rows: [] };
         if (sql.startsWith('update page_clients set active = false, admin_user_id = null')) return { rows: [] };
         if (sql.startsWith('delete from admin_users where id = $1')) {
             users.delete(params[0]);

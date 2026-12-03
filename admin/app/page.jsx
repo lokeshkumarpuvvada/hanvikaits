@@ -1,9 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiDownload, apiRequest } from './lib/api';
 import { applyAdminTheme, DEFAULT_ADMIN_THEME, normalizeAdminTheme } from './theme.mjs';
+import { slugifyPageTitle, suggestPageSubdomain } from './page-subdomains.mjs';
+import { PAGE_TEMPLATES, pageStarters } from './page-templates/index.mjs';
 
 const navigation = [
     { id: 'overview', label: 'Overview', icon: '◫', permission: 'dashboard.view' },
@@ -28,54 +30,6 @@ const defaultPageLayout = (brandName = '') => ({
     footerLinkUrl: '',
 });
 
-const pageStarters = {
-    blank: () => [{ type: 'heading', level: 2, text: '' }],
-    landing: (title) => [
-        { type: 'heading', level: 2, text: `Welcome to ${title}` },
-        { type: 'paragraph', text: `Introduce ${title}, who it is for, and the main benefit visitors can expect. Replace this starter text with verified details.` },
-        { type: 'heading', level: 2, text: 'Key details' },
-        { type: 'list', items: ['Add a verified feature or benefit', 'Explain the scope or process', 'Share a useful next step'] },
-        { type: 'heading', level: 2, text: 'Get started' },
-        { type: 'paragraph', text: 'Tell visitors how to take the next step or what information to prepare.' },
-        { type: 'link', text: 'Contact our team', url: '/#contact' },
-    ],
-    service: (title) => [
-        { type: 'heading', level: 2, text: `About ${title}` },
-        { type: 'paragraph', text: `Describe what ${title} includes and who it is designed for. Add only confirmed service details.` },
-        { type: 'heading', level: 2, text: 'What is included' },
-        { type: 'list', items: ['Add the main service or deliverable', 'Describe the expected process', 'Mention requirements or limitations'] },
-        { type: 'heading', level: 2, text: 'How to get started' },
-        { type: 'paragraph', text: `Explain the next step for someone interested in ${title}.` },
-        { type: 'link', text: 'Contact our team', url: '/#contact' },
-    ],
-    information: (title) => [
-        { type: 'heading', level: 2, text: `About ${title}` },
-        { type: 'paragraph', text: `Summarize the purpose of this ${title} page and the information visitors can find here.` },
-        { type: 'heading', level: 2, text: 'Key details' },
-        { type: 'list', items: ['Add a verified fact', 'Add supporting information', 'Add the next step for visitors'] },
-        { type: 'heading', level: 2, text: 'Need more information?' },
-        { type: 'paragraph', text: 'Explain where visitors can get accurate answers to their questions.' },
-        { type: 'link', text: 'Contact our team', url: '/#contact' },
-    ],
-    contact: (title) => [
-        { type: 'heading', level: 2, text: `Contact ${title}` },
-        { type: 'paragraph', text: 'Add the best way to reach your team and any confirmed response-time expectations.' },
-        { type: 'heading', level: 2, text: 'Before you contact us' },
-        { type: 'list', items: ['Describe the information to include', 'Explain any relevant requirements', 'Set expectations for the next step'] },
-        { type: 'link', text: 'Open the contact section', url: '/#contact' },
-    ],
-    faq: (title) => [
-        { type: 'heading', level: 2, text: `Frequently asked questions about ${title}` },
-        { type: 'heading', level: 3, text: `What does ${title} include?` },
-        { type: 'paragraph', text: 'Add a concise answer using confirmed details.' },
-        { type: 'heading', level: 3, text: 'Who is this for?' },
-        { type: 'paragraph', text: 'Describe the intended audience and any relevant requirements.' },
-        { type: 'heading', level: 3, text: 'How can I get started?' },
-        { type: 'paragraph', text: 'Explain the next step visitors should take.' },
-        { type: 'link', text: 'Contact our team', url: '/#contact' },
-    ],
-};
-
 function PageLayoutFields({ layout, onChange, disabled }) {
     const settings = { ...defaultPageLayout(), ...layout };
     const update = (key, value) => onChange({ ...settings, [key]: value });
@@ -99,8 +53,82 @@ function PageLayoutFields({ layout, onChange, disabled }) {
     );
 }
 
-function slugifyPageTitle(title) {
-    return title.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80).replace(/-+$/g, '');
+function PageWebsitePreview({ page }) {
+    const layout = { ...defaultPageLayout(page.title), ...page.layout };
+    const headerTemplate = ['minimal', 'navigation', 'centered'].includes(layout.headerTemplate)
+        ? layout.headerTemplate
+        : 'minimal';
+    const footerTemplate = ['minimal', 'contact', 'links'].includes(layout.footerTemplate)
+        ? layout.footerTemplate
+        : 'minimal';
+    const isStandalone = page.pageType === 'standalone';
+    const brandName = layout.brandName || page.title || 'Your page';
+    const navigationLinks = page.blocks.reduce((links, block, index) => {
+        if (block.type !== 'heading') return links;
+        const headingSlug = block.text.toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-|-$/g, '')
+            .slice(0, 60);
+        links.push({
+            index,
+            id: `section-${index + 1}${headingSlug ? `-${headingSlug}` : ''}`,
+            label: block.text,
+        });
+        return links;
+    }, []);
+
+    return (
+        <section className={`page-website-preview ${isStandalone ? 'is-standalone' : 'is-main'}`} aria-label="Page preview">
+            <header className={`page-website-preview-header ${isStandalone ? `header-${headerTemplate}` : 'header-main'}`}>
+                {isStandalone ? (
+                    <div className="page-website-preview-header-inner">
+                        <div className="page-website-preview-brand"><strong>{brandName}</strong>{layout.tagline && <span>{layout.tagline}</span>}</div>
+                        {headerTemplate === 'navigation' && navigationLinks.length > 0 && <nav aria-label="Page sections">{navigationLinks.map((item) => <a href={`#${item.id}`} key={item.id}>{item.label}</a>)}</nav>}
+                    </div>
+                ) : (
+                    <>
+                        <div className="page-website-preview-topline">IT support in Guntur, Andhra Pradesh</div>
+                        <div className="page-website-preview-header-inner">
+                            <div className="page-website-preview-main-brand"><span aria-hidden="true">H</span><strong>HANVIKA<small>IT SOLUTIONS</small></strong></div>
+                            <nav aria-label="Main navigation"><span>Home</span><span>Services</span>{page.navLabel && <span>{page.navLabel}</span>}<span>Contact</span></nav>
+                            <span className="page-website-preview-quote">Get a quote</span>
+                        </div>
+                    </>
+                )}
+            </header>
+            <main className="page-website-preview-main">
+                <article className="page-website-preview-content">
+                    {!isStandalone && <p className="page-website-preview-eyebrow">HANVIKA IT SOLUTIONS</p>}
+                    <h1>{page.title || 'Untitled page'}</h1>
+                    {page.blocks.map((block, index) => {
+                        if (block.type === 'heading') {
+                            return block.level === 3
+                                ? <h3 id={navigationLinks.find((item) => item.index === index)?.id} key={index}>{block.text}</h3>
+                                : <h2 id={navigationLinks.find((item) => item.index === index)?.id} key={index}>{block.text}</h2>;
+                        }
+                        if (block.type === 'paragraph') return <p key={index}>{block.text}</p>;
+                        if (block.type === 'list') return <ul key={index}>{block.items.map((item, itemIndex) => <li key={itemIndex}>{item}</li>)}</ul>;
+                        if (block.type === 'link') return <p key={index}><span className="page-website-preview-link">{block.text} <span aria-hidden="true">→</span></span></p>;
+                        return null;
+                    })}
+                </article>
+            </main>
+            <footer className="page-website-preview-footer">
+                {isStandalone ? (
+                    <div className={`page-website-preview-footer-inner footer-${footerTemplate}`}>
+                        <div className="page-website-preview-footer-copy">
+                            {layout.footerText && <p>{layout.footerText}</p>}
+                            {footerTemplate === 'contact' && layout.footerLinkText && <span className="page-website-preview-footer-cta">{layout.footerLinkText}</span>}
+                            {footerTemplate === 'links' && navigationLinks.length > 0 && <nav aria-label="Page sections">{navigationLinks.map((item) => <a href={`#${item.id}`} key={item.id}>{item.label}</a>)}</nav>}
+                        </div>
+                        <small>© {brandName}</small>
+                    </div>
+                ) : (
+                    <div className="page-website-preview-footer-inner"><strong>HANVIKA IT SOLUTIONS</strong><span>Public website footer</span></div>
+                )}
+            </footer>
+        </section>
+    );
 }
 
 function hasPermission(user, permission) {
@@ -1289,7 +1317,10 @@ function ContentManager({ user, setError, setNotice }) {
 function PageManager({ user, setError, setNotice }) {
     const [pages, setPages] = useState([]);
     const [customDomain, setCustomDomain] = useState(null);
+    const [publicOrigin, setPublicOrigin] = useState('');
+    const [publishedLink, setPublishedLink] = useState(null);
     const [page, setPage] = useState(null);
+    const pageDialogRef = useRef(null);
     const [importOpen, setImportOpen] = useState(false);
     const [sourceUrl, setSourceUrl] = useState('');
     const [importTitle, setImportTitle] = useState('');
@@ -1301,8 +1332,11 @@ function PageManager({ user, setError, setNotice }) {
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [importing, setImporting] = useState(false);
+    const [publishingPageId, setPublishingPageId] = useState(null);
     const [draggedBlockIndex, setDraggedBlockIndex] = useState(null);
     const [slugIsAutomatic, setSlugIsAutomatic] = useState(true);
+    const [subdomainIsAutomatic, setSubdomainIsAutomatic] = useState(false);
+    const [selectedTemplate, setSelectedTemplate] = useState(null);
     const [importSlugIsAutomatic, setImportSlugIsAutomatic] = useState(true);
     const [previewing, setPreviewing] = useState(false);
     const [savedPageStatus, setSavedPageStatus] = useState('draft');
@@ -1316,18 +1350,32 @@ function PageManager({ user, setError, setNotice }) {
         setCustomDomain(result.customDomain);
     }
 
-    function publicPageUrl(target) {
-        return target.subdomain && customDomain
-            ? `https://${target.subdomain}.${customDomain}/`
-            : `/pages/${encodeURIComponent(target.slug)}`;
+    function publicPageUrl(target, domain = customDomain) {
+        if (target.subdomain && domain) {
+            return `https://${target.subdomain}.${domain}/`;
+        }
+        const path = `/pages/${encodeURIComponent(target.slug)}`;
+        return publicOrigin ? `${publicOrigin}${path}` : path;
     }
 
     useEffect(() => {
+        const localAdmin = ['localhost', '127.0.0.1'].includes(window.location.hostname)
+            && window.location.port === '3001';
+        setPublicOrigin(localAdmin
+            ? `${window.location.protocol}//${window.location.hostname}:3000`
+            : window.location.origin);
         loadPages()
             .then(() => setError(''))
             .catch((requestError) => setError(requestError.message))
             .finally(() => setLoading(false));
     }, [setError]);
+
+    useEffect(() => {
+        const dialog = pageDialogRef.current;
+        if (!dialog) return;
+        if (page && !dialog.open) dialog.showModal();
+        if (!page && dialog.open) dialog.close();
+    }, [page]);
 
     function startNewPage() {
         if (page && !page.id && !window.confirm('Discard this unsaved draft and start another page?')) return;
@@ -1345,6 +1393,8 @@ function PageManager({ user, setError, setNotice }) {
             blocks: pageStarters.blank(),
         });
         setSlugIsAutomatic(true);
+        setSubdomainIsAutomatic(false);
+        setSelectedTemplate(null);
         setPreviewing(false);
         setSavedPageStatus('draft');
         setError('');
@@ -1354,9 +1404,13 @@ function PageManager({ user, setError, setNotice }) {
     function applyPageTemplate(template) {
         const starter = pageStarters[template];
         if (!starter || !page) return;
+        const subdomain = suggestPageSubdomain(template, page.title, pages, page.id);
+        setSelectedTemplate(template);
+        setSubdomainIsAutomatic(true);
         setPage((current) => current
             ? {
                 ...current,
+                subdomain,
                 blocks: current.pageType === 'standalone'
                     ? starter(current.title.trim() || 'your page').filter((block) => block.type !== 'link')
                     : starter(current.title.trim() || 'your page'),
@@ -1372,6 +1426,8 @@ function PageManager({ user, setError, setNotice }) {
         if (importOpen && (sourceUrl || importTitle || importSlug || importSubdomain)
             && !window.confirm('Discard the current website import details and start again?')) return;
         setPage(null);
+        setSubdomainIsAutomatic(false);
+        setSelectedTemplate(null);
         setImportOpen(true);
         setSourceUrl('');
         setImportTitle('');
@@ -1432,12 +1488,13 @@ function PageManager({ user, setError, setNotice }) {
                 blocks: result.page.blocks.map((block) => ({ ...block, items: block.items ? [...block.items] : undefined })),
             });
             setSlugIsAutomatic(false);
+            setSubdomainIsAutomatic(false);
+            setSelectedTemplate(null);
             setPreviewing(false);
             setSavedPageStatus('published');
             setImportOpen(false);
-            const publicUrl = result.page.subdomain && result.customDomain
-                ? `https://${result.page.subdomain}.${result.customDomain}/`
-                : `/pages/${encodeURIComponent(result.page.slug)}`;
+            const publicUrl = publicPageUrl(result.page, result.customDomain);
+            setPublishedLink({ title: result.page.title, url: publicUrl });
             setNotice(`Page generated and published at ${publicUrl}. You can edit it from the page list.`);
         } catch (requestError) {
             setError(requestError.message);
@@ -1446,7 +1503,7 @@ function PageManager({ user, setError, setNotice }) {
         }
     }
 
-    async function edit(pageToEdit) {
+    async function edit(pageToEdit, preview = false) {
         setError('');
         setNotice('');
         try {
@@ -1454,7 +1511,9 @@ function PageManager({ user, setError, setNotice }) {
             setImportOpen(false);
             setPage({ ...result.page, subdomain: result.page.subdomain || '', blocks: result.page.blocks.map((block) => ({ ...block, items: block.items ? [...block.items] : undefined })) });
             setSlugIsAutomatic(false);
-            setPreviewing(false);
+            setSubdomainIsAutomatic(false);
+            setSelectedTemplate(null);
+            setPreviewing(preview);
             setSavedPageStatus(result.page.status);
         } catch (requestError) {
             setError(requestError.message);
@@ -1467,6 +1526,11 @@ function PageManager({ user, setError, setNotice }) {
             setPage((current) => ({ ...current, slug: value }));
             return;
         }
+        if (key === 'subdomain') {
+            setSubdomainIsAutomatic(false);
+            setPage((current) => ({ ...current, subdomain: value }));
+            return;
+        }
         setPage((current) => {
             const layout = current.layout || defaultPageLayout();
             return {
@@ -1476,6 +1540,9 @@ function PageManager({ user, setError, setNotice }) {
                     ? { blocks: current.blocks.filter((block) => block.type !== 'link') }
                     : {}),
                 ...(key === 'title' && slugIsAutomatic ? { slug: slugifyPageTitle(value) } : {}),
+                ...(key === 'title' && subdomainIsAutomatic && selectedTemplate
+                    ? { subdomain: suggestPageSubdomain(selectedTemplate, value, pages, current.id) }
+                    : {}),
                 ...(key === 'title' && (!layout.brandName || layout.brandName === current.title)
                     ? { layout: { ...layout, brandName: value } }
                     : {}),
@@ -1540,13 +1607,49 @@ function PageManager({ user, setError, setNotice }) {
             await loadPages();
             setPage(result.page);
             setSavedPageStatus(result.page.status);
-            setNotice(result.page.status === 'published'
-                ? 'Page published and available on the public website.'
-                : (page.id ? 'Draft changes saved. Preview it here before publishing.' : 'Draft page created. Preview it here before publishing.'));
+            if (result.page.status === 'published') {
+                const publicUrl = publicPageUrl(result.page);
+                setPublishedLink({ title: result.page.title, url: publicUrl });
+                setNotice(`Page published and available at ${publicUrl}.`);
+                return;
+            }
+            setPublishedLink(null);
+            setNotice(page.id ? 'Draft changes saved. Preview it here before publishing.' : 'Draft page created. Preview it here before publishing.');
         } catch (requestError) {
             setError(requestError.message);
         } finally {
             setSaving(false);
+        }
+    }
+
+    async function publishPage(pageToPublish) {
+        setPublishingPageId(pageToPublish.id);
+        setError('');
+        setNotice('');
+        try {
+            const result = await apiRequest(`/pages/${pageToPublish.id}`);
+            if (result.page.status !== 'draft') {
+                await loadPages();
+                setNotice('This page is no longer a draft. The page list has been refreshed.');
+                return;
+            }
+            const publicUrl = publicPageUrl(result.page);
+            if (!window.confirm(`Publish "${result.page.title}" at ${publicUrl}? It will be visible to website visitors.`)) return;
+
+            const published = await apiRequest(`/pages/${pageToPublish.id}`, {
+                method: 'PATCH',
+                body: JSON.stringify({ ...result.page, status: 'published' }),
+            });
+            setPages((current) => current.map((item) => (
+                item.id === published.page.id ? published.page : item
+            )));
+            const publishedUrl = publicPageUrl(published.page);
+            setPublishedLink({ title: published.page.title, url: publishedUrl });
+            setNotice(`"${published.page.title}" is published and available at ${publishedUrl}.`);
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            setPublishingPageId(null);
         }
     }
 
@@ -1583,31 +1686,47 @@ function PageManager({ user, setError, setNotice }) {
             <PageHeading eyebrow="WEBSITE / PAGE MANAGEMENT" title="Manage website pages." description="Create pages manually from editable templates, or read a public website and publish an original page from its topics." actions={<span className={`permission-badge ${canEdit ? 'editable' : ''}`}>{canEdit ? 'EDIT ACCESS' : 'READ ONLY'}</span>} />
             <section className="card pages-list-card">
                 <div className="card-heading">
-                    <div><span className="card-eyebrow">CONTENT PAGES</span><h2>{pages.length} pages</h2></div>
+                    <div><span className="card-eyebrow">CONTENT PAGES</span><h2>Manage your pages</h2><p className="pages-list-summary">{pages.length} total · view, preview, edit, publish, or remove</p></div>
                     {canEdit && <div className="page-row-actions">
-                        <button className="resource-edit-button" type="button" disabled={importing} onClick={startNewPage}>Create manually</button>
-                        {canPublish && <button className="button-primary" type="button" disabled={importing} onClick={startReferenceImport}>Build from website</button>}
+                        <button className="button-primary" type="button" disabled={importing} onClick={startNewPage}><span aria-hidden="true">+</span> Create manually</button>
+                        {canPublish && <button className="resource-edit-button" type="button" disabled={importing} onClick={startReferenceImport}>Build from website</button>}
                     </div>}
                 </div>
                 <p className="bilingual-help">{customDomain
                     ? `Custom domain configured: ${customDomain}. Verify the root and wildcard DNS records in Render before sharing subdomain links.`
                     : 'No custom domain is configured yet. Pages work now at /pages/slug; optional subdomain labels are saved for when you connect your own domain.'}</p>
-                {pages.length === 0 ? <p className="empty-inline">No pages yet. Create a page to add a new destination to your website.</p> : (
+                {pages.length === 0 ? <div className="pages-empty-state"><span className="pages-empty-icon" aria-hidden="true">▤</span><strong>No pages yet</strong><p>Create a page manually or build one from a public website.</p></div> : (
                     <div className="pages-list">
                         {pages.map((item) => (
                             <article className="page-row" key={item.id}>
-                                <div><strong>{item.title}</strong><span>{item.subdomain && customDomain ? `${item.subdomain}.${customDomain}` : `/pages/${item.slug}`} · {item.pageType === 'standalone' ? 'Standalone page' : 'Main website page'} · {item.status}{item.subdomain && !customDomain ? ` · subdomain reserved: ${item.subdomain}` : ''}</span></div>
+                                <div className="page-row-main">
+                                    <div className="page-row-title">
+                                        <strong>{item.title || 'Untitled page'}</strong>
+                                        <span className={`page-status page-status-${item.status}`}>{item.status}</span>
+                                    </div>
+                                    <span className="page-row-meta">
+                                        <code>{item.subdomain && customDomain ? `${item.subdomain}.${customDomain}` : `/pages/${item.slug}`}</code>
+                                        <span>{item.pageType === 'standalone' ? 'Standalone page' : 'Main website page'}{item.subdomain && !customDomain ? ` · subdomain reserved: ${item.subdomain}` : ''}</span>
+                                    </span>
+                                </div>
                                 <div className="page-row-actions">
-                                    {item.status === 'published' && <a className="resource-edit-button" href={publicPageUrl(item)} target="_blank" rel="noopener noreferrer">Preview</a>}
-                                    {item.status !== 'archived' && canEdit && <button className="resource-edit-button" type="button" onClick={() => edit(item)}>Edit</button>}
+                                    {item.status === 'published' && <a className="resource-edit-button" href={publicPageUrl(item)} target="_blank" rel="noopener noreferrer">View</a>}
+                                    {item.status === 'draft' && canEdit && <button className="resource-edit-button" type="button" aria-label={`Preview ${item.title || 'untitled page'}`} onClick={() => edit(item, true)}>Preview</button>}
+                                    {item.status === 'draft' && canEdit && canPublish && <button className="button-primary page-row-publish" type="button" disabled={publishingPageId === item.id} onClick={() => publishPage(item)}>{publishingPageId === item.id ? 'Publishing…' : 'Publish'}</button>}
+                                    {item.status !== 'archived' && canEdit && <button className="resource-edit-button" type="button" aria-label={`Edit ${item.title || 'untitled page'}`} onClick={() => edit(item)}>Edit</button>}
                                     {item.status === 'archived' && canArchive && <button className="resource-edit-button" type="button" onClick={() => restorePage(item)}>Restore</button>}
-                                    {item.status !== 'archived' && canArchive && <button className="resource-edit-button page-archive-button" type="button" onClick={() => archivePage(item)}>Archive</button>}
+                                    {item.status !== 'archived' && canArchive && <button className="resource-edit-button page-archive-button" type="button" aria-label={`Remove ${item.title || 'untitled page'}`} title="Remove from active pages. This can be restored later." onClick={() => archivePage(item)}>Remove</button>}
                                 </div>
                             </article>
                         ))}
                     </div>
                 )}
             </section>
+            {publishedLink && !page && <aside className="page-published-link" aria-label="Published page link" role="status">
+                <div><strong>{publishedLink.title}</strong><span> is now public.</span></div>
+                <a href={publishedLink.url} target="_blank" rel="noopener noreferrer">Open published page ↗</a>
+                <code>{publishedLink.url}</code>
+            </aside>}
             {hasPermission(user, 'users.manage') && (
                 <PageClientAccessManager
                     pages={pages.filter((item) => item.status !== 'archived')}
@@ -1628,7 +1747,7 @@ function PageManager({ user, setError, setNotice }) {
                         <label className="field-wide">Where should this page belong?<select value={importPageType} required disabled={importing} onChange={(event) => setImportPageType(event.target.value)}><option value="">Choose main website or standalone</option><option value="main">Connected to the main website — shared Hanvika header and footer</option><option value="standalone">Separate / client page — its own header and footer</option></select><small>Choose whether this page is part of Hanvika’s main website or has a separate page identity.</small></label>
                         <label>Page title<input value={importTitle} maxLength={120} disabled={importing} onChange={(event) => updateImportTitle(event.target.value)} /><small>Leave blank to use the source page title.</small></label>
                         <label>URL slug<input value={importSlug} maxLength={80} pattern="[a-z0-9]+(-[a-z0-9]+)*" disabled={importing} onChange={(event) => { setImportSlugIsAutomatic(false); setImportSlug(event.target.value.toLowerCase()); }} /><small>Leave blank to generate it from the page title.</small></label>
-                        <label>Subdomain label (optional)<input value={importSubdomain} maxLength={63} pattern="[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?" disabled={importing} placeholder="services" onChange={(event) => setImportSubdomain(event.target.value.toLowerCase())} /><small>{customDomain ? `Subdomain URL: https://${importSubdomain || 'your-label'}.${customDomain}/` : 'Works at /pages/slug until a custom domain and wildcard DNS are configured.'}</small></label>
+                        <label>Subdomain label (optional)<input value={importSubdomain} maxLength={63} pattern="[a-z0-9](?:[a-z0-9]|-[a-z0-9])*" disabled={importing} placeholder="services" onChange={(event) => setImportSubdomain(event.target.value.toLowerCase())} /><small>{customDomain ? `Subdomain URL: https://${importSubdomain || 'your-label'}.${customDomain}/` : 'Works at /pages/slug until a custom domain and wildcard DNS are configured.'}</small></label>
                         {importPageType !== 'standalone' && <label>Navigation tab label (optional)<input value={importNavLabel} maxLength={50} disabled={importing} onChange={(event) => setImportNavLabel(event.target.value)} /><small>Leave blank to keep this page out of the main website navigation.</small></label>}
                     </div>
                     {importPageType === 'standalone' && <PageLayoutFields layout={importLayout} onChange={setImportLayout} disabled={importing} />}
@@ -1637,58 +1756,70 @@ function PageManager({ user, setError, setNotice }) {
                     </div>
                 </form>
             )}
-            {page && (
-                <form className="card page-editor" onSubmit={savePage}>
-                    <div className="card-heading"><div><span className="card-eyebrow">{page.id ? 'EDIT PAGE' : 'NEW PAGE'}</span><h2>{page.title || 'Untitled page'}</h2></div><div className="page-row-actions">{canEdit && <button className="resource-edit-button" type="button" onClick={() => setPreviewing((current) => !current)}>{previewing ? 'Edit content' : 'Preview draft'}</button>}<button className="resource-edit-button" type="button" onClick={() => setPage(null)}>Close</button></div></div>
-                    <p className="bilingual-help">Fill in the page details and editable content. Save as a draft for private preview, or choose Published and save to make it public. The slug follows the title unless you edit it.</p>
-                    <div className="editor-fields">
-                        <label>Page title<input value={page.title} maxLength={120} required disabled={!canEdit} onChange={(event) => updatePage('title', event.target.value)} /><small>Use a clear title. The URL slug follows it automatically until you edit the slug yourself.</small></label>
-                        <label>Where should this page belong?<select value={page.pageType || ''} required disabled={!canEdit} onChange={(event) => updatePage('pageType', event.target.value)}><option value="">Choose main website or standalone</option><option value="main">Connected to the main website</option><option value="standalone">Separate / client page</option></select><small>Main pages use Hanvika’s shared header and footer. Standalone pages use their own templates.</small></label>
-                        <label>URL slug<input value={page.slug} maxLength={80} pattern="[a-z0-9]+(-[a-z0-9]+)*" required disabled={!canEdit} onChange={(event) => updatePage('slug', event.target.value.toLowerCase())} /><small>Public address after publishing: /pages/{page.slug || 'your-page'}</small></label>
-                        <label>Subdomain label (optional)<input value={page.subdomain || ''} maxLength={63} pattern="[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?" disabled={!canEdit} placeholder="services" onChange={(event) => updatePage('subdomain', event.target.value.toLowerCase())} /><small>{customDomain
-                            ? `Subdomain URL: https://${page.subdomain || 'your-label'}.${customDomain}/`
-                            : 'Reserved for later. Pages continue working at /pages/slug until a custom domain and wildcard DNS are configured.'}</small></label>
-                        {page.pageType !== 'standalone' && <label>Navigation tab label<input value={page.navLabel} maxLength={50} disabled={!canEdit} onChange={(event) => updatePage('navLabel', event.target.value)} /><small>Leave blank to keep this page out of the main website navigation.</small></label>}
-                        <label>Page status<select value={page.status} disabled={!canEdit} onChange={(event) => updatePage('status', event.target.value)}><option value="draft">Draft</option><option value="published" disabled={!canPublish}>Published — public</option></select><small>Publishing requires Pages publish permission and confirmation.</small></label>
-                    </div>
-                    {page.pageType === 'standalone' && <PageLayoutFields layout={page.layout} onChange={(value) => updatePage('layout', value)} disabled={!canEdit} />}
-                    {!page.id && canEdit && <div className="page-block-actions" aria-label="Page starter templates"><span>Start with:</span>{[['blank', 'Blank'], ['landing', 'Landing page'], ['service', 'Service page'], ['information', 'Information page'], ['contact', 'Contact page'], ['faq', 'FAQ']].map(([template, label]) => <button className="resource-edit-button" type="button" key={template} onClick={() => applyPageTemplate(template)}>{label}</button>)}<small>Choose Main or Standalone before saving. Templates are editable starters; replace the prompts with confirmed details before publishing.</small></div>}
-                    {!previewing && <><div className="section-divider"><span>PAGE CONTENT</span><span>{page.blocks.length}/30 blocks</span></div>
-                    <div className="page-block-list">
-                        {page.blocks.map((block, index) => (
-                            <section
-                                className="feature-editor page-block"
-                                key={`${index}-${block.type}`}
-                                draggable={canEdit}
-                                onDragStart={(event) => {
-                                    setDraggedBlockIndex(index);
-                                    event.dataTransfer.setData('text/plain', String(index));
-                                    event.dataTransfer.effectAllowed = 'move';
-                                }}
-                                onDragOver={(event) => event.preventDefault()}
-                                onDrop={(event) => { event.preventDefault(); dropBlock(index); }}
-                                onDragEnd={() => setDraggedBlockIndex(null)}
-                            >
-                                <div className="page-block-heading"><strong>{index + 1}. {block.type}</strong><div><button className="resource-edit-button" type="button" disabled={!canEdit || index === 0} onClick={() => moveBlock(index, -1)} aria-label="Move block up">↑</button><button className="resource-edit-button" type="button" disabled={!canEdit || index === page.blocks.length - 1} onClick={() => moveBlock(index, 1)} aria-label="Move block down">↓</button><button className="resource-edit-button page-archive-button" type="button" disabled={!canEdit || page.blocks.length === 1} onClick={() => updatePage('blocks', page.blocks.filter((_, blockIndex) => blockIndex !== index))}>Remove</button></div></div>
-                                {block.type === 'heading' && <><label>Heading level<select value={block.level} disabled={!canEdit} onChange={(event) => updateBlock(index, 'level', Number(event.target.value))}><option value={2}>Section heading</option><option value={3}>Subheading</option></select></label><label>Heading text<input value={block.text} maxLength={180} required disabled={!canEdit} onChange={(event) => updateBlock(index, 'text', event.target.value)} /></label></>}
-                                {block.type === 'paragraph' && <label>Paragraph<textarea value={block.text} maxLength={3000} rows={4} required disabled={!canEdit} onChange={(event) => updateBlock(index, 'text', event.target.value)} /></label>}
-                                {block.type === 'list' && <label>List items<small>One item per line</small><textarea value={block.items.join('\n')} rows={4} required disabled={!canEdit} onChange={(event) => updateBlock(index, 'items', event.target.value.split('\n'))} /></label>}
-                                {block.type === 'link' && <div className="editor-fields"><label>Link text<input value={block.text} maxLength={120} required disabled={!canEdit} onChange={(event) => updateBlock(index, 'text', event.target.value)} /></label><label>Site path or HTTPS URL<input value={block.url} maxLength={2048} required disabled={!canEdit} onChange={(event) => updateBlock(index, 'url', event.target.value)} /></label></div>}
-                            </section>
-                        ))}
-                    </div>
-                    {canEdit && <div className="page-block-actions">{[['heading', 'Add heading'], ['paragraph', 'Add paragraph'], ['list', 'Add list'], ['link', 'Add link']].map(([type, label]) => <button className="resource-edit-button" key={type} type="button" disabled={page.blocks.length >= 30} onClick={() => addBlock(type)}>{label} +</button>)}</div>}
-                    </>}
-                    {previewing && <section className="feature-editor page-preview" aria-label="Page preview"><span className="card-eyebrow">LOCAL PREVIEW / NOT PUBLIC</span><h1>{page.title || 'Untitled page'}</h1>{page.blocks.map((block, index) => {
-                        if (block.type === 'heading') return block.level === 3 ? <h3 key={index}>{block.text}</h3> : <h2 key={index}>{block.text}</h2>;
-                        if (block.type === 'paragraph') return <p key={index}>{block.text}</p>;
-                        if (block.type === 'list') return <ul key={index}>{block.items.map((item, itemIndex) => <li key={itemIndex}>{item}</li>)}</ul>;
-                        if (block.type === 'link') return <p key={index}><strong>{block.text}</strong> · <code>{block.url}</code></p>;
-                        return null;
-                    })}</section>}
-                    {canEdit && <div className="save-bar"><span><span className="save-dot" /> {page.status === 'published' ? 'Publishing makes this page public.' : 'Drafts stay private until you publish.'} Preview links are shown as text and are not activated.</span><button className="button-primary save-button" type="submit" disabled={saving}>{saving ? 'Saving…' : (page.status === 'published' ? 'Save & publish' : 'Save draft')} <span>→</span></button></div>}
-                </form>
-            )}
+            <dialog ref={pageDialogRef} className="page-dialog" aria-labelledby="page-editor-title" onClose={() => setPage(null)}>
+                {page && <form className="card page-editor" onSubmit={savePage}>
+                    <div className="card-heading"><div><span className="card-eyebrow">{previewing ? 'PAGE PREVIEW' : (page.id ? 'EDIT PAGE' : 'NEW PAGE')}</span><h2>{page.title || 'Untitled page'}</h2></div><div className="page-row-actions">{canEdit && <button className="resource-edit-button" type="button" onClick={() => setPreviewing((current) => !current)}>{previewing ? 'Edit page' : 'Preview page'}</button>}<button className="resource-edit-button" type="button" onClick={() => setPage(null)}>Close</button></div></div>
+                    <h2 className="visually-hidden" id="page-editor-title">{page.id ? 'Edit page' : 'Create page'}</h2>
+                    {previewing ? (
+                        <div className="page-preview-mode">
+                            <p className="page-preview-notice">Private preview only. Editing and saving controls are hidden until you return to the editor.</p>
+                            <PageWebsitePreview page={page} />
+                        </div>
+                    ) : (
+                        <>
+                            <p className="bilingual-help">Fill in the page details and editable content. Save as a draft for private preview, or choose Published and save to make it public. The slug follows the title unless you edit it.</p>
+                            {!page.id && <ol className="page-setup-guide" aria-label="Page creation steps">
+                                <li><span>1</span><div><strong>Set the basics</strong><small>Add a title and choose where the page belongs. Its URL slug is suggested for you.</small></div></li>
+                                <li><span>2</span><div><strong>Choose a template</strong><small>Start with a ready-made layout, then edit or add content blocks.</small></div></li>
+                                <li><span>3</span><div><strong>Preview and save</strong><small>Save as a private draft, or publish if you have permission.</small></div></li>
+                            </ol>}
+                            <div className="editor-fields">
+                                <label>Page title<input value={page.title} maxLength={120} required disabled={!canEdit} autoFocus={!page.id} onChange={(event) => updatePage('title', event.target.value)} /><small>Use a clear title. The URL slug follows it automatically until you edit the slug yourself.</small></label>
+                                <label>Where should this page belong?<select value={page.pageType || ''} required disabled={!canEdit} onChange={(event) => updatePage('pageType', event.target.value)}><option value="">Choose main website or standalone</option><option value="main">Connected to the main website</option><option value="standalone">Separate / client page</option></select><small>Main pages use Hanvika’s shared header and footer. Standalone pages use their own templates.</small></label>
+                                <label>URL slug<input value={page.slug} maxLength={80} pattern="[a-z0-9]+(-[a-z0-9]+)*" required disabled={!canEdit} onChange={(event) => updatePage('slug', event.target.value.toLowerCase())} /><small>Public address after publishing: /pages/{page.slug || 'your-page'}</small></label>
+                                <label>Subdomain label<input value={page.subdomain || ''} maxLength={63} pattern="[a-z0-9](?:[a-z0-9]|-[a-z0-9])*" disabled={!canEdit} placeholder="template-page" onChange={(event) => updatePage('subdomain', event.target.value.toLowerCase())} /><small>{customDomain
+                                    ? `Subdomain URL after root and wildcard DNS point to this service: https://${page.subdomain || 'your-label'}.${customDomain}/`
+                                    : `Generated from the selected template and title. Publishing makes the page public at /pages/${page.slug || 'your-page'}; a custom domain and wildcard DNS are required for subdomain hosting.`}</small></label>
+                                {page.pageType !== 'standalone' && <label>Navigation tab label<input value={page.navLabel} maxLength={50} disabled={!canEdit} onChange={(event) => updatePage('navLabel', event.target.value)} /><small>Leave blank to keep this page out of the main website navigation.</small></label>}
+                                <label>Page status<select value={page.status} disabled={!canEdit} onChange={(event) => updatePage('status', event.target.value)}><option value="draft">Draft</option><option value="published" disabled={!canPublish}>Published — public</option></select><small>Publishing requires Pages publish permission and confirmation.</small></label>
+                            </div>
+                            {page.pageType === 'standalone' && <PageLayoutFields layout={page.layout} onChange={(value) => updatePage('layout', value)} disabled={!canEdit} />}
+                            {!page.id && canEdit && <div className="page-block-actions" aria-label="Page starter templates"><span>Start with:</span>{PAGE_TEMPLATES.map(({ key, label }) => <button className="resource-edit-button" type="button" key={key} onClick={() => applyPageTemplate(key)}>{label}</button>)}<small>Choosing a template generates a unique subdomain label from its name and the page title. Choose Main or Standalone before saving; the page stays private as a draft until a user with Publish permission publishes it.</small></div>}
+                            <div className="section-divider"><span>PAGE CONTENT</span><span>{page.blocks.length}/30 blocks</span></div>
+                            <div className="page-block-list">
+                                {page.blocks.map((block, index) => (
+                                    <section
+                                        className="feature-editor page-block"
+                                        key={`${index}-${block.type}`}
+                                        draggable={canEdit}
+                                        onDragStart={(event) => {
+                                            setDraggedBlockIndex(index);
+                                            event.dataTransfer.setData('text/plain', String(index));
+                                            event.dataTransfer.effectAllowed = 'move';
+                                        }}
+                                        onDragOver={(event) => event.preventDefault()}
+                                        onDrop={(event) => { event.preventDefault(); dropBlock(index); }}
+                                        onDragEnd={() => setDraggedBlockIndex(null)}
+                                    >
+                                        <div className="page-block-heading"><strong>{index + 1}. {block.type}</strong><div><button className="resource-edit-button" type="button" disabled={!canEdit || index === 0} onClick={() => moveBlock(index, -1)} aria-label="Move block up">↑</button><button className="resource-edit-button" type="button" disabled={!canEdit || index === page.blocks.length - 1} onClick={() => moveBlock(index, 1)} aria-label="Move block down">↓</button><button className="resource-edit-button page-archive-button" type="button" disabled={!canEdit || page.blocks.length === 1} onClick={() => updatePage('blocks', page.blocks.filter((_, blockIndex) => blockIndex !== index))}>Remove</button></div></div>
+                                        {block.type === 'heading' && <><label>Heading level<select value={block.level} disabled={!canEdit} onChange={(event) => updateBlock(index, 'level', Number(event.target.value))}><option value={2}>Section heading</option><option value={3}>Subheading</option></select></label><label>Heading text<input value={block.text} maxLength={180} required disabled={!canEdit} onChange={(event) => updateBlock(index, 'text', event.target.value)} /></label></>}
+                                        {block.type === 'paragraph' && <label>Paragraph<textarea value={block.text} maxLength={3000} rows={4} required disabled={!canEdit} onChange={(event) => updateBlock(index, 'text', event.target.value)} /></label>}
+                                        {block.type === 'list' && <label>List items<small>One item per line</small><textarea value={block.items.join('\n')} rows={4} required disabled={!canEdit} onChange={(event) => updateBlock(index, 'items', event.target.value.split('\n'))} /></label>}
+                                        {block.type === 'link' && <div className="editor-fields"><label>Link text<input value={block.text} maxLength={120} required disabled={!canEdit} onChange={(event) => updateBlock(index, 'text', event.target.value)} /></label><label>Site path or HTTPS URL<input value={block.url} maxLength={2048} required disabled={!canEdit} onChange={(event) => updateBlock(index, 'url', event.target.value)} /></label></div>}
+                                    </section>
+                                ))}
+                            </div>
+                            {canEdit && <div className="page-block-actions">{[['heading', 'Add heading'], ['paragraph', 'Add paragraph'], ['list', 'Add list'], ['link', 'Add link']].map(([type, label]) => <button className="resource-edit-button" key={type} type="button" disabled={page.blocks.length >= 30} onClick={() => addBlock(type)}>{label} +</button>)}</div>}
+                            {canEdit && <div className="save-bar"><span><span className="save-dot" /> {page.status === 'published' ? 'Publishing makes this page public.' : 'Drafts stay private until you publish.'}</span><button className="button-primary save-button" type="submit" disabled={saving}>{saving ? 'Saving…' : (page.status === 'published' ? 'Save & publish' : 'Save draft')} <span>→</span></button></div>}
+                            {page.status === 'published' && publishedLink?.url === publicPageUrl(page) && <aside className="page-published-link" aria-label="Published page link" role="status">
+                                <div><strong>{publishedLink.title}</strong><span> is now public.</span></div>
+                                <a href={publishedLink.url} target="_blank" rel="noopener noreferrer">Open published page ↗</a>
+                                <code>{publishedLink.url}</code>
+                            </aside>}
+                        </>
+                    )}
+                </form>}
+            </dialog>
         </>
     );
 }
