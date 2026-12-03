@@ -20,6 +20,7 @@ async function main() {
         '010-uptime-targets.sql',
         '011-page-shells.sql',
         '012-page-clients.sql',
+        '013-admin-client-portal-role-auth.sql',
     ]) {
         const migration = await fs.readFile(
             path.join(__dirname, '..', 'migrations', migrationName),

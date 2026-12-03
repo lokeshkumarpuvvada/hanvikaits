@@ -36,6 +36,7 @@ test('authenticated admins can securely update their password and verified email
         role: 'super_admin',
         active: true,
         auth_version: 0,
+        email_verified_at: new Date(0),
         password_hash: await hashPassword('initial-admin-password'),
     };
     const emailChallenges = [];
@@ -58,6 +59,7 @@ test('authenticated admins can securely update their password and verified email
         const sql = query.replace(/\s+/g, ' ').trim().toLowerCase();
         if (['begin', 'commit', 'rollback'].includes(sql)) return { rows: [] };
         if (sql.startsWith('select id, email, role, password_hash from admin_users')
+            || sql.startsWith('select id, email, role, password_hash, auth_version, email_verified_at, email_verification_required from admin_users')
             || sql.startsWith('select id, email, password_hash from admin_users')) {
             return { rows: [account.active ? { ...account } : null].filter(Boolean) };
         }
@@ -69,12 +71,13 @@ test('authenticated admins can securely update their password and verified email
                 auth_version: account.auth_version,
             } : null].filter(Boolean) };
         }
-        if (sql.startsWith('select id, email, role, auth_version from admin_users')) {
+        if (sql.startsWith('select id, email, role, auth_version, email_verified_at, email_verification_required from admin_users')) {
             return { rows: [account.active ? {
                 id: account.id,
                 email: account.email,
                 role: account.role,
                 auth_version: account.auth_version,
+                email_verified_at: account.email_verified_at,
             } : null].filter(Boolean) };
         }
         if (sql.startsWith('select label, description, permissions from admin_roles')) {
@@ -139,6 +142,8 @@ test('authenticated admins can securely update their password and verified email
             account.auth_version += 1;
             return { rows: [{ id: account.id, email: account.email, role: account.role, auth_version: account.auth_version }] };
         }
+        if (sql.startsWith('update page_clients set email = $1')) return { rows: [] };
+        if (sql.startsWith('update page_client_login_otps set consumed_at = now()')) return { rows: [] };
         if (sql.startsWith('update admin_login_otps set consumed_at = now()')) return { rows: [] };
         if (sql.startsWith('insert into security_logs')) {
             auditEvents.push({ event: params[1], details: params[2] || '{}' });

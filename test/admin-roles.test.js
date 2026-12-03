@@ -92,7 +92,14 @@ test('role endpoints provide custom CRUD and enforce role permissions and assign
         query: Pool.prototype.query,
     };
     const adminId = 'c0a80101-0000-4000-8000-000000000001';
-    const account = { id: adminId, email: 'roles@example.test', role: 'reviewer', active: true, auth_version: 0 };
+    const account = {
+        id: adminId,
+        email: 'roles@example.test',
+        role: 'reviewer',
+        active: true,
+        auth_version: 0,
+        email_verified_at: new Date(0),
+    };
     const roles = new Map([
         ['super_admin', { name: 'super_admin', label: 'Super administrator', description: 'Full access.', permissions: [], built_in: true }],
         ['admin', { name: 'admin', label: 'Administrator', description: 'Manage content.', permissions: [], built_in: true }],
@@ -107,7 +114,7 @@ test('role endpoints provide custom CRUD and enforce role permissions and assign
     async function fakeQuery(query, params = []) {
         const sql = query.replace(/\s+/g, ' ').trim().toLowerCase();
         if (['begin', 'commit', 'rollback'].includes(sql)) return { rows: [] };
-        if (sql.startsWith('select id, email, role, auth_version from admin_users')) {
+        if (sql.startsWith('select id, email, role, auth_version, email_verified_at, email_verification_required from admin_users')) {
             return { rows: [{ ...account }] };
         }
         if (sql.startsWith('select label, description, permissions from admin_roles')) {

@@ -29,7 +29,7 @@ function ClientLogin({ onLogin, initialError = '' }) {
                     body: JSON.stringify({ email }),
                 });
                 setCodeRequested(true);
-                setNotice('If this email has page editor access, a one-time code has been sent.');
+                setNotice('If this email has client portal access, a one-time code has been sent.');
             }
         } catch (requestError) {
             setError(requestError.message);
@@ -42,8 +42,8 @@ function ClientLogin({ onLogin, initialError = '' }) {
         <main className="client-login-shell">
             <section className="card client-login-card">
                 <span className="card-eyebrow">CLIENT PAGE ACCESS</span>
-                <h1>Sign in to edit your page.</h1>
-                <p className="bilingual-help">Use the email address invited by the page owner. You will only see pages and edit options assigned to this account. Changes require approval before they appear publicly.</p>
+                <h1>Sign in to the client portal.</h1>
+                <p className="bilingual-help">Use your verified Admin team email or an invited client email. Admin team access follows the assigned role; invited client access follows its page assignments. Suggested changes require approval before going public.</p>
                 <form className="client-login-form" onSubmit={submit}>
                     <label htmlFor="client-email">Email address</label>
                     <input id="client-email" type="email" autoComplete="email" maxLength={254} required disabled={busy || codeRequested} value={email} onChange={(event) => setEmail(event.target.value)} />
@@ -65,6 +65,7 @@ function ClientPageEditor({ page, onBack, onSaved, setError, setNotice }) {
     const [draft, setDraft] = useState(page);
     const [saving, setSaving] = useState(false);
     const access = page.access;
+    const canEdit = access.editIdentity || access.editContent || access.editLayout;
 
     function updateBlock(index, key, value) {
         setDraft((current) => ({
@@ -108,6 +109,28 @@ function ClientPageEditor({ page, onBack, onSaved, setError, setNotice }) {
         } finally {
             setSaving(false);
         }
+    }
+
+    if (!canEdit) {
+        return (
+            <section className="card client-page-editor">
+                <div className="card-heading">
+                    <div><span className="card-eyebrow">READ-ONLY PAGE</span><h2>{page.title}</h2></div>
+                    <button className="resource-edit-button" type="button" onClick={onBack}>Back to my pages</button>
+                </div>
+                <p className="bilingual-help">Your Viewer role allows you to read this page but not submit changes.</p>
+                <section className="feature-editor page-preview" aria-label="Page content">
+                    <h1>{page.title}</h1>
+                    {page.blocks.map((block, index) => {
+                        if (block.type === 'heading') return block.level === 3 ? <h3 key={index}>{block.text}</h3> : <h2 key={index}>{block.text}</h2>;
+                        if (block.type === 'paragraph') return <p key={index}>{block.text}</p>;
+                        if (block.type === 'list') return <ul key={index}>{block.items.map((item, itemIndex) => <li key={itemIndex}>{item}</li>)}</ul>;
+                        if (block.type === 'link') return <p key={index}><strong>{block.text}</strong> · <code>{block.url}</code></p>;
+                        return null;
+                    })}
+                </section>
+            </section>
+        );
     }
 
     return (
@@ -238,7 +261,7 @@ export default function ClientPortal() {
     return (
         <main className="client-portal">
             <header className="client-portal-header">
-                <div><span className="card-eyebrow">PAGE OWNER WORKSPACE</span><h1>Your assigned pages</h1><p>Signed in as {user.email}</p></div>
+                <div><span className="card-eyebrow">PAGE OWNER WORKSPACE</span><h1>Your pages</h1><p>Signed in as {user.email}</p></div>
                 <button className="resource-edit-button" type="button" disabled={busy} onClick={signOut}>Sign out</button>
             </header>
             {notice && <div className="toast success" role="status">{notice}<button type="button" onClick={() => setNotice('')} aria-label="Dismiss">×</button></div>}
@@ -254,8 +277,10 @@ export default function ClientPortal() {
                 />
             ) : (
                 <section className="card client-page-list">
-                    <div className="card-heading"><div><span className="card-eyebrow">PAGE ACCESS</span><h2>{pages.length} assigned {pages.length === 1 ? 'page' : 'pages'}</h2></div></div>
-                    <p className="bilingual-help">Only pages assigned to your email are shown here. Each page lists the exact edit options granted by its owner.</p>
+                    <div className="card-heading"><div><span className="card-eyebrow">PAGE ACCESS</span><h2>{pages.length} {pages.length === 1 ? 'page' : 'pages'}</h2></div></div>
+                    <p className="bilingual-help">{user.isAdminTeam
+                        ? `Your ${user.role} role controls whether you can view or submit changes for these pages.`
+                        : 'Only pages assigned to your email are shown here. Each page lists the exact edit options granted by its owner.'}</p>
                     {pages.length === 0 ? <p className="empty-inline">No pages are currently assigned. Contact the page owner if you need access.</p> : pages.map((item) => (
                         <article className="client-page-row" key={item.id}>
                             <div>

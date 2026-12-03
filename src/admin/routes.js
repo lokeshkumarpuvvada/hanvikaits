@@ -28,7 +28,11 @@ const {
     requirePermissions,
     requireSameOrigin,
 } = require('./middleware');
-const { normalizeRoleData, PERMISSION_CATALOG } = require('./roles');
+const {
+    isClientPortalRole,
+    normalizeRoleData,
+    PERMISSION_CATALOG,
+} = require('./roles');
 const {
     normalizeWorkflowInput,
     reviewPage,
@@ -91,6 +95,83 @@ function pageClientError(message, status = 400) {
     const error = new Error(message);
     error.status = status;
     return error;
+}
+
+async function ensureAdminPageClient(client, user) {
+    const roleResult = await client.query(
+        'SELECT permissions FROM admin_roles WHERE name = $1',
+        [user.role],
+    );
+    if (!roleResult.rows[0]) {
+        const error = new Error('Admin roles are not configured. Run the admin database migrations.');
+        error.status = 503;
+        throw error;
+    }
+    if (!user.active || !user.email_verified_at
+        || !isClientPortalRole(user.role, roleResult.rows[0].permissions)) {
+        return false;
+    }
+
+    await client.query(
+        `INSERT INTO page_clients (email, admin_user_id)
+         VALUES ($1, $2)
+         ON CONFLICT (email) DO UPDATE
+         SET admin_user_id = EXCLUDED.admin_user_id,
+             active = TRUE,
+             auth_version = page_clients.auth_version + 1,
+             updated_at = NOW()`,
+        [user.email, user.id],
+    );
+    return true;
+}
+
+async function sendAdminLoginCode(pool, user) {
+    const mailConfig = getMailConfig();
+    const code = generateLoginCode();
+    const challengeId = await withTransaction(pool, async (client) => {
+        const activeUser = await client.query(
+            'SELECT id FROM admin_users WHERE id = $1 AND active = TRUE FOR UPDATE',
+            [user.id],
+        );
+        if (!activeUser.rows[0]) return null;
+
+        const recentChallenges = await client.query(
+            `SELECT COUNT(*)::int AS count
+             FROM admin_login_otps
+             WHERE user_id = $1 AND created_at >= NOW() - INTERVAL '15 minutes'`,
+            [user.id],
+        );
+        if (recentChallenges.rows[0].count >= 3) return null;
+
+        await client.query(
+            `UPDATE admin_login_otps SET consumed_at = NOW()
+             WHERE user_id = $1 AND consumed_at IS NULL`,
+            [user.id],
+        );
+        const created = await client.query(
+            `INSERT INTO admin_login_otps (user_id, code_hash, expires_at)
+             VALUES ($1, $2, NOW() + INTERVAL '10 minutes')
+             RETURNING id`,
+            [user.id, hashLoginCode(user.id, code)],
+        );
+        await writeAuditLog(client, user.id, 'auth.otp_requested');
+        return created.rows[0].id;
+    });
+
+    if (!challengeId) return false;
+    try {
+        await sendLoginCode(mailConfig, user.email, code);
+    } catch (error) {
+        await pool.query(
+            'UPDATE admin_login_otps SET consumed_at = NOW() WHERE id = $1 AND consumed_at IS NULL',
+            [challengeId],
+        );
+        console.error('Admin sign-in code email delivery failed:', error);
+        const deliveryError = new Error('Could not send the sign-in code. Check the email provider settings and try again.');
+        deliveryError.status = 503;
+        throw deliveryError;
+    }
+    return true;
 }
 
 function normalizePageClientAssignments(value, { allowEmpty = false } = {}) {
@@ -183,7 +264,7 @@ router.post('/auth/password', passwordLoginLimiter, asyncHandler(async (req, res
 
     const pool = getPool();
     const result = await pool.query(
-        'SELECT id, email, role, password_hash, auth_version FROM admin_users WHERE email = $1 AND active = TRUE',
+        'SELECT id, email, role, password_hash, auth_version, email_verified_at, email_verification_required FROM admin_users WHERE email = $1 AND active = TRUE',
         [email],
     );
     const user = result.rows[0];
@@ -200,6 +281,9 @@ router.post('/auth/password', passwordLoginLimiter, asyncHandler(async (req, res
             );
         }
         return invalidCredentials();
+    }
+    if (user.email_verification_required && !user.email_verified_at) {
+        return res.status(403).json({ error: 'Verify your email with a one-time email code before signing in.' });
     }
 
     await pool.query(
@@ -226,7 +310,6 @@ router.post('/auth/request-code', otpRequestLimiter, asyncHandler(async (req, re
     }
 
     const pool = getPool();
-    const mailConfig = getMailConfig();
     const result = await pool.query(
         'SELECT id, email FROM admin_users WHERE email = $1 AND active = TRUE',
         [email],
@@ -239,56 +322,7 @@ router.post('/auth/request-code', otpRequestLimiter, asyncHandler(async (req, re
         });
     }
 
-    const code = generateLoginCode();
-    const codeHash = hashLoginCode(user.id, code);
-    const challengeId = await withTransaction(pool, async (client) => {
-        const activeUser = await client.query(
-            'SELECT id FROM admin_users WHERE id = $1 AND active = TRUE FOR UPDATE',
-            [user.id],
-        );
-        if (!activeUser.rows[0]) {
-            return null;
-        }
-
-        const recentChallenges = await client.query(
-            `SELECT COUNT(*)::int AS count
-             FROM admin_login_otps
-             WHERE user_id = $1 AND created_at >= NOW() - INTERVAL '15 minutes'`,
-            [user.id],
-        );
-        if (recentChallenges.rows[0].count >= 3) {
-            return null;
-        }
-
-        await client.query(
-            `UPDATE admin_login_otps SET consumed_at = NOW()
-             WHERE user_id = $1 AND consumed_at IS NULL`,
-            [user.id],
-        );
-        const created = await client.query(
-            `INSERT INTO admin_login_otps (user_id, code_hash, expires_at)
-             VALUES ($1, $2, NOW() + INTERVAL '10 minutes')
-             RETURNING id`,
-            [user.id, codeHash],
-        );
-        await writeAuditLog(client, user.id, 'auth.otp_requested');
-        return created.rows[0].id;
-    });
-
-    if (challengeId) {
-        try {
-            await sendLoginCode(mailConfig, email, code);
-        } catch (error) {
-            await pool.query(
-                'UPDATE admin_login_otps SET consumed_at = NOW() WHERE id = $1 AND consumed_at IS NULL',
-                [challengeId],
-            );
-            console.error('Admin sign-in code email delivery failed:', error);
-            const deliveryError = new Error('Could not send the sign-in code. Check the email provider settings and try again.');
-            deliveryError.status = 503;
-            throw deliveryError;
-        }
-    }
+    await sendAdminLoginCode(pool, user);
 
     return res.status(202).json({
         message: 'If this email belongs to an active admin, a sign-in code has been sent.',
@@ -347,26 +381,44 @@ router.post('/auth/verify-code', otpVerifyLimiter, asyncHandler(async (req, res)
         return invalidCode();
     }
 
-    const consumed = await pool.query(
-        `UPDATE admin_login_otps AS otp SET consumed_at = NOW()
-         FROM admin_users AS users
-         WHERE otp.id = $1 AND otp.user_id = users.id
-           AND users.active = TRUE AND otp.code_hash = $2
-           AND otp.consumed_at IS NULL AND otp.expires_at > NOW()
-           AND otp.attempts < $3
-         RETURNING users.id, users.email, users.role, users.auth_version`,
-        [challenge.id, hashLoginCode(challenge.user_id, code), maxCodeAttempts],
-    );
-    const authenticatedUser = consumed.rows[0];
+    const authenticatedUser = await withTransaction(pool, async (client) => {
+        const lockedUser = await client.query(
+            'SELECT id FROM admin_users WHERE id = $1 AND active = TRUE FOR UPDATE',
+            [challenge.user_id],
+        );
+        if (!lockedUser.rows[0]) return null;
+
+        const consumed = await client.query(
+            `UPDATE admin_login_otps AS otp SET consumed_at = NOW()
+             FROM admin_users AS users
+             WHERE otp.id = $1 AND otp.user_id = users.id
+               AND users.active = TRUE AND otp.code_hash = $2
+               AND otp.consumed_at IS NULL AND otp.expires_at > NOW()
+               AND otp.attempts < $3
+             RETURNING users.id, users.email, users.role, users.active,
+                       users.auth_version, users.email_verified_at`,
+            [challenge.id, hashLoginCode(challenge.user_id, code), maxCodeAttempts],
+        );
+        const user = consumed.rows[0];
+        if (!user) return null;
+
+        const verified = await client.query(
+            `UPDATE admin_users
+             SET email_verified_at = COALESCE(email_verified_at, NOW()),
+                 email_verification_required = FALSE
+             WHERE id = $1
+             RETURNING id, email, role, active, auth_version, email_verified_at,
+                       email_verification_required`,
+            [user.id],
+        );
+        const verifiedUser = verified.rows[0];
+        await ensureAdminPageClient(client, verifiedUser);
+        await writeAuditLog(client, verifiedUser.id, 'auth.login_succeeded');
+        return verifiedUser;
+    });
     if (!authenticatedUser) {
         return invalidCode();
     }
-
-    await pool.query(
-        `INSERT INTO security_logs (actor_id, event, details)
-         VALUES ($1, 'auth.login_succeeded', '{}'::jsonb)`,
-        [authenticatedUser.id],
-    );
     setAuthCookie(res, authenticatedUser.id, authenticatedUser.auth_version);
     return res.json({
         user: {
@@ -582,9 +634,17 @@ router.post('/profile/email/verify-code', authenticate, accountSecurityLimiter, 
 
             const saved = await client.query(
                 `UPDATE admin_users
-                 SET email = $1, auth_version = auth_version + 1, updated_at = NOW()
+                 SET email = $1, email_verified_at = NOW(),
+                     email_verification_required = FALSE,
+                     auth_version = auth_version + 1, updated_at = NOW()
                  WHERE id = $2
                  RETURNING id, email, role, auth_version`,
+                [email, current.id],
+            );
+            await client.query(
+                `UPDATE page_clients
+                 SET email = $1, auth_version = auth_version + 1, updated_at = NOW()
+                 WHERE admin_user_id = $2`,
                 [email, current.id],
             );
             await client.query(
@@ -595,6 +655,14 @@ router.post('/profile/email/verify-code', authenticate, accountSecurityLimiter, 
             await client.query(
                 `UPDATE admin_login_otps SET consumed_at = NOW()
                  WHERE user_id = $1 AND consumed_at IS NULL`,
+                [current.id],
+            );
+            await client.query(
+                `UPDATE page_client_login_otps
+                 SET consumed_at = NOW()
+                 WHERE client_id IN (
+                     SELECT id FROM page_clients WHERE admin_user_id = $1
+                 ) AND consumed_at IS NULL`,
                 [current.id],
             );
             await writeAuditLog(client, current.id, 'user.email_changed');
@@ -766,12 +834,18 @@ router.put('/content', authenticate, requirePermissions('content.edit'), asyncHa
 router.get('/page-clients', authenticate, requirePermissions('users.manage'), asyncHandler(async (req, res) => {
     const result = await getPool().query(
         `SELECT clients.id, clients.email, clients.active,
+                clients.admin_user_id AS "adminUserId",
+                admins.role AS "adminRole", admins.active AS "adminActive",
+                admins.email_verified_at AS "emailVerifiedAt",
+                roles.permissions AS "adminPermissions",
                 access.page_id AS "pageId", pages.title AS "pageTitle",
                 pages.slug, pages.page_type AS "pageType", pages.status AS "pageStatus",
                 access.edit_content AS "editContent",
                 access.edit_layout AS "editLayout",
                 access.edit_identity AS "editIdentity"
          FROM page_clients clients
+         LEFT JOIN admin_users admins ON admins.id = clients.admin_user_id
+         LEFT JOIN admin_roles roles ON roles.name = admins.role
          LEFT JOIN page_client_access access ON access.client_id = clients.id
          LEFT JOIN site_pages pages ON pages.id = access.page_id
          ORDER BY clients.created_at ASC, pages.title ASC`,
@@ -783,6 +857,11 @@ router.get('/page-clients', authenticate, requirePermissions('users.manage'), as
                 id: row.id,
                 email: row.email,
                 active: row.active,
+                adminManaged: Boolean(row.adminUserId),
+                roleBasedAccess: Boolean(row.adminUserId && row.adminActive
+                    && row.emailVerifiedAt
+                    && isClientPortalRole(row.adminRole, row.adminPermissions)),
+                adminRole: row.adminRole,
                 assignments: [],
             });
         }
@@ -848,11 +927,14 @@ router.put('/page-clients/:id/access', authenticate, requirePermissions('users.m
     const assignments = normalizePageClientAssignments(input.assignments, { allowEmpty: true });
     await withTransaction(getPool(), async (client) => {
         const account = await client.query(
-            'SELECT id FROM page_clients WHERE id = $1 FOR UPDATE',
+            'SELECT id, admin_user_id FROM page_clients WHERE id = $1 FOR UPDATE',
             [req.params.id],
         );
         if (!account.rows[0]) {
             throw pageClientError('Page client not found.', 404);
+        }
+        if (account.rows[0].admin_user_id) {
+            throw pageClientError('This account is managed by its Admin team role.', 409);
         }
         await validatePageClientAssignments(client, assignments);
         await client.query(
@@ -916,12 +998,16 @@ router.delete('/page-clients/:id', authenticate, requirePermissions('users.manag
     }
     await withTransaction(getPool(), async (client) => {
         const account = await client.query(
-            'DELETE FROM page_clients WHERE id = $1 RETURNING id',
+            'SELECT id, admin_user_id FROM page_clients WHERE id = $1 FOR UPDATE',
             [req.params.id],
         );
         if (!account.rows[0]) {
             throw pageClientError('Page client not found.', 404);
         }
+        if (account.rows[0].admin_user_id) {
+            throw pageClientError('This account is managed by its Admin team role.', 409);
+        }
+        await client.query('DELETE FROM page_clients WHERE id = $1', [req.params.id]);
         await writeAuditLog(client, req.adminUser.id, 'page_client.deleted', {
             clientId: account.rows[0].id,
         });
@@ -1261,7 +1347,8 @@ router.get('/logs', authenticate, requirePermissions('logs.view'), asyncHandler(
 
 router.get('/users', authenticate, requirePermissions('users.manage'), asyncHandler(async (req, res) => {
     const result = await getPool().query(
-        `SELECT id, email, role, active, created_at
+        `SELECT id, email, role, active, email_verified_at AS "emailVerifiedAt",
+                email_verification_required AS "emailVerificationRequired", created_at
          FROM admin_users
          ORDER BY created_at ASC`,
     );
@@ -1290,9 +1377,10 @@ router.post('/users', authenticate, requirePermissions('users.manage'), asyncHan
             throw error;
         }
         const result = await client.query(
-            `INSERT INTO admin_users (email, role)
-             VALUES ($1, $2)
-             RETURNING id, email, role, active, created_at`,
+            `INSERT INTO admin_users (email, role, email_verification_required)
+             VALUES ($1, $2, TRUE)
+             RETURNING id, email, role, active, email_verified_at,
+                       email_verification_required, created_at`,
             [email, role],
         );
         await writeAuditLog(client, req.adminUser.id, 'user.created', {
@@ -1301,6 +1389,13 @@ router.post('/users', authenticate, requirePermissions('users.manage'), asyncHan
         });
         return result.rows[0];
     });
+
+    const codeSent = await sendAdminLoginCode(pool, created);
+    if (!codeSent) {
+        const error = new Error('Could not send the verification code. The team account remains pending; request a new code from the admin sign-in page.');
+        error.status = 503;
+        throw error;
+    }
 
     res.status(201).json({ user: created });
 }));
@@ -1343,7 +1438,7 @@ router.patch('/users/:id', authenticate, requirePermissions('users.manage'), asy
              ORDER BY id FOR UPDATE`,
         );
         const current = await client.query(
-            'SELECT id, email, role, active FROM admin_users WHERE id = $1 FOR UPDATE',
+            'SELECT id, email, role, active, email_verified_at FROM admin_users WHERE id = $1 FOR UPDATE',
             [req.params.id],
         );
         if (!current.rows[0]) {
@@ -1372,9 +1467,26 @@ router.patch('/users/:id', authenticate, requirePermissions('users.manage'), asy
             `UPDATE admin_users
              SET role = $1, active = $2, updated_at = NOW()
              WHERE id = $3
-             RETURNING id, email, role, active, created_at`,
+             RETURNING id, email, role, active, email_verified_at, created_at`,
             [nextRole, nextActive, req.params.id],
         );
+        await client.query(
+            `UPDATE page_clients
+             SET active = CASE WHEN $2 THEN active ELSE FALSE END,
+                 auth_version = auth_version + 1,
+                 updated_at = NOW()
+             WHERE admin_user_id = $1`,
+            [result.rows[0].id, nextActive],
+        );
+        await client.query(
+            `UPDATE page_client_login_otps
+             SET consumed_at = NOW()
+             WHERE client_id IN (
+                 SELECT id FROM page_clients WHERE admin_user_id = $1
+             ) AND consumed_at IS NULL`,
+            [result.rows[0].id],
+        );
+        await ensureAdminPageClient(client, result.rows[0]);
         await writeAuditLog(client, req.adminUser.id, 'user.updated', {
             userId: result.rows[0].id,
             role: nextRole,
@@ -1422,6 +1534,21 @@ router.delete('/users/:id', authenticate, requirePermissions('users.manage'), as
             throw error;
         }
 
+        await client.query(
+            `UPDATE page_client_login_otps
+             SET consumed_at = NOW()
+             WHERE client_id IN (
+                 SELECT id FROM page_clients WHERE admin_user_id = $1
+             ) AND consumed_at IS NULL`,
+            [current.rows[0].id],
+        );
+        await client.query(
+            `UPDATE page_clients
+             SET active = FALSE, admin_user_id = NULL,
+                 auth_version = auth_version + 1, updated_at = NOW()
+             WHERE admin_user_id = $1`,
+            [current.rows[0].id],
+        );
         await client.query('DELETE FROM admin_users WHERE id = $1', [req.params.id]);
         await writeAuditLog(client, req.adminUser.id, 'user.deleted', {
             userId: current.rows[0].id,

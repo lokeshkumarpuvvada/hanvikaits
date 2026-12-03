@@ -33,7 +33,7 @@ must remain available and keep its existing Render address.
   this path to the separate Next.js service so browser requests and the
   HttpOnly session cookie stay same-origin.
 - **Persistent data:** PostgreSQL stores edited content, admin accounts,
-  isolated page-client accounts and page grants, pending client revisions,
+  role-linked and separately invited page-client accounts and page grants, pending client revisions,
   page-view totals, audit events, monitored website URLs, check intervals, and
   each target's latest status. Uptime history is not stored.
 - **Uptime checks:** GitHub Actions keeps the Hanvika Render service awake.
@@ -53,10 +53,11 @@ must remain available and keep its existing Render address.
   service, information, contact, FAQ, and blank) plus a public-site reader that
   extracts page titles/headings and creates original content. Both flows ask
   whether a page belongs to the main website or is standalone. Standalone pages
-  have independent header/footer templates. Admins can create separate
-  email-code client accounts, assign pages and edit permissions, and approve
-  changes before they go live.
-- **Validation:** `npm run check` passes (57 tests) and `npm run admin:build`
+  have independent header/footer templates. New team accounts require OTP
+  email verification. Verified accounts with an approved built-in role receive
+  role-based client portal access; separately invited clients still use
+  per-page grants.
+- **Validation:** `npm run check` passes (59 tests) and `npm run admin:build`
   passes. The production `/admin/client` route was checked and displays the
   client email-code sign-in form. The unauthenticated client session endpoint
   responds with the expected 401.
@@ -195,17 +196,26 @@ must remain available and keep its existing Render address.
   brand. Footer choices are simple, contact, and section links. Header/footer
   text and any footer link are bounded and validated; unsafe URLs and arbitrary
   HTML/CSS are rejected.
-- Page clients are separate invite-only accounts, not admin/team accounts.
-  They use the existing email-code delivery provider through a separate client
-  sign-in at `/admin/client` in production (`http://localhost:3001/client`
-  locally), with a separate OTP table, token issuer, and HttpOnly cookie.
-  Client accounts cannot sign in to the Admin workspace or use admin sessions
-  to access the client portal.
-- Admins with `users.manage` create a client login and assign one or more
-  pages. Each page grant independently allows page content, standalone
-  header/footer, and/or page title/URL editing. The client portal and API show
-  only assigned pages and permitted fields; server-side checks enforce each
-  grant. Header/footer access is available only for standalone pages.
+- Client portal authentication is API-only and uses a separate OTP table,
+  token issuer, and HttpOnly cookie at `/admin/client` in production
+  (`http://localhost:3001/client` locally). Admin team email verification and
+  client portal OTP are separate steps; an Admin session is never accepted as
+  a client portal session.
+- Newly added Admin team members receive an email OTP and cannot sign in to
+  Admin or the client portal until the code is verified. Existing accounts
+  keep their existing Admin access; they must complete one OTP sign-in to
+  become verified for role-based client portal access. After verification,
+  only `super_admin`, `admin`, `editor`, and `viewer` roles with no permissions
+  beyond their built-in role grants are added to the client portal whitelist.
+  Custom roles and roles with additional grants are excluded.
+- Approved team roles see every non-archived page without per-page setup.
+  `pages.view` grants read-only access; `pages.edit` enables the client
+  submission fields. Client submissions still require approval and do not
+  publish directly.
+- Separately invited client accounts still require one or more page grants.
+  Each grant independently allows page content, standalone header/footer,
+  and/or page title/URL editing. The API enforces the grants; header/footer
+  access is available only for standalone pages.
 - Client saves create a pending revision; the published page is not changed
   until an authorized page publisher approves it. Approval applies only the
   submitted, validated fields and rejects stale revisions if the page changed
@@ -421,16 +431,18 @@ client permissions.
 - `POST /api/admin/pages/from-reference` — read a public page and generate and
   publish an original page; requires both `pages.edit` and `pages.publish`.
 - `GET|POST /api/admin/page-clients`, `PUT /api/admin/page-clients/:id/access`,
-  `PATCH|DELETE /api/admin/page-clients/:id` — invite page clients and manage
-  assigned pages, allowed fields, and account status; requires `users.manage`.
+  `PATCH|DELETE /api/admin/page-clients/:id` — invite external page clients and
+  manage assigned pages, allowed fields, and account status; requires
+  `users.manage`.
 - `GET /api/admin/page-client-edits` and
   `POST /api/admin/page-client-edits/:id/review` — review client submissions;
   requires `pages.publish`.
 - `POST /api/admin/client/auth/request-code` and
-  `POST /api/admin/client/auth/verify-code` — separate client email-code
-  sign-in. `GET /api/admin/client/pages` and
-  `POST /api/admin/client/pages/:id/submit` — list assigned pages and submit
-  permitted edits for approval.
+  `POST /api/admin/client/auth/verify-code` — check the client portal whitelist
+  and perform separate email-code sign-in. `GET /api/admin/client/pages` lists
+  role-authorized pages for verified Admin team accounts or assigned pages for
+  external clients. `POST /api/admin/client/pages/:id/submit` submits permitted
+  changes for approval.
 - `DELETE /api/admin/pages/:id` — archive a page; `POST
   /api/admin/pages/:id/restore` — restore it as a draft. Both are restricted
   to `super_admin` and `admin`.
@@ -469,7 +481,9 @@ Migration `010-uptime-targets.sql` creates the monitored website configuration
 and latest-status table.
 Migration `011-page-shells.sql` adds the main/standalone page type and
 standalone header/footer settings. Migration `012-page-clients.sql` creates
-the separate client accounts, OTPs, page grants, and approval queue.
+the client accounts, OTPs, page grants, and approval queue. Migration
+`013-admin-client-portal-role-auth.sql` adds Admin email verification and links
+eligible team accounts to role-based client portal access.
 
 ## Environment variables
 

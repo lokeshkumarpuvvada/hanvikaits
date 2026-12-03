@@ -1822,7 +1822,7 @@ function PageClientAccessManager({ pages, setError, setNotice }) {
     return (
         <section className="card page-client-access-card">
             <div className="card-heading"><div><span className="card-eyebrow">CLIENT PAGE USERS</span><h2>Create a separate client login</h2></div><span className="card-period">{clients.length} clients</span></div>
-            <p className="bilingual-help">Client accounts use the existing email-code delivery but a separate login, cookie, and client-only page portal. Share the <Link href="/client" target="_blank" rel="noreferrer">client login page</Link> with invited users (<code>/admin/client</code> in production or <code>http://localhost:3001/client</code> locally). Assign exact pages and edit options; changes wait for your approval.</p>
+            <p className="bilingual-help">Client accounts use a separate login and cookie. Share the <Link href="/client" target="_blank" rel="noreferrer">client login page</Link> with invited users (<code>/admin/client</code> in production or <code>http://localhost:3001/client</code> locally). External client users still need page assignments. Verified Admin team accounts with an approved role get portal access to all pages according to that role, without separate page setup.</p>
             <form onSubmit={saveAccess}>
                 <div className="editor-fields">
                     <label className="field-wide">{editingId ? 'Client email' : 'Client email address'}<input type="email" required maxLength={254} disabled={Boolean(editingId) || saving} value={email} onChange={(event) => setEmail(event.target.value)} /><small>Only this invited email can enter the client page editor.</small></label>
@@ -1854,15 +1854,19 @@ function PageClientAccessManager({ pages, setError, setNotice }) {
                     <article className="page-client-row" key={client.id}>
                         <div>
                             <strong>{client.email}</strong>
-                            <small>{client.assignments.length ? client.assignments.map((item) => item.pageTitle || 'Archived page').join(', ') : 'No pages assigned'}</small>
-                            <div className="client-edit-permissions">{client.assignments.map((item) => (
+                            <small>{client.roleBasedAccess
+                                ? `All non-archived pages via ${client.adminRole} role`
+                                : (client.adminManaged
+                                    ? 'Not eligible for client OTP: verify email and assign an approved built-in role'
+                                    : (client.assignments.length ? client.assignments.map((item) => item.pageTitle || 'Archived page').join(', ') : 'No pages assigned'))}</small>
+                            {!client.adminManaged && <div className="client-edit-permissions">{client.assignments.map((item) => (
                                 <span key={item.pageId}>{item.pageTitle}: {[item.editContent && 'content', item.editLayout && 'header/footer', item.editIdentity && 'title/URL'].filter(Boolean).join(', ') || 'no edit options'}</span>
-                            ))}</div>
+                            ))}</div>}
                         </div>
                         <div className="page-row-actions">
-                            <button className="resource-edit-button" type="button" onClick={() => editClient(client)}>Edit access</button>
+                            <button className="resource-edit-button" type="button" disabled={client.adminManaged} onClick={() => editClient(client)}>Edit access</button>
                             <button className="resource-edit-button" type="button" onClick={() => setClientActive(client, !client.active)}>{client.active ? 'Disable' : 'Enable'}</button>
-                            <button className="resource-edit-button page-archive-button" type="button" onClick={() => deleteClient(client)}>Remove</button>
+                            <button className="resource-edit-button page-archive-button" type="button" disabled={client.adminManaged} onClick={() => deleteClient(client)}>Remove</button>
                         </div>
                     </article>
                 ))}
@@ -2268,7 +2272,7 @@ function UserManager({ user, onUserRefresh, setError, setNotice }) {
         try {
             await apiRequest('/users', { method: 'POST', body: JSON.stringify(form) });
             setForm({ email: '', role: 'editor' });
-            setNotice('Team member created. They can sign in with a code sent to their work email.');
+            setNotice('Team member created. A verification code was sent; Admin access starts after verification, and Client Portal access also requires an approved built-in role.');
             await loadUsers();
         } catch (requestError) {
             setError(requestError.message);
@@ -2360,7 +2364,7 @@ function UserManager({ user, onUserRefresh, setError, setNotice }) {
                                 <tr key={account.id}>
                                     <td><span className="table-avatar">{account.email.slice(0, 1).toUpperCase()}</span>{account.email}</td>
                                     <td><span className={`role-pill small ${account.role}`}>{roles.find((role) => role.name === account.role)?.label || formatRoleName(account.role)}</span></td>
-                                    <td><span className={`account-status ${account.active ? '' : 'inactive'}`}><i />{account.active ? 'Active' : 'Disabled'}</span></td>
+                                    <td><span className={`account-status ${account.active && (!account.emailVerificationRequired || account.emailVerifiedAt) ? '' : 'inactive'}`}><i />{!account.active ? 'Disabled' : (account.emailVerificationRequired && !account.emailVerifiedAt ? 'Verify email' : 'Active')}</span></td>
                                     <td>
                                         <div className="page-row-actions">
                                             <select

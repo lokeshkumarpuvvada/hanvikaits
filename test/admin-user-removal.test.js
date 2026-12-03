@@ -23,9 +23,9 @@ test('team account deletion is audited, refuses self-removal, and protects other
     const regularId = 'c0a80101-0000-4000-8000-000000000002';
     const secondSuperAdminId = 'c0a80101-0000-4000-8000-000000000003';
     const users = new Map([
-        [actorId, { id: actorId, email: 'owner@example.test', role: 'super_admin', active: true, auth_version: 0 }],
-        [regularId, { id: regularId, email: 'member@example.test', role: 'editor', active: true, auth_version: 0 }],
-        [secondSuperAdminId, { id: secondSuperAdminId, email: 'admin@example.test', role: 'super_admin', active: true, auth_version: 0 }],
+        [actorId, { id: actorId, email: 'owner@example.test', role: 'super_admin', active: true, auth_version: 0, email_verified_at: new Date(0) }],
+        [regularId, { id: regularId, email: 'member@example.test', role: 'editor', active: true, auth_version: 0, email_verified_at: new Date(0) }],
+        [secondSuperAdminId, { id: secondSuperAdminId, email: 'admin@example.test', role: 'super_admin', active: true, auth_version: 0, email_verified_at: new Date(0) }],
     ]);
     const auditEvents = [];
 
@@ -37,7 +37,7 @@ test('team account deletion is audited, refuses self-removal, and protects other
     async function fakeQuery(query, params = []) {
         const sql = query.replace(/\s+/g, ' ').trim().toLowerCase();
         if (['begin', 'commit', 'rollback'].includes(sql)) return { rows: [] };
-        if (sql.startsWith('select id, email, role, auth_version from admin_users')) {
+        if (sql.startsWith('select id, email, role, auth_version, email_verified_at, email_verification_required from admin_users')) {
             const user = users.get(params[0]);
             return { rows: user?.active ? [{ ...user }] : [] };
         }
@@ -56,6 +56,8 @@ test('team account deletion is audited, refuses self-removal, and protects other
             const user = users.get(params[0]);
             return { rows: user ? [{ ...user }] : [] };
         }
+        if (sql.startsWith('update page_client_login_otps set consumed_at = now()')) return { rows: [] };
+        if (sql.startsWith('update page_clients set active = false, admin_user_id = null')) return { rows: [] };
         if (sql.startsWith('delete from admin_users where id = $1')) {
             users.delete(params[0]);
             return { rows: [] };

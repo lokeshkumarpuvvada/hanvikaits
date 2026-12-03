@@ -137,8 +137,8 @@ async function sendPageClientLoginCode(config, email, code) {
     return sendEmail(
         config,
         email,
-        'Your page editor sign-in code',
-        `Your page editor sign-in code is ${code}. It expires in 10 minutes. If you did not request it, you can ignore this email.`,
+        'Your Hanvika client portal sign-in code',
+        `Your Hanvika client portal sign-in code is ${code}. It expires in 10 minutes. If you did not request it, you can ignore this email.`,
     );
 }
 

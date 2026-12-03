@@ -80,8 +80,15 @@ test('workflow endpoints default new entries to disabled and run the local revie
     async function fakeQuery(query, params = []) {
         const sql = query.replace(/\s+/g, ' ').trim().toLowerCase();
         if (['begin', 'commit', 'rollback'].includes(sql)) return { rows: [] };
-        if (sql.startsWith('select id, email, role, auth_version from admin_users')) {
-            return { rows: [{ id: adminId, email: 'admin@example.test', role: 'super_admin', active: true, auth_version: 0 }] };
+        if (sql.startsWith('select id, email, role, auth_version, email_verified_at, email_verification_required from admin_users')) {
+            return { rows: [{
+                id: adminId,
+                email: 'admin@example.test',
+                role: 'super_admin',
+                active: true,
+                auth_version: 0,
+                email_verified_at: new Date(0),
+            }] };
         }
         if (sql.startsWith('select label, description, permissions from admin_roles')) {
             return { rows: [{ label: 'Super administrator', description: 'Full access.', permissions: adminPermissions }] };

@@ -49,6 +49,20 @@ const BUILTIN_ROLES = [
     },
 ];
 
+const clientPortalRoleNames = new Set(['super_admin', 'admin', 'editor', 'viewer']);
+
+function isClientPortalRole(name, permissions) {
+    const role = BUILTIN_ROLES.find((candidate) => candidate.name === name);
+    if (!role || !clientPortalRoleNames.has(name) || !Array.isArray(permissions)) {
+        return false;
+    }
+
+    const allowedPermissions = new Set(role.permissions);
+    return permissions.includes('pages.view')
+        && new Set(permissions).size === permissions.length
+        && permissions.every((permission) => allowedPermissions.has(permission));
+}
+
 function roleError(message) {
     const error = new Error(message);
     error.status = 400;
@@ -114,5 +128,6 @@ function normalizeRoleData(value, { partial = false } = {}) {
 module.exports = {
     BUILTIN_ROLES,
     PERMISSION_CATALOG,
+    isClientPortalRole,
     normalizeRoleData,
 };

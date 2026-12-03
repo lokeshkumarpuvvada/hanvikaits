@@ -6,6 +6,7 @@ const {
     verifyToken,
 } = require('./security');
 const { getPool } = require('./database');
+const { isClientPortalRole } = require('./roles');
 
 function asyncHandler(handler) {
     return (req, res, next) => {
@@ -66,12 +67,15 @@ const authenticate = asyncHandler(async (req, res, next) => {
     }
 
     const result = await getPool().query(
-        'SELECT id, email, role, auth_version FROM admin_users WHERE id = $1 AND active = TRUE',
+        'SELECT id, email, role, auth_version, email_verified_at, email_verification_required FROM admin_users WHERE id = $1 AND active = TRUE',
         [payload.sub],
     );
     const user = result.rows[0];
     if (!user) {
         return res.status(401).json({ error: 'Account is inactive or no longer exists.' });
+    }
+    if (user.email_verification_required && !user.email_verified_at) {
+        return res.status(403).json({ error: 'Verify your email with a sign-in code before using the admin panel.' });
     }
     if ((Number.isSafeInteger(payload.ver) ? payload.ver : 0) !== user.auth_version) {
         return res.status(401).json({ error: 'Session is invalid or expired.' });
@@ -112,12 +116,26 @@ const authenticatePageClient = asyncHandler(async (req, res, next) => {
     }
 
     const result = await getPool().query(
-        'SELECT id, email, auth_version FROM page_clients WHERE id = $1 AND active = TRUE',
+        `SELECT clients.id, clients.email, clients.auth_version,
+                clients.admin_user_id AS "adminUserId",
+                admins.id AS "adminId", admins.active AS "adminActive",
+                admins.email_verified_at AS "emailVerifiedAt",
+                admins.role, roles.permissions
+         FROM page_clients AS clients
+         LEFT JOIN admin_users AS admins ON admins.id = clients.admin_user_id
+         LEFT JOIN admin_roles AS roles ON roles.name = admins.role
+         WHERE clients.id = $1 AND clients.active = TRUE`,
         [payload.sub],
     );
     const client = result.rows[0];
     if (!client) {
         return res.status(401).json({ error: 'Page client account is inactive or no longer exists.' });
+    }
+    const isAdminTeam = Boolean(client.adminUserId);
+    if (isAdminTeam && (!client.adminId || !client.adminActive
+        || !client.emailVerifiedAt
+        || !isClientPortalRole(client.role, client.permissions))) {
+        return res.status(401).json({ error: 'Admin role does not allow client portal access.' });
     }
     if ((Number.isSafeInteger(payload.ver) ? payload.ver : 0) !== client.auth_version) {
         return res.status(401).json({ error: 'Page client session is invalid or expired.' });
@@ -126,6 +144,10 @@ const authenticatePageClient = asyncHandler(async (req, res, next) => {
     req.pageClientUser = {
         id: client.id,
         email: client.email,
+        isAdminTeam,
+        adminUserId: isAdminTeam ? client.adminUserId : null,
+        role: isAdminTeam ? client.role : null,
+        permissions: isAdminTeam ? client.permissions : [],
     };
     return next();
 });
