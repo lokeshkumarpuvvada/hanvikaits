@@ -116,8 +116,29 @@ async function buildPgDumpConfig() {
 
 async function startPgDump() {
     const config = await buildPgDumpConfig();
+    let executable = process.env.PG_DUMP_PATH || 'pg_dump';
+
+    if (!process.env.PG_DUMP_PATH) {
+        const candidates = [
+            'C:\\Program Files\\PostgreSQL\\18\\bin\\pg_dump.exe',
+            'C:\\Program Files\\PostgreSQL\\17\\bin\\pg_dump.exe',
+            'C:\\Program Files\\PostgreSQL\\16\\bin\\pg_dump.exe',
+            'C:\\Program Files\\PostgreSQL\\15\\bin\\pg_dump.exe',
+            'C:\\Program Files\\PostgreSQL\\14\\bin\\pg_dump.exe',
+        ];
+        for (const candidate of candidates) {
+            try {
+                await fs.access(candidate);
+                executable = candidate;
+                break;
+            } catch {
+                // Try the next installed PostgreSQL client location.
+            }
+        }
+    }
+
     try {
-        const child = spawn('pg_dump', config.args, {
+        const child = spawn(executable, config.args, {
             env: config.env,
             stdio: ['ignore', 'pipe', 'pipe'],
         });

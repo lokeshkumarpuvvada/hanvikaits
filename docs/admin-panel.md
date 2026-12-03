@@ -34,6 +34,8 @@ must remain available and keep its existing Render address.
   HttpOnly session cookie stay same-origin.
 - **Persistent data:** PostgreSQL stores edited content, admin accounts, page
   view totals, and audit events. Do not use in-memory state for these records.
+- **Uptime ping:** GitHub Actions runs an independent scheduled health ping;
+  results are not stored in PostgreSQL.
 - **Current implementation status:** The working tree includes the current
   admin workflows and migration `008-admin-workflows.sql`. Production changes
   require an approved push/deploy; existing production credentials are not
@@ -157,6 +159,17 @@ must remain available and keep its existing Render address.
 
 - Pages are stored in the dedicated PostgreSQL `site_pages` table and rendered
   at `/pages/<slug>` only when published.
+- A page can reserve one unique subdomain label (for example, `services`).
+  Without `CUSTOM_DOMAIN`, pages continue to work at `/pages/<slug>` and the
+  label is inactive. When a custom root domain is available, set
+  `CUSTOM_DOMAIN` on the website service and attach both the root and wildcard
+  domain to that Render service; published pages with labels then resolve at
+  `https://<label>.<CUSTOM_DOMAIN>/`. Reserved labels include `admin`, `api`,
+  `mail`, and `www`.
+- Render's `onrender.com` hostname cannot be used as a parent for custom
+  subdomains because its DNS is managed by Render. Keep using page paths until
+  you own a domain and configure its wildcard DNS. Render requires the root
+  domain to point to the service as well as `*` for wildcard domains.
 - Page starters include blank, service, and information templates. The title
   generates a URL slug automatically unless the editor changes it.
 - Pages must first be saved as drafts and can be previewed in the admin editor.
@@ -227,6 +240,26 @@ The local page-review demo also requires `pages.view`.
 - Migration `008-admin-workflows.sql` creates the workflow table, seeds both
   templates disabled, and grants `integrations.manage` to the built-in
   super-administrator role. These workflows require no new environment keys.
+
+### 8. Uptime monitor
+
+- The admin panel links to a GitHub Actions workflow that requests the public
+  website's `/healthz` endpoint every 10 minutes and can also be run manually.
+- The monitor runs on GitHub-hosted runners, outside the Render service, and
+  retries once to allow a sleeping Render service to wake up. It writes no
+  check records to the app database; GitHub retains the workflow run history.
+- One health ping keeps the website service receiving traffic, which also
+  serves all page subdomains. The separate Next.js admin service is not pinged.
+- The schedule starts after the workflow is pushed to the repository's default
+  branch and GitHub Actions is enabled. The optional GitHub Actions repository
+  variable `UPTIME_URL` changes the target; it defaults to
+  `https://hanvikaits.onrender.com/healthz`. For a custom domain, set it to that
+  domain's `/healthz` URL.
+- Regular pings can prevent idle sleep, but consume Render Free instance hours
+  (about 720 hours per month for a continuously warm service). Render shares
+  750 free hours across workspace services, including the separate admin
+  frontend. Pings cannot prevent platform restarts or guarantee uninterrupted
+  uptime.
 
 ## Security rules
 
@@ -357,6 +390,7 @@ adds its permission to the built-in super-administrator role.
 | `SMTP_USER` | Express/API | SMTP account username |
 | `SMTP_PASSWORD` | Express/API | SMTP credential or provider app password; keep secret |
 | `SMTP_FROM` | Express/API | Authorized sender name and email address when using SMTP |
+| `UPTIME_URL` | GitHub Actions repository variable | Optional public HTTPS `/healthz` endpoint to ping; defaults to the Render website |
 
 Generate a signing secret locally with:
 
@@ -365,6 +399,10 @@ node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'
 ```
 
 ## Local setup
+
+Database backup requires PostgreSQL client tools matching the database server's
+major version. The configured Neon database uses PostgreSQL 18. On Windows,
+install PostgreSQL 18 or set `PG_DUMP_PATH` to its absolute `pg_dump.exe` path.
 
 1. Install root dependencies. Fill in the ignored `.env.local` file in the
    repository root (copy `.env.example` there if it is missing). The root
@@ -471,6 +509,18 @@ for those commands on Render.
 6. Save and redeploy both services. Open
    `https://hanvikaits.onrender.com/admin`. The domain remains the
    existing Render subdomain; no purchased custom domain is required.
+
+To enable page subdomains after purchasing a domain, add the root domain and
+its wildcard (`*.example.com`) to the existing website service in Render,
+configure the DNS records Render provides (including the wildcard CNAME), set
+`CUSTOM_DOMAIN=example.com` on that service (and locally in `.env.local` when
+testing), and redeploy. Do not set
+`CUSTOM_DOMAIN` to the service's `onrender.com` address.
+
+To enable the scheduled uptime ping, push `.github/workflows/uptime-ping.yml`
+to the repository's default branch and ensure GitHub Actions is enabled. No
+secret or database setup is required. GitHub sends workflow failure
+notifications according to the repository owner's notification settings.
 
 If GitHub is not used as the code host, create an account with a platform that
 supports GitLab or deployable builds, connect/upload the repository, and use

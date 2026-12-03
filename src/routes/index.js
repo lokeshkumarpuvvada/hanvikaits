@@ -1,6 +1,7 @@
 const express = require('express');
 const { asyncHandler } = require('../admin/middleware');
 const { getPool } = require('../admin/database');
+const { getPageSubdomain } = require('../admin/pages');
 const adminRoutes = require('../admin/routes');
 const {
     showCustomPage,
@@ -22,6 +23,10 @@ async function recordPageView(path) {
 }
 
 router.get('/', asyncHandler(async (req, res, next) => {
+    const subdomain = getPageSubdomain(req.hostname);
+    if (subdomain) {
+        return showCustomPage(req, res, next, subdomain);
+    }
     await recordPageView('/');
     return showHome(req, res, next);
 }));

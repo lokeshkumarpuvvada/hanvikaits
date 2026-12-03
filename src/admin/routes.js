@@ -7,7 +7,7 @@ const { startPgDump, streamPgDump } = require('./backup');
 const { sanitizeContent, sanitizeHomeSectionVisibility } = require('./content');
 const { getPool } = require('./database');
 const { getMailConfig, sendEmailChangeCode, sendLoginCode } = require('./mailer');
-const { sanitizePage, sanitizeTheme } = require('./pages');
+const { getCustomDomain, sanitizePage, sanitizeTheme } = require('./pages');
 const {
     buildUpdateStatement,
     discoverResources,
@@ -677,12 +677,12 @@ router.put('/content', authenticate, requirePermissions('content.edit'), asyncHa
 
 router.get('/pages', authenticate, requirePermissions('pages.view'), asyncHandler(async (req, res) => {
     const result = await getPool().query(
-        `SELECT id, slug, title, nav_label AS "navLabel", status, created_at, updated_at
+        `SELECT id, slug, subdomain, title, nav_label AS "navLabel", status, created_at, updated_at
          FROM site_pages
          ORDER BY CASE status WHEN 'published' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END, updated_at DESC
          LIMIT 100`,
     );
-    res.json({ pages: result.rows });
+    res.json({ pages: result.rows, customDomain: getCustomDomain() });
 }));
 
 router.get('/pages/:id', authenticate, requirePermissions('pages.edit'), asyncHandler(async (req, res) => {
@@ -690,7 +690,7 @@ router.get('/pages/:id', authenticate, requirePermissions('pages.edit'), asyncHa
         return res.status(400).json({ error: 'Page ID is invalid.' });
     }
     const result = await getPool().query(
-        `SELECT id, slug, title, nav_label AS "navLabel", blocks, status, created_at, updated_at
+        `SELECT id, slug, subdomain, title, nav_label AS "navLabel", blocks, status, created_at, updated_at
          FROM site_pages WHERE id = $1`,
         [req.params.id],
     );
@@ -707,10 +707,10 @@ router.post('/pages', authenticate, requirePermissions('pages.edit'), asyncHandl
     }
     const created = await withTransaction(getPool(), async (client) => {
         const result = await client.query(
-            `INSERT INTO site_pages (slug, title, nav_label, blocks, status, created_by, updated_by, published_at)
-             VALUES ($1, $2, $3, $4::jsonb, $5, $6, $6, CASE WHEN $5 = 'published' THEN NOW() ELSE NULL END)
-             RETURNING id, slug, title, nav_label AS "navLabel", blocks, status, created_at, updated_at`,
-            [page.slug, page.title, page.navLabel, JSON.stringify(page.blocks), page.status, req.adminUser.id],
+            `INSERT INTO site_pages (slug, subdomain, title, nav_label, blocks, status, created_by, updated_by, published_at)
+             VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $7, CASE WHEN $6 = 'published' THEN NOW() ELSE NULL END)
+             RETURNING id, slug, subdomain, title, nav_label AS "navLabel", blocks, status, created_at, updated_at`,
+            [page.slug, page.subdomain, page.title, page.navLabel, JSON.stringify(page.blocks), page.status, req.adminUser.id],
         );
         await writeAuditLog(client, req.adminUser.id, 'page.created', {
             pageId: result.rows[0].id,
@@ -745,12 +745,12 @@ router.patch('/pages/:id', authenticate, requirePermissions('pages.edit'), async
         }
         const result = await client.query(
             `UPDATE site_pages
-             SET slug = $1, title = $2, nav_label = $3, blocks = $4::jsonb, status = $5,
-                 updated_by = $6, updated_at = NOW(),
-                 published_at = CASE WHEN $5 = 'published' THEN COALESCE(published_at, NOW()) ELSE NULL END
-             WHERE id = $7 AND status <> 'archived'
-             RETURNING id, slug, title, nav_label AS "navLabel", blocks, status, created_at, updated_at`,
-            [page.slug, page.title, page.navLabel, JSON.stringify(page.blocks), page.status, req.adminUser.id, req.params.id],
+             SET slug = $1, subdomain = $2, title = $3, nav_label = $4, blocks = $5::jsonb, status = $6,
+                 updated_by = $7, updated_at = NOW(),
+                 published_at = CASE WHEN $6 = 'published' THEN COALESCE(published_at, NOW()) ELSE NULL END
+             WHERE id = $8 AND status <> 'archived'
+             RETURNING id, slug, subdomain, title, nav_label AS "navLabel", blocks, status, created_at, updated_at`,
+            [page.slug, page.subdomain, page.title, page.navLabel, JSON.stringify(page.blocks), page.status, req.adminUser.id, req.params.id],
         );
         if (!result.rows[0]) {
             const error = new Error('Page not found or archived.');

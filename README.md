@@ -29,6 +29,11 @@ npm test
 The public website is deployed at
 [`https://hanvikaits.onrender.com`](https://hanvikaits.onrender.com).
 The root `render.yaml` contains the Node web service and health-check settings.
+Its build installs PostgreSQL 18 client tools so database backups can use
+`pg_dump`.
+The repository includes a GitHub Actions workflow to ping the public health
+endpoint every 10 minutes; scheduling begins after it reaches the default
+branch.
 
 ## Website structure
 

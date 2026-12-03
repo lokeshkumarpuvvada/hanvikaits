@@ -1,7 +1,7 @@
 const siteData = require('../data/siteData');
 const { getPool } = require('../admin/database');
 const { sanitizeHomeSectionOrder, sanitizeHomeSectionVisibility } = require('../admin/content');
-const { sanitizePage, sanitizeTheme } = require('../admin/pages');
+const { getCustomDomain, sanitizePage, sanitizeTheme } = require('../admin/pages');
 
 const sectionPages = {
     services: { path: '/services', title: 'Services' },
@@ -107,7 +107,7 @@ function showSectionPage(section) {
     };
 }
 
-async function showCustomPage(req, res, next) {
+async function showCustomPage(req, res, next, subdomain = null) {
     if (!process.env.DATABASE_URL) {
         return res.status(404).render('404', {
             site: siteData.site,
@@ -117,12 +117,13 @@ async function showCustomPage(req, res, next) {
 
     try {
         const pool = getPool();
+        const pageResultQuery = subdomain
+            ? `SELECT slug, subdomain, title, nav_label AS "navLabel", blocks
+               FROM site_pages WHERE subdomain = $1 AND status = 'published'`
+            : `SELECT slug, subdomain, title, nav_label AS "navLabel", blocks
+               FROM site_pages WHERE slug = $1 AND status = 'published'`;
         const [pageResult, content, pages] = await Promise.all([
-            pool.query(
-                `SELECT slug, title, nav_label AS "navLabel", blocks
-                 FROM site_pages WHERE slug = $1 AND status = 'published'`,
-                [req.params.slug],
-            ),
+            pool.query(pageResultQuery, [subdomain || req.params.slug]),
             loadSiteData(),
             loadNavigationPages(),
         ]);
@@ -134,6 +135,10 @@ async function showCustomPage(req, res, next) {
         }
 
         const page = sanitizePage({ ...pageResult.rows[0], status: 'published' });
+        const customDomain = getCustomDomain();
+        const canonicalUrl = page.subdomain && customDomain
+            ? `https://${page.subdomain}.${customDomain}/`
+            : `${content.site.baseUrl}/pages/${page.slug}`;
         return res.render('page', {
             ...content,
             page,
@@ -142,7 +147,7 @@ async function showCustomPage(req, res, next) {
             footerServices: content.homeSectionVisibility.services ? content.services : [],
             isCustomPage: true,
             currentSection: null,
-            canonicalUrl: `${content.site.baseUrl}/pages/${page.slug}`,
+            canonicalUrl,
             pageTitle: `${page.title} | ${content.site.name}`,
             currentYear: new Date().getFullYear(),
         });

@@ -13,6 +13,39 @@ function text(value, label, maximumLength, allowEmpty) {
     return value.trim();
 }
 
+const reservedSubdomains = new Set(['admin', 'api', 'mail', 'www']);
+
+function getCustomDomain() {
+    const configuredDomain = process.env.CUSTOM_DOMAIN;
+    if (!configuredDomain) return null;
+
+    const domain = configuredDomain.trim().toLowerCase();
+    const validDomain = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))+$/;
+    if (!validDomain.test(domain) || domain === 'onrender.com' || domain.endsWith('.onrender.com')) {
+        const error = new Error('CUSTOM_DOMAIN must be a custom root domain without a scheme, path, or wildcard.');
+        error.status = 503;
+        throw error;
+    }
+
+    return domain;
+}
+
+function getPageSubdomain(hostname, customDomain = getCustomDomain()) {
+    if (!customDomain || typeof hostname !== 'string') return null;
+
+    const host = hostname.toLowerCase().replace(/\.$/, '');
+    const suffix = `.${customDomain}`;
+    if (!host.endsWith(suffix)) return null;
+
+    const subdomain = host.slice(0, -suffix.length);
+    if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(subdomain)
+        || reservedSubdomains.has(subdomain)) {
+        return null;
+    }
+
+    return subdomain;
+}
+
 function sanitizePage(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) {
         throw invalid('Page must be a JSON object.');
@@ -22,6 +55,14 @@ function sanitizePage(input) {
     const slug = text(input.slug, 'Page URL', 80).toLowerCase();
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
         throw invalid('Page URL must use lowercase letters, numbers, and single hyphens.');
+    }
+    const subdomain = input.subdomain === undefined || input.subdomain === null || input.subdomain === ''
+        ? null
+        : text(input.subdomain, 'Page subdomain', 63).toLowerCase();
+    if (subdomain !== null
+        && (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(subdomain)
+            || reservedSubdomains.has(subdomain))) {
+        throw invalid('Page subdomain must be one DNS label and cannot be a reserved host.');
     }
     if (input.status !== undefined && !['draft', 'published'].includes(input.status)) {
         throw invalid('Page status must be draft or published.');
@@ -95,6 +136,7 @@ function sanitizePage(input) {
     return {
         title,
         slug,
+        subdomain,
         navLabel: text(input.navLabel, 'Navigation label', 50, true),
         blocks,
         status: input.status || 'draft',
@@ -118,6 +160,8 @@ function sanitizeTheme(input) {
 }
 
 module.exports = {
+    getCustomDomain,
+    getPageSubdomain,
     sanitizePage,
     sanitizeTheme,
 };

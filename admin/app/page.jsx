@@ -6,6 +6,7 @@ import { applyAdminTheme, DEFAULT_ADMIN_THEME, normalizeAdminTheme } from './the
 
 const navigation = [
     { id: 'overview', label: 'Overview', icon: '◫', permission: 'dashboard.view' },
+    { id: 'uptime', label: 'Uptime monitor', icon: '◷', permission: 'dashboard.view' },
     { id: 'content', label: 'Website content', icon: '▤', permission: 'content.view' },
     { id: 'pages', label: 'Pages', icon: '▣', permission: 'pages.view' },
     { id: 'backups', label: 'Database backup', icon: '⇩', permission: 'backups.manage' },
@@ -245,6 +246,7 @@ export default function AdminPage() {
                     {notice && <div className="toast success" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Dismiss">×</button></div>}
                     {error && <div className="toast error" role="alert">{error}<button onClick={() => setError('')} aria-label="Dismiss">×</button></div>}
                     {activeSection === 'overview' && <Overview user={user} setError={setError} />}
+                    {activeSection === 'uptime' && <UptimeMonitor />}
                     {activeSection === 'content' && <ContentManager user={user} setError={setError} setNotice={setNotice} />}
                     {activeSection === 'pages' && <PageManager user={user} setError={setError} setNotice={setNotice} />}
                     {activeSection === 'backups' && hasPermission(user, 'backups.manage') && <DatabaseBackups setError={setError} setNotice={setNotice} />}
@@ -396,6 +398,36 @@ function PageHeading({ eyebrow, title, description, actions }) {
             <div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p>{description}</p></div>
             {actions && <div className="heading-actions">{actions}</div>}
         </div>
+    );
+}
+
+function UptimeMonitor() {
+    const workflowUrl = 'https://github.com/lokeshkumarpuvvada/hanvikaits/actions/workflows/uptime-ping.yml';
+
+    return (
+        <>
+            <PageHeading
+                eyebrow="OPERATIONS / UPTIME"
+                title="Keep the website awake."
+                description="A GitHub Actions workflow is configured to ping the public website every 10 minutes after it is pushed to the default branch."
+                actions={<span className="permission-badge editable">10-MINUTE SCHEDULE</span>}
+            />
+            <section className="card">
+                <div className="card-heading">
+                    <div><span className="card-eyebrow">EXTERNAL HEALTH CHECK</span><h2>Website ping monitor</h2></div>
+                    <span className="permission-badge">GITHUB ACTIONS</span>
+                </div>
+                <p className="bilingual-help">The scheduled workflow requests the configured UPTIME_URL, defaulting to https://hanvikaits.onrender.com/healthz. It retries once if Render is waking up and stores no check results in the website database.</p>
+                <p className="bilingual-help">To change the target after connecting a custom domain, set the GitHub Actions repository variable UPTIME_URL to that domain's /healthz address.</p>
+                <p className="bilingual-help">All current and future page subdomains share the same website service, so one ping keeps that service active. The separate admin frontend is not pinged.</p>
+                <p className="privacy-note"><span>◈</span> GitHub Actions keeps its workflow run history; the app does not collect uptime history.</p>
+                <a className="button-primary" href={workflowUrl} target="_blank" rel="noopener noreferrer">Open monitor / run now <span aria-hidden="true">↗</span></a>
+            </section>
+            <section className="card">
+                <span className="card-eyebrow">RENDER FREE PLAN</span>
+                <p className="bilingual-help">Regular pings can prevent the website service's idle sleep, but may use about 720 monthly hours. Render shares 750 free hours across services, including the separate admin frontend. Pings cannot prevent platform restarts or guarantee uninterrupted uptime.</p>
+            </section>
+        </>
     );
 }
 
@@ -1043,6 +1075,7 @@ function ContentManager({ user, setError, setNotice }) {
 
 function PageManager({ user, setError, setNotice }) {
     const [pages, setPages] = useState([]);
+    const [customDomain, setCustomDomain] = useState(null);
     const [page, setPage] = useState(null);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
@@ -1056,6 +1089,13 @@ function PageManager({ user, setError, setNotice }) {
     async function loadPages() {
         const result = await apiRequest('/pages');
         setPages(result.pages);
+        setCustomDomain(result.customDomain);
+    }
+
+    function publicPageUrl(target) {
+        return target.subdomain && customDomain
+            ? `https://${target.subdomain}.${customDomain}/`
+            : `/pages/${encodeURIComponent(target.slug)}`;
     }
 
     useEffect(() => {
@@ -1067,12 +1107,15 @@ function PageManager({ user, setError, setNotice }) {
 
     function startNewPage(template = 'blank') {
         if (page && !page.id && !window.confirm('Discard this unsaved draft and start another page?')) return;
+        const starter = typeof template === 'string' ? pageStarters[template] : null;
+        if (!starter) return;
         setPage({
             title: '',
             slug: '',
+            subdomain: '',
             navLabel: '',
             status: 'draft',
-            blocks: pageStarters[template].map((block) => ({ ...block, items: block.items ? [...block.items] : undefined })),
+            blocks: starter.map((block) => ({ ...block, items: block.items ? [...block.items] : undefined })),
         });
         setSlugIsAutomatic(true);
         setPreviewing(false);
@@ -1086,7 +1129,7 @@ function PageManager({ user, setError, setNotice }) {
         setNotice('');
         try {
             const result = await apiRequest(`/pages/${pageToEdit.id}`);
-            setPage({ ...result.page, blocks: result.page.blocks.map((block) => ({ ...block, items: block.items ? [...block.items] : undefined })) });
+            setPage({ ...result.page, subdomain: result.page.subdomain || '', blocks: result.page.blocks.map((block) => ({ ...block, items: block.items ? [...block.items] : undefined })) });
             setSlugIsAutomatic(false);
             setPreviewing(false);
             setSavedPageStatus(result.page.status);
@@ -1153,7 +1196,7 @@ function PageManager({ user, setError, setNotice }) {
         if (!page) return;
         if (page.status === 'published'
             && savedPageStatus !== 'published'
-            && !window.confirm(`Publish "${page.title}" at /pages/${page.slug}? It will be visible to website visitors.`)) return;
+            && !window.confirm(`Publish "${page.title}" at ${page.subdomain && customDomain ? `https://${page.subdomain}.${customDomain}/` : `/pages/${page.slug}`}? It will be visible to website visitors.`)) return;
         setSaving(true);
         setError('');
         setNotice('');
@@ -1205,16 +1248,19 @@ function PageManager({ user, setError, setNotice }) {
 
     return (
         <>
-            <PageHeading eyebrow="WEBSITE / PAGE MANAGEMENT" title="Manage website pages." description="Create a draft, preview it safely, then publish it to its own /pages/ address. Add a navigation label if it should appear in the site menu." actions={<span className={`permission-badge ${canEdit ? 'editable' : ''}`}>{canEdit ? 'EDIT ACCESS' : 'READ ONLY'}</span>} />
+            <PageHeading eyebrow="WEBSITE / PAGE MANAGEMENT" title="Manage website pages." description="Create and preview pages, then publish them at a page URL or reserve a subdomain for your custom domain." actions={<span className={`permission-badge ${canEdit ? 'editable' : ''}`}>{canEdit ? 'EDIT ACCESS' : 'READ ONLY'}</span>} />
             <section className="card pages-list-card">
-                <div className="card-heading"><div><span className="card-eyebrow">CONTENT PAGES</span><h2>{pages.length} pages</h2></div>{canEdit && <button className="button-primary" type="button" onClick={startNewPage}>Create page <span>＋</span></button>}</div>
+                <div className="card-heading"><div><span className="card-eyebrow">CONTENT PAGES</span><h2>{pages.length} pages</h2></div>{canEdit && <button className="button-primary" type="button" onClick={() => startNewPage('blank')}>Create page <span>＋</span></button>}</div>
+                <p className="bilingual-help">{customDomain
+                    ? `Custom domain configured: ${customDomain}. Verify the root and wildcard DNS records in Render before sharing subdomain links.`
+                    : 'No custom domain is configured yet. Pages work now at /pages/slug; optional subdomain labels are saved for when you connect your own domain.'}</p>
                 {pages.length === 0 ? <p className="empty-inline">No pages yet. Create a page to add a new destination to your website.</p> : (
                     <div className="pages-list">
                         {pages.map((item) => (
                             <article className="page-row" key={item.id}>
-                                <div><strong>{item.title}</strong><span>/pages/{item.slug} · {item.status}</span></div>
+                                <div><strong>{item.title}</strong><span>{item.subdomain && customDomain ? `${item.subdomain}.${customDomain}` : `/pages/${item.slug}`} · {item.status}{item.subdomain && !customDomain ? ` · subdomain reserved: ${item.subdomain}` : ''}</span></div>
                                 <div className="page-row-actions">
-                                    {item.status === 'published' && <a className="resource-edit-button" href={`/pages/${encodeURIComponent(item.slug)}`} target="_blank" rel="noopener noreferrer">Preview</a>}
+                                    {item.status === 'published' && <a className="resource-edit-button" href={publicPageUrl(item)} target="_blank" rel="noopener noreferrer">Preview</a>}
                                     {item.status !== 'archived' && canEdit && <button className="resource-edit-button" type="button" onClick={() => edit(item)}>Edit</button>}
                                     {item.status === 'archived' && canArchive && <button className="resource-edit-button" type="button" onClick={() => restorePage(item)}>Restore</button>}
                                     {item.status !== 'archived' && canArchive && <button className="resource-edit-button page-archive-button" type="button" onClick={() => archivePage(item)}>Archive</button>}
@@ -1231,6 +1277,9 @@ function PageManager({ user, setError, setNotice }) {
                     <div className="editor-fields">
                         <label>Page title<input value={page.title} maxLength={120} required disabled={!canEdit} onChange={(event) => updatePage('title', event.target.value)} /><small>Use a clear title. The URL slug follows it automatically until you edit the slug yourself.</small></label>
                         <label>URL slug<input value={page.slug} maxLength={80} pattern="[a-z0-9]+(-[a-z0-9]+)*" required disabled={!canEdit} onChange={(event) => updatePage('slug', event.target.value.toLowerCase())} /><small>Public address after publishing: /pages/{page.slug || 'your-page'}</small></label>
+                        <label>Subdomain label (optional)<input value={page.subdomain || ''} maxLength={63} pattern="[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?" disabled={!canEdit} placeholder="services" onChange={(event) => updatePage('subdomain', event.target.value.toLowerCase())} /><small>{customDomain
+                            ? `Subdomain URL: https://${page.subdomain || 'your-label'}.${customDomain}/`
+                            : 'Reserved for later. Pages continue working at /pages/slug until a custom domain and wildcard DNS are configured.'}</small></label>
                         <label>Navigation tab label<input value={page.navLabel} maxLength={50} disabled={!canEdit} onChange={(event) => updatePage('navLabel', event.target.value)} /><small>Leave blank to keep this page out of navigation.</small></label>
                         <label>Page status<select value={page.status} disabled={!canEdit} onChange={(event) => updatePage('status', event.target.value)}><option value="draft">Draft</option><option value="published" disabled={!canArchive || !page.id}>Published — save a draft first</option></select><small>Save a draft and preview it first. Publishing also requires Pages publish permission.</small></label>
                     </div>

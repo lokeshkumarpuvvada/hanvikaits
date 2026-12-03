@@ -7,7 +7,7 @@ const test = require('node:test');
 const createApp = require('../src/app');
 const { buildPgDumpConfig, streamPgDump } = require('../src/admin/backup');
 const { sanitizeContent, sanitizeHomeSectionOrder, sanitizeHomeSectionVisibility } = require('../src/admin/content');
-const { sanitizePage, sanitizeTheme } = require('../src/admin/pages');
+const { getCustomDomain, getPageSubdomain, sanitizePage, sanitizeTheme } = require('../src/admin/pages');
 const { normalizeWorkflowInput, reviewPage } = require('../src/admin/workflows');
 const { getPool } = require('../src/admin/database');
 const { getMailConfig, sendLoginCode } = require('../src/admin/mailer');
@@ -366,6 +366,7 @@ test('page content accepts only safe, bounded structured blocks and links', () =
     const page = sanitizePage({
         title: 'Support',
         slug: 'support',
+        subdomain: 'services',
         navLabel: 'Support',
         status: 'published',
         blocks: [
@@ -379,6 +380,8 @@ test('page content accepts only safe, bounded structured blocks and links', () =
     });
 
     assert.equal(page.status, 'published');
+    assert.equal(page.subdomain, 'services');
+    assert.equal(sanitizePage({ ...page, subdomain: undefined }).subdomain, null);
     assert.equal(page.blocks[1].text, '<script>not executable</script>');
     assert.equal(Object.hasOwn(page, 'ignored'), false);
     assert.throws(() => sanitizePage({
@@ -399,6 +402,39 @@ test('page content accepts only safe, bounded structured blocks and links', () =
         navLabel: '',
         blocks: [{ type: 'heading', level: 1, text: 'Not allowed' }],
     }), /level 2 or 3/i);
+    assert.throws(() => sanitizePage({
+        title: 'Unsafe',
+        slug: 'unsafe',
+        subdomain: 'admin',
+        navLabel: '',
+        blocks: [{ type: 'paragraph', text: 'text' }],
+    }), /reserved host/i);
+    assert.throws(() => sanitizePage({
+        title: 'Unsafe',
+        slug: 'unsafe',
+        subdomain: 'two.labels',
+        navLabel: '',
+        blocks: [{ type: 'paragraph', text: 'text' }],
+    }), /one DNS label/i);
+});
+
+test('page subdomains only resolve under the configured custom domain', () => {
+    const previousCustomDomain = process.env.CUSTOM_DOMAIN;
+    try {
+        delete process.env.CUSTOM_DOMAIN;
+        assert.equal(getPageSubdomain('services.hanvikaits.onrender.com'), null);
+        process.env.CUSTOM_DOMAIN = 'hanvikaits.example';
+        assert.equal(getCustomDomain(), 'hanvikaits.example');
+        assert.equal(getPageSubdomain('services.hanvikaits.example'), 'services');
+        assert.equal(getPageSubdomain('nested.services.hanvikaits.example'), null);
+        assert.equal(getPageSubdomain('admin.hanvikaits.example'), null);
+        assert.equal(getPageSubdomain('services.other.example'), null);
+        process.env.CUSTOM_DOMAIN = 'hanvikaits.onrender.com';
+        assert.throws(getCustomDomain, /custom root domain/i);
+    } finally {
+        if (previousCustomDomain === undefined) delete process.env.CUSTOM_DOMAIN;
+        else process.env.CUSTOM_DOMAIN = previousCustomDomain;
+    }
 });
 
 test('custom theme accepts only six-digit hex colors', () => {
