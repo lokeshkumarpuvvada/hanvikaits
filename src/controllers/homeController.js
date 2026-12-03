@@ -40,7 +40,7 @@ async function loadNavigationPages() {
     const result = await getPool().query(
         `SELECT slug, nav_label AS "navLabel"
          FROM site_pages
-         WHERE status = 'published' AND nav_label <> ''
+         WHERE status = 'published' AND page_type = 'main' AND nav_label <> ''
          ORDER BY created_at ASC
          LIMIT 10`,
     );
@@ -118,9 +118,11 @@ async function showCustomPage(req, res, next, subdomain = null) {
     try {
         const pool = getPool();
         const pageResultQuery = subdomain
-            ? `SELECT slug, subdomain, title, nav_label AS "navLabel", blocks
+            ? `SELECT slug, subdomain, title, nav_label AS "navLabel", blocks,
+                      page_type AS "pageType", page_layout AS layout
                FROM site_pages WHERE subdomain = $1 AND status = 'published'`
-            : `SELECT slug, subdomain, title, nav_label AS "navLabel", blocks
+            : `SELECT slug, subdomain, title, nav_label AS "navLabel", blocks,
+                      page_type AS "pageType", page_layout AS layout
                FROM site_pages WHERE slug = $1 AND status = 'published'`;
         const [pageResult, content, pages] = await Promise.all([
             pool.query(pageResultQuery, [subdomain || req.params.slug]),
@@ -135,20 +137,50 @@ async function showCustomPage(req, res, next, subdomain = null) {
         }
 
         const page = sanitizePage({ ...pageResult.rows[0], status: 'published' });
+        const headingIds = {};
+        const navigationLinks = [];
+        page.blocks.forEach((block, index) => {
+            if (block.type !== 'heading') return;
+            const headingSlug = block.text.toLowerCase()
+                .replace(/[^a-z0-9]+/g, '-')
+                .replace(/^-|-$/g, '')
+                .slice(0, 60);
+            const id = `section-${index + 1}${headingSlug ? `-${headingSlug}` : ''}`;
+            headingIds[index] = id;
+            navigationLinks.push({ id, label: block.text });
+        });
+        page.headingIds = headingIds;
+        page.navigationLinks = navigationLinks;
         const customDomain = getCustomDomain();
         const canonicalUrl = page.subdomain && customDomain
             ? `https://${page.subdomain}.${customDomain}/`
             : `${content.site.baseUrl}/pages/${page.slug}`;
+        const pageSite = page.pageType === 'standalone'
+            ? {
+                ...content.site,
+                name: page.layout.brandName,
+                description: page.layout.tagline || page.title,
+            }
+            : content.site;
         return res.render('page', {
             ...content,
+            site: pageSite,
             page,
             pages,
-            navigationServices: content.homeSectionVisibility.services ? content.services : [],
-            footerServices: content.homeSectionVisibility.services ? content.services : [],
+            navigationServices: page.pageType === 'standalone' || !content.homeSectionVisibility.services
+                ? []
+                : content.services,
+            footerServices: page.pageType === 'standalone' || !content.homeSectionVisibility.services
+                ? []
+                : content.services,
             isCustomPage: true,
             currentSection: null,
             canonicalUrl,
-            pageTitle: `${page.title} | ${content.site.name}`,
+            pageTitle: page.pageType === 'standalone'
+                ? (page.layout.brandName === page.title
+                    ? page.title
+                    : `${page.title} | ${page.layout.brandName}`)
+                : `${page.title} | ${content.site.name}`,
             currentYear: new Date().getFullYear(),
         });
     } catch (error) {

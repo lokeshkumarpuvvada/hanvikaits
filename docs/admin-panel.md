@@ -32,9 +32,10 @@ must remain available and keep its existing Render address.
   `https://hanvikaits.onrender.com/admin`. The Express app proxies
   this path to the separate Next.js service so browser requests and the
   HttpOnly session cookie stay same-origin.
-- **Persistent data:** PostgreSQL stores edited content, admin accounts, page
-  view totals, audit events, monitored website URLs, check intervals, and each
-  target's latest status. Uptime history is not stored.
+- **Persistent data:** PostgreSQL stores edited content, admin accounts,
+  isolated page-client accounts and page grants, pending client revisions,
+  page-view totals, audit events, monitored website URLs, check intervals, and
+  each target's latest status. Uptime history is not stored.
 - **Uptime checks:** GitHub Actions keeps the Hanvika Render service awake.
   The Express service checks admin-configured website targets on their
   selected intervals and stores only the latest result.
@@ -46,17 +47,20 @@ must remain available and keep its existing Render address.
 
 ## Current work handoff — 2026-12-03
 
-- **Requested behavior:** Add any public website in the Admin Uptime tab, choose
-  how often it is checked, and show only its latest status.
-- **Implemented locally:** Target management API, interval scheduler,
-  PostgreSQL migration, Admin add/check/edit/remove controls, and a concise
-  LIVE/DOWN status for each listed website.
-- **Validation:** Full project check passes (49/49 tests), the Admin production
-  build passes, and the local Admin browser shows the added target as LIVE.
-  Its check returned HTTP 303 (the monitored site redirects); the independent
-  request followed that redirect and returned HTTP 200.
-- **Not done:** Production Render deployment and migration `010` have not been
-  confirmed.
+- **Uptime monitor:** The target list shows concise LIVE/DOWN status. Its
+  implementation was pushed to `main`; Render deployment was not confirmed.
+- **Pages enhancement:** The Admin has manual page starters (landing, service,
+  information, contact, FAQ, and blank) plus a public-site reader that extracts
+  page titles/headings, creates original content, and publishes immediately.
+  Both flows ask whether a page belongs to the main website or is standalone.
+  Standalone pages have independent header/footer templates. Admins can create
+  separate page-client accounts, grant page/field access, and approve edits
+  before they go live.
+- **Validation:** `npm run check` passes (57 tests) and `npm run admin:build`
+  passes. The client editor is a separate Next.js route; live account and
+  database migration smoke tests are still pending.
+- **Not done:** The Pages enhancement is local and has not been pushed or
+  deployed. Production deployment of the Uptime update is also unconfirmed.
 - Update this handoff block when implementation or verification reaches the
   next milestone.
 - **CMS scope:** business/SEO details, phone and WhatsApp numbers, service
@@ -68,9 +72,10 @@ must remain available and keep its existing Render address.
   tabs can be reordered and individually shown/hidden; hidden content is
   retained.
   Custom-page blocks can also be reordered. The public EJS page renders those
-  saved values when PostgreSQL is configured. Admins can create pages from
-  templates, save drafts, preview them in the editor, and publish them to
-  `/pages/<slug>`; published pages can optionally appear in public navigation.
+  saved values when PostgreSQL is configured. Admins can create pages manually
+  from editable templates or read a public page's title and section headings to
+  generate and publish original content at `/pages/<slug>`. Published main-site
+  pages can optionally appear in public navigation.
 - **Theme:** authorized editors can set the public site's background, surface,
   text, and accent colors. The API accepts only six-digit hex values and serves
   them through a same-origin stylesheet; arbitrary CSS is not accepted.
@@ -177,6 +182,34 @@ must remain available and keep its existing Render address.
 
 - Pages are stored in the dedicated PostgreSQL `site_pages` table and rendered
   at `/pages/<slug>` only when published.
+- Every new page asks whether it is connected to the main website or is a
+  standalone/client page. Main-site pages retain the shared Hanvika header,
+  footer, and optional navigation tab. Standalone pages render their own brand,
+  header template, footer template, and optional section navigation without the
+  main site's shared header/footer. Existing pages default to main-site layout.
+- Standalone header choices are minimal brand, section navigation, and centered
+  brand. Footer choices are simple, contact, and section links. Header/footer
+  text and any footer link are bounded and validated; unsafe URLs and arbitrary
+  HTML/CSS are rejected.
+- Page clients are separate invite-only accounts, not admin/team accounts.
+  They use the existing email-code delivery provider through a separate client
+  sign-in at `/admin/client` in production (`http://localhost:3001/client`
+  locally), with a separate OTP table, token issuer, and HttpOnly cookie.
+  Client accounts cannot sign in to the Admin workspace or use admin sessions
+  to access the client portal.
+- Admins with `users.manage` create a client login and assign one or more
+  pages. Each page grant independently allows page content, standalone
+  header/footer, and/or page title/URL editing. The client portal and API show
+  only assigned pages and permitted fields; server-side checks enforce each
+  grant. Header/footer access is available only for standalone pages.
+- Client saves create a pending revision; the published page is not changed
+  until an authorized page publisher approves it. Approval applies only the
+  submitted, validated fields and rejects stale revisions if the page changed
+  while the client edit was pending. Changing a client's access cancels their
+  pending revisions; disabling the client revokes active sessions.
+- Client edits do not create or publish pages, change page type, subdomain,
+  navigation, publication status, or global site content. Admins retain the
+  final publish/archive controls.
 - A page can reserve one unique subdomain label (for example, `services`).
   Without `CUSTOM_DOMAIN`, pages continue to work at `/pages/<slug>` and the
   label is inactive. When a custom root domain is available, set
@@ -188,19 +221,30 @@ must remain available and keep its existing Render address.
   subdomains because its DNS is managed by Render. Keep using page paths until
   you own a domain and configure its wildcard DNS. Render requires the root
   domain to point to the service as well as `*` for wildcard domains.
-- Page starters include blank, service, and information templates. The title
+- Manual page starters include blank, landing, service, information, contact,
+  and FAQ templates. Their editable prompts are not factual claims. The title
   generates a URL slug automatically unless the editor changes it.
-- Pages must first be saved as drafts and can be previewed in the admin editor.
-  Publishing or unpublishing a saved page requires `pages.publish`; built-in
+- Editors can save a draft for private preview or publish a complete page
+  directly. Publishing or unpublishing requires `pages.publish`; built-in
   `editor` does not have this permission. The API rejects arbitrary HTML,
   unsupported block fields/types, oversized content, unsafe URLs, and invalid
   slugs. EJS escapes all rendered text.
+- The built-in reader accepts a public HTTP/HTTPS HTML page on a standard port.
+  It rejects credentials, query strings, fragments, redirects, non-public DNS
+  results, and non-HTML or oversized responses. It extracts only the source
+  title and headings, does not import images or full text, and creates original
+  editable page copy. Creating from a reference requires both `pages.edit` and
+  `pages.publish`, and publishes immediately.
 - A blank navigation label keeps a published page out of the header menu.
+  Standalone pages are never added to the main website navigation.
 - `admin` and `super_admin` can archive and restore pages. Archived pages are
   removed from the public site; restore returns a page to draft, not directly
   to public. Custom roles can do this only if granted `pages.publish`.
 - Page changes and archive/restore actions are recorded in the security log
   in the same database transaction.
+- Client invitations, page access changes, OTP activity, edit submissions, and
+  admin approval/rejection are audited. Client email addresses are not copied
+  into audit details; client account IDs are used for attribution.
 - Theme colors are global. Only background, surface, text, and accent colors
   are configurable; values must be six-digit hex colors. The public site
   applies them through a no-store, same-origin CSS response rather than inline
@@ -243,6 +287,9 @@ All authenticated roles can view page records. `pages.edit` permits draft
 creation and editing; `pages.publish` permits public status transitions and
 archive/restore. `integrations.manage` is granted to `super_admin` by default.
 The local page-review demo also requires `pages.view`.
+Page clients are not admin roles and are stored separately. Their grants are
+page-specific and field-specific; the Admin role matrix does not grant those
+client permissions.
 
 ### 7. API and agent workflows
 
@@ -261,6 +308,8 @@ The local page-review demo also requires `pages.view`.
   super-administrator role. These workflows require no new environment keys.
 - Migration `010-uptime-targets.sql` stores monitored website settings and the
   latest check result without retaining check history.
+- Migration `011-page-shells.sql` stores the page type and standalone
+  header/footer template settings; existing pages are marked as main-site pages.
 
 ### 8. Uptime monitor
 
@@ -363,9 +412,21 @@ The local page-review demo also requires `pages.view`.
   colors, and homepage section visibility.
 - `GET /api/admin/pages` — list pages for authenticated users.
 - `GET /api/admin/pages/:id` — read a page for editors and administrators.
-- `POST /api/admin/pages` and `PATCH /api/admin/pages/:id` — create drafts and
-  edit pages for roles with `pages.edit`; changing a saved page's public status
-  additionally requires `pages.publish`.
+- `POST /api/admin/pages` and `PATCH /api/admin/pages/:id` — create or edit pages
+  for roles with `pages.edit`; publishing requires `pages.publish`.
+- `POST /api/admin/pages/from-reference` — read a public page and generate and
+  publish an original page; requires both `pages.edit` and `pages.publish`.
+- `GET|POST /api/admin/page-clients`, `PUT /api/admin/page-clients/:id/access`,
+  `PATCH|DELETE /api/admin/page-clients/:id` — invite page clients and manage
+  assigned pages, allowed fields, and account status; requires `users.manage`.
+- `GET /api/admin/page-client-edits` and
+  `POST /api/admin/page-client-edits/:id/review` — review client submissions;
+  requires `pages.publish`.
+- `POST /api/admin/client/auth/request-code` and
+  `POST /api/admin/client/auth/verify-code` — separate client email-code
+  sign-in. `GET /api/admin/client/pages` and
+  `POST /api/admin/client/pages/:id/submit` — list assigned pages and submit
+  permitted edits for approval.
 - `DELETE /api/admin/pages/:id` — archive a page; `POST
   /api/admin/pages/:id/restore` — restore it as a draft. Both are restricted
   to `super_admin` and `admin`.
@@ -402,6 +463,9 @@ Migration `008-admin-workflows.sql` creates the safe demo workflow registry and
 adds its permission to the built-in super-administrator role.
 Migration `010-uptime-targets.sql` creates the monitored website configuration
 and latest-status table.
+Migration `011-page-shells.sql` adds the main/standalone page type and
+standalone header/footer settings. Migration `012-page-clients.sql` creates
+the separate client accounts, OTPs, page grants, and approval queue.
 
 ## Environment variables
 

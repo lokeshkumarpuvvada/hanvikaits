@@ -1,0 +1,15 @@
+<header class="page-site-header page-site-header--<%= page.layout.headerTemplate %>">
+    <div class="container page-site-header-inner">
+        <div class="page-site-brand">
+            <strong><%= page.layout.brandName %></strong>
+            <% if (page.layout.tagline) { %><span><%= page.layout.tagline %></span><% } %>
+        </div>
+        <% if (page.layout.headerTemplate === 'navigation' && page.navigationLinks.length) { %>
+            <nav class="page-site-navigation" aria-label="Page sections">
+                <% page.navigationLinks.forEach(function (item) { %>
+                    <a href="#<%= item.id %>"><%= item.label %></a>
+                <% }); %>
+            </nav>
+        <% } %>
+    </div>
+</header>

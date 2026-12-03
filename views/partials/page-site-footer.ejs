@@ -1,0 +1,18 @@
+<footer class="page-site-footer page-site-footer--<%= page.layout.footerTemplate %>">
+    <div class="container page-site-footer-inner">
+        <div class="page-site-footer-copy">
+            <% if (page.layout.footerText) { %><p><%= page.layout.footerText %></p><% } %>
+            <% if (page.layout.footerTemplate === 'contact' && page.layout.footerLinkText) { %>
+                <a class="page-site-footer-cta" href="<%= page.layout.footerLinkUrl %>"<% if (/^https:\/\//i.test(page.layout.footerLinkUrl)) { %> target="_blank" rel="noopener noreferrer"<% } %>><%= page.layout.footerLinkText %></a>
+            <% } %>
+            <% if (page.layout.footerTemplate === 'links' && page.navigationLinks.length) { %>
+                <nav class="page-site-footer-links" aria-label="Page sections">
+                    <% page.navigationLinks.forEach(function (item) { %>
+                        <a href="#<%= item.id %>"><%= item.label %></a>
+                    <% }); %>
+                </nav>
+            <% } %>
+        </div>
+        <small>© <%= currentYear %> <%= page.layout.brandName %></small>
+    </div>
+</footer>

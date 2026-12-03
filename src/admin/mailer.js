@@ -133,6 +133,15 @@ async function sendLoginCode(config, email, code) {
     );
 }
 
+async function sendPageClientLoginCode(config, email, code) {
+    return sendEmail(
+        config,
+        email,
+        'Your page editor sign-in code',
+        `Your page editor sign-in code is ${code}. It expires in 10 minutes. If you did not request it, you can ignore this email.`,
+    );
+}
+
 async function sendEmailChangeCode(config, email, code) {
     return sendEmail(
         config,
@@ -146,4 +155,5 @@ module.exports = {
     getMailConfig,
     sendEmailChangeCode,
     sendLoginCode,
+    sendPageClientLoginCode,
 };

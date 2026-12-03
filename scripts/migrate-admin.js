@@ -18,6 +18,8 @@ async function main() {
         '008-admin-workflows.sql',
         '009-page-subdomains.sql',
         '010-uptime-targets.sql',
+        '011-page-shells.sql',
+        '012-page-clients.sql',
     ]) {
         const migration = await fs.readFile(
             path.join(__dirname, '..', 'migrations', migrationName),

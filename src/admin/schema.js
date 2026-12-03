@@ -1,6 +1,10 @@
 const protectedTables = new Set([
     'admin_login_otps',
     'admin_users',
+    'page_client_login_otps',
+    'page_client_access',
+    'page_client_edits',
+    'page_clients',
     'page_views',
     'security_logs',
     'site_content',

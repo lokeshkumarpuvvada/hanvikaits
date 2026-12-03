@@ -3,6 +3,7 @@ const { promisify } = require('node:util');
 const jwt = require('jsonwebtoken');
 
 const COOKIE_NAME = 'hanvika_admin_token';
+const PAGE_CLIENT_COOKIE_NAME = 'hanvika_page_client_token';
 const ROLES = ['super_admin', 'admin', 'editor', 'viewer'];
 const scrypt = promisify(crypto.scrypt);
 
@@ -65,12 +66,37 @@ function setAuthCookie(res, userId, authVersion = 0) {
     });
 }
 
+function setPageClientAuthCookie(res, clientId, authVersion = 0) {
+    const token = jwt.sign(
+        { sub: clientId, ver: authVersion },
+        getJwtSecret(),
+        { algorithm: 'HS256', expiresIn: '2h', issuer: 'hanvika-page-client' },
+    );
+
+    res.cookie(PAGE_CLIENT_COOKIE_NAME, token, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        path: '/api/admin/client',
+        maxAge: 2 * 60 * 60 * 1000,
+    });
+}
+
 function clearAuthCookie(res) {
     res.clearCookie(COOKIE_NAME, {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
         sameSite: 'lax',
         path: '/api/admin',
+    });
+}
+
+function clearPageClientAuthCookie(res) {
+    res.clearCookie(PAGE_CLIENT_COOKIE_NAME, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        path: '/api/admin/client',
     });
 }
 
@@ -81,6 +107,13 @@ function verifyToken(token) {
     });
 }
 
+function verifyPageClientToken(token) {
+    return jwt.verify(token, getJwtSecret(), {
+        algorithms: ['HS256'],
+        issuer: 'hanvika-page-client',
+    });
+}
+
 function generateLoginCode() {
     return crypto.randomInt(0, 1000000).toString().padStart(6, '0');
 }
@@ -88,6 +121,12 @@ function generateLoginCode() {
 function hashLoginCode(userId, code) {
     return crypto.createHmac('sha256', getJwtSecret())
         .update(`${userId}:${code}`)
+        .digest('hex');
+}
+
+function hashPageClientLoginCode(clientId, code) {
+    return crypto.createHmac('sha256', getJwtSecret())
+        .update(`page-client:${clientId}:${code}`)
         .digest('hex');
 }
 
@@ -131,15 +170,20 @@ async function verifyPassword(password, encodedHash) {
 
 module.exports = {
     COOKIE_NAME,
+    PAGE_CLIENT_COOKIE_NAME,
     ROLES,
     clearAuthCookie,
+    clearPageClientAuthCookie,
     generateLoginCode,
     hashEmailChangeCode,
     getAdminOrigin,
     getJwtSecret,
     hashLoginCode,
+    hashPageClientLoginCode,
     hashPassword,
     setAuthCookie,
+    setPageClientAuthCookie,
     verifyPassword,
+    verifyPageClientToken,
     verifyToken,
 };

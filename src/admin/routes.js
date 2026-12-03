@@ -8,6 +8,8 @@ const { sanitizeContent, sanitizeHomeSectionVisibility } = require('./content');
 const { getPool } = require('./database');
 const { getMailConfig, sendEmailChangeCode, sendLoginCode } = require('./mailer');
 const { getCustomDomain, sanitizePage, sanitizeTheme } = require('./pages');
+const { createPageFromReference } = require('./page-import');
+const pageClientRoutes = require('./page-client-routes');
 const {
     checkAndSaveUptimeTarget,
     MAX_UPTIME_TARGETS,
@@ -69,6 +71,13 @@ const passwordLoginLimiter = rateLimit({
     legacyHeaders: false,
     message: { error: 'Too many sign-in attempts. Try again in 15 minutes.' },
 });
+const pageImportLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 5,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'Too many page imports. Try again in 15 minutes.' },
+});
 const accountSecurityLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 8,
@@ -78,12 +87,85 @@ const accountSecurityLimiter = rateLimit({
 });
 const isUuid = (value) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 
+function pageClientError(message, status = 400) {
+    const error = new Error(message);
+    error.status = status;
+    return error;
+}
+
+function normalizePageClientAssignments(value, { allowEmpty = false } = {}) {
+    if (!Array.isArray(value) || value.length > 100 || (!allowEmpty && value.length === 0)) {
+        throw pageClientError(`Choose between ${allowEmpty ? 0 : 1} and 100 pages to assign.`);
+    }
+
+    const assignments = value.map((assignment) => {
+        if (!assignment || typeof assignment !== 'object' || Array.isArray(assignment)
+            || Object.keys(assignment).some((key) => !['pageId', 'editContent', 'editLayout', 'editIdentity'].includes(key))
+            || !isUuid(assignment.pageId)
+            || typeof assignment.editContent !== 'boolean'
+            || typeof assignment.editLayout !== 'boolean'
+            || typeof assignment.editIdentity !== 'boolean'
+            || !(assignment.editContent || assignment.editLayout || assignment.editIdentity)) {
+            throw pageClientError('Each page assignment needs a valid page and at least one edit permission.');
+        }
+        return {
+            pageId: assignment.pageId,
+            editContent: assignment.editContent,
+            editLayout: assignment.editLayout,
+            editIdentity: assignment.editIdentity,
+        };
+    });
+
+    if (new Set(assignments.map((assignment) => assignment.pageId)).size !== assignments.length) {
+        throw pageClientError('A page can only be assigned once to each client.');
+    }
+    return assignments;
+}
+
+async function validatePageClientAssignments(client, assignments) {
+    if (assignments.length === 0) return [];
+    const result = await client.query(
+        `SELECT id, page_type AS "pageType"
+         FROM site_pages
+         WHERE id = ANY($1::uuid[]) AND status <> 'archived'`,
+        [assignments.map((assignment) => assignment.pageId)],
+    );
+    if (result.rows.length !== assignments.length) {
+        throw pageClientError('One or more selected pages no longer exist or are archived.', 409);
+    }
+    const pageTypes = new Map(result.rows.map((page) => [page.id, page.pageType]));
+    if (assignments.some((assignment) => assignment.editLayout
+        && pageTypes.get(assignment.pageId) !== 'standalone')) {
+        throw pageClientError('Only standalone pages can grant header and footer editing.');
+    }
+    return result.rows;
+}
+
+async function insertPageClientAssignments(client, clientId, assignments, grantedBy) {
+    for (const assignment of assignments) {
+        await client.query(
+            `INSERT INTO page_client_access
+                 (client_id, page_id, edit_content, edit_layout, edit_identity, granted_by)
+             VALUES ($1, $2, $3, $4, $5, $6)`,
+            [
+                clientId,
+                assignment.pageId,
+                assignment.editContent,
+                assignment.editLayout,
+                assignment.editIdentity,
+                grantedBy,
+            ],
+        );
+    }
+}
+
 router.use((req, res, next) => {
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
         return requireSameOrigin(req, res, next);
     }
     return next();
 });
+router.use('/client', pageClientRoutes);
 
 router.post('/auth/password', passwordLoginLimiter, asyncHandler(async (req, res) => {
     getJwtSecret();
@@ -681,9 +763,280 @@ router.put('/content', authenticate, requirePermissions('content.edit'), asyncHa
     res.json({ content, saved: true });
 }));
 
+router.get('/page-clients', authenticate, requirePermissions('users.manage'), asyncHandler(async (req, res) => {
+    const result = await getPool().query(
+        `SELECT clients.id, clients.email, clients.active,
+                access.page_id AS "pageId", pages.title AS "pageTitle",
+                pages.slug, pages.page_type AS "pageType", pages.status AS "pageStatus",
+                access.edit_content AS "editContent",
+                access.edit_layout AS "editLayout",
+                access.edit_identity AS "editIdentity"
+         FROM page_clients clients
+         LEFT JOIN page_client_access access ON access.client_id = clients.id
+         LEFT JOIN site_pages pages ON pages.id = access.page_id
+         ORDER BY clients.created_at ASC, pages.title ASC`,
+    );
+    const clients = new Map();
+    for (const row of result.rows) {
+        if (!clients.has(row.id)) {
+            clients.set(row.id, {
+                id: row.id,
+                email: row.email,
+                active: row.active,
+                assignments: [],
+            });
+        }
+        if (row.pageId) {
+            clients.get(row.id).assignments.push({
+                pageId: row.pageId,
+                pageTitle: row.pageTitle,
+                slug: row.slug,
+                pageType: row.pageType,
+                pageStatus: row.pageStatus,
+                editContent: row.editContent,
+                editLayout: row.editLayout,
+                editIdentity: row.editIdentity,
+            });
+        }
+    }
+    res.json({ clients: [...clients.values()] });
+}));
+
+router.post('/page-clients', authenticate, requirePermissions('users.manage'), asyncHandler(async (req, res) => {
+    const input = req.body || {};
+    if (Object.keys(input).some((key) => !['email', 'assignments'].includes(key))) {
+        return res.status(400).json({ error: 'Page client details contain an unsupported field.' });
+    }
+    const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+        return res.status(400).json({ error: 'Enter a valid client email address.' });
+    }
+    const assignments = normalizePageClientAssignments(input.assignments);
+    try {
+        const created = await withTransaction(getPool(), async (client) => {
+            await validatePageClientAssignments(client, assignments);
+            const result = await client.query(
+                `INSERT INTO page_clients (email, created_by)
+                 VALUES ($1, $2)
+                 RETURNING id, email, active`,
+                [email, req.adminUser.id],
+            );
+            await insertPageClientAssignments(client, result.rows[0].id, assignments, req.adminUser.id);
+            await writeAuditLog(client, req.adminUser.id, 'page_client.created', {
+                clientId: result.rows[0].id,
+                pageIds: assignments.map((assignment) => assignment.pageId),
+            });
+            return result.rows[0];
+        });
+        res.status(201).json({ client: created });
+    } catch (error) {
+        if (error.code === '23505') {
+            throw pageClientError('A page client with this email already exists.', 409);
+        }
+        throw error;
+    }
+}));
+
+router.put('/page-clients/:id/access', authenticate, requirePermissions('users.manage'), asyncHandler(async (req, res) => {
+    if (!isUuid(req.params.id)) {
+        return res.status(400).json({ error: 'Page client ID is invalid.' });
+    }
+    const input = req.body || {};
+    if (Object.keys(input).some((key) => key !== 'assignments')) {
+        return res.status(400).json({ error: 'Page client access contains an unsupported field.' });
+    }
+    const assignments = normalizePageClientAssignments(input.assignments, { allowEmpty: true });
+    await withTransaction(getPool(), async (client) => {
+        const account = await client.query(
+            'SELECT id FROM page_clients WHERE id = $1 FOR UPDATE',
+            [req.params.id],
+        );
+        if (!account.rows[0]) {
+            throw pageClientError('Page client not found.', 404);
+        }
+        await validatePageClientAssignments(client, assignments);
+        await client.query(
+            `UPDATE page_client_edits
+             SET status = 'rejected', reviewed_by = $1, reviewed_at = NOW()
+             WHERE client_id = $2 AND status = 'pending'`,
+            [req.adminUser.id, req.params.id],
+        );
+        await client.query('DELETE FROM page_client_access WHERE client_id = $1', [req.params.id]);
+        await insertPageClientAssignments(client, req.params.id, assignments, req.adminUser.id);
+        await writeAuditLog(client, req.adminUser.id, 'page_client.access_updated', {
+            clientId: req.params.id,
+            pageIds: assignments.map((assignment) => assignment.pageId),
+        });
+    });
+    res.json({ saved: true });
+}));
+
+router.patch('/page-clients/:id', authenticate, requirePermissions('users.manage'), asyncHandler(async (req, res) => {
+    const input = req.body || {};
+    if (!isUuid(req.params.id) || typeof input.active !== 'boolean'
+        || Object.keys(input).some((key) => key !== 'active')) {
+        return res.status(400).json({ error: 'Provide a valid page client ID and active status.' });
+    }
+    const updated = await withTransaction(getPool(), async (client) => {
+        const result = await client.query(
+            `UPDATE page_clients
+             SET active = $1, auth_version = auth_version + 1, updated_at = NOW()
+             WHERE id = $2
+             RETURNING id, email, active`,
+            [input.active, req.params.id],
+        );
+        if (!result.rows[0]) {
+            throw pageClientError('Page client not found.', 404);
+        }
+        if (!input.active) {
+            await client.query(
+                `UPDATE page_client_login_otps SET consumed_at = NOW()
+                 WHERE client_id = $1 AND consumed_at IS NULL`,
+                [req.params.id],
+            );
+            await client.query(
+                `UPDATE page_client_edits
+                 SET status = 'rejected', reviewed_by = $1, reviewed_at = NOW()
+                 WHERE client_id = $2 AND status = 'pending'`,
+                [req.adminUser.id, req.params.id],
+            );
+        }
+        await writeAuditLog(client, req.adminUser.id, 'page_client.status_updated', {
+            clientId: req.params.id,
+            active: input.active,
+        });
+        return result.rows[0];
+    });
+    res.json({ client: updated });
+}));
+
+router.delete('/page-clients/:id', authenticate, requirePermissions('users.manage'), asyncHandler(async (req, res) => {
+    if (!isUuid(req.params.id)) {
+        return res.status(400).json({ error: 'Page client ID is invalid.' });
+    }
+    await withTransaction(getPool(), async (client) => {
+        const account = await client.query(
+            'DELETE FROM page_clients WHERE id = $1 RETURNING id',
+            [req.params.id],
+        );
+        if (!account.rows[0]) {
+            throw pageClientError('Page client not found.', 404);
+        }
+        await writeAuditLog(client, req.adminUser.id, 'page_client.deleted', {
+            clientId: account.rows[0].id,
+        });
+    });
+    res.status(204).end();
+}));
+
+router.get('/page-client-edits', authenticate, requirePermissions('pages.publish'), asyncHandler(async (req, res) => {
+    const result = await getPool().query(
+        `SELECT edits.id, edits.client_id AS "clientId", clients.email AS "clientEmail",
+                edits.page_id AS "pageId", edits.submitted_at AS "submittedAt",
+                edits.submitted_page AS "submittedPage",
+                pages.slug, pages.subdomain, pages.title, pages.nav_label AS "navLabel",
+                pages.blocks, pages.page_type AS "pageType", pages.page_layout AS layout,
+                pages.status, pages.updated_at::text AS "baseUpdatedAt"
+         FROM page_client_edits edits
+         JOIN page_clients clients ON clients.id = edits.client_id
+         JOIN site_pages pages ON pages.id = edits.page_id
+         WHERE edits.status = 'pending' AND pages.status <> 'archived'
+         ORDER BY edits.submitted_at ASC
+         LIMIT 100`,
+    );
+    const edits = result.rows.map((row) => ({
+        id: row.id,
+        clientId: row.clientId,
+        clientEmail: row.clientEmail,
+        submittedAt: row.submittedAt,
+        current: sanitizePage(row),
+        proposed: sanitizePage({ ...row.submittedPage, status: row.status }),
+    }));
+    res.json({ edits });
+}));
+
+router.post('/page-client-edits/:id/review', authenticate, requirePermissions('pages.publish'), asyncHandler(async (req, res) => {
+    const input = req.body || {};
+    if (!isUuid(req.params.id) || !['approve', 'reject'].includes(input.action)
+        || Object.keys(input).some((key) => key !== 'action')) {
+        return res.status(400).json({ error: 'Choose approve or reject for a valid page edit.' });
+    }
+    try {
+        const reviewed = await withTransaction(getPool(), async (client) => {
+            const editResult = await client.query(
+                `SELECT id, client_id AS "clientId", page_id AS "pageId",
+                        submitted_page AS "submittedPage", base_updated_at::text AS "baseUpdatedAt"
+                 FROM page_client_edits
+                 WHERE id = $1 AND status = 'pending'
+                 FOR UPDATE`,
+                [req.params.id],
+            );
+            const edit = editResult.rows[0];
+            if (!edit) throw pageClientError('Pending page edit not found.', 404);
+
+            const pageResult = await client.query(
+                `SELECT slug, subdomain, title, nav_label AS "navLabel", blocks,
+                        page_type AS "pageType", page_layout AS layout, status,
+                        updated_at::text AS "version"
+                 FROM site_pages WHERE id = $1 FOR UPDATE`,
+                [edit.pageId],
+            );
+            const current = pageResult.rows[0];
+            if (!current || current.status === 'archived') {
+                throw pageClientError('The assigned page is no longer available.', 409);
+            }
+
+            if (input.action === 'approve') {
+                if (current.version !== edit.baseUpdatedAt) {
+                    throw pageClientError('The page changed after this edit was submitted. Ask the client to review and submit their changes again.', 409);
+                }
+                const proposed = sanitizePage({ ...edit.submittedPage, status: current.status });
+                await client.query(
+                    `UPDATE site_pages
+                     SET slug = $1, subdomain = $2, title = $3, nav_label = $4, blocks = $5::jsonb,
+                         page_type = $6, page_layout = $7::jsonb, updated_by = $8, updated_at = NOW()
+                     WHERE id = $9`,
+                    [
+                        proposed.slug,
+                        proposed.subdomain,
+                        proposed.title,
+                        proposed.navLabel,
+                        JSON.stringify(proposed.blocks),
+                        proposed.pageType,
+                        JSON.stringify(proposed.layout),
+                        req.adminUser.id,
+                        edit.pageId,
+                    ],
+                );
+            }
+            await client.query(
+                `UPDATE page_client_edits
+                 SET status = $1, reviewed_by = $2, reviewed_at = NOW()
+                 WHERE id = $3`,
+                [input.action === 'approve' ? 'approved' : 'rejected', req.adminUser.id, edit.id],
+            );
+            const event = input.action === 'approve'
+                ? 'page_client.edit_approved'
+                : 'page_client.edit_rejected';
+            await writeAuditLog(client, req.adminUser.id, event, {
+                clientId: edit.clientId,
+                editId: edit.id,
+                pageId: edit.pageId,
+            });
+            return { id: edit.id, status: input.action === 'approve' ? 'approved' : 'rejected' };
+        });
+        res.json({ edit: reviewed });
+    } catch (error) {
+        if (error.code === '23505') {
+            throw pageClientError('The proposed page URL is already in use. Correct the URL before approving.', 409);
+        }
+        throw error;
+    }
+}));
+
 router.get('/pages', authenticate, requirePermissions('pages.view'), asyncHandler(async (req, res) => {
     const result = await getPool().query(
-        `SELECT id, slug, subdomain, title, nav_label AS "navLabel", status, created_at, updated_at
+        `SELECT id, slug, subdomain, title, nav_label AS "navLabel", page_type AS "pageType", status, created_at, updated_at
          FROM site_pages
          ORDER BY CASE status WHEN 'published' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END, updated_at DESC
          LIMIT 100`,
@@ -696,7 +1049,8 @@ router.get('/pages/:id', authenticate, requirePermissions('pages.edit'), asyncHa
         return res.status(400).json({ error: 'Page ID is invalid.' });
     }
     const result = await getPool().query(
-        `SELECT id, slug, subdomain, title, nav_label AS "navLabel", blocks, status, created_at, updated_at
+        `SELECT id, slug, subdomain, title, nav_label AS "navLabel", blocks,
+                page_type AS "pageType", page_layout AS layout, status, created_at, updated_at
          FROM site_pages WHERE id = $1`,
         [req.params.id],
     );
@@ -708,15 +1062,30 @@ router.get('/pages/:id', authenticate, requirePermissions('pages.edit'), asyncHa
 
 router.post('/pages', authenticate, requirePermissions('pages.edit'), asyncHandler(async (req, res) => {
     const page = sanitizePage(req.body);
-    if (page.status !== 'draft') {
-        return res.status(400).json({ error: 'Create a page as a draft, preview it, then publish it from the saved draft.' });
+    if (page.status === 'published' && !req.adminUser.permissions.includes('pages.publish')) {
+        return res.status(403).json({ error: 'Your role is not permitted to publish pages.' });
     }
     const created = await withTransaction(getPool(), async (client) => {
         const result = await client.query(
-            `INSERT INTO site_pages (slug, subdomain, title, nav_label, blocks, status, created_by, updated_by, published_at)
-             VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $7, CASE WHEN $6 = 'published' THEN NOW() ELSE NULL END)
-             RETURNING id, slug, subdomain, title, nav_label AS "navLabel", blocks, status, created_at, updated_at`,
-            [page.slug, page.subdomain, page.title, page.navLabel, JSON.stringify(page.blocks), page.status, req.adminUser.id],
+            `INSERT INTO site_pages (
+                 slug, subdomain, title, nav_label, blocks, page_type, page_layout, status,
+                 created_by, updated_by, published_at
+             )
+             VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb, $8, $9, $9,
+                     CASE WHEN $8 = 'published' THEN NOW() ELSE NULL END)
+             RETURNING id, slug, subdomain, title, nav_label AS "navLabel", blocks,
+                       page_type AS "pageType", page_layout AS layout, status, created_at, updated_at`,
+            [
+                page.slug,
+                page.subdomain,
+                page.title,
+                page.navLabel,
+                JSON.stringify(page.blocks),
+                page.pageType,
+                JSON.stringify(page.layout),
+                page.status,
+                req.adminUser.id,
+            ],
         );
         await writeAuditLog(client, req.adminUser.id, 'page.created', {
             pageId: result.rows[0].id,
@@ -727,6 +1096,41 @@ router.post('/pages', authenticate, requirePermissions('pages.edit'), asyncHandl
     });
 
     res.status(201).json({ page: created });
+}));
+
+router.post('/pages/from-reference', authenticate, requirePermissions('pages.edit'), requirePermissions('pages.publish'), pageImportLimiter, asyncHandler(async (req, res) => {
+    const { page, sourceHostname } = await createPageFromReference(req.body);
+    const customDomain = getCustomDomain();
+    const created = await withTransaction(getPool(), async (client) => {
+        const result = await client.query(
+            `INSERT INTO site_pages (
+                 slug, subdomain, title, nav_label, blocks, page_type, page_layout, status,
+                 created_by, updated_by, published_at
+             )
+             VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb, 'published', $8, $8, NOW())
+             RETURNING id, slug, subdomain, title, nav_label AS "navLabel", blocks,
+                       page_type AS "pageType", page_layout AS layout, status, created_at, updated_at`,
+            [
+                page.slug,
+                page.subdomain,
+                page.title,
+                page.navLabel,
+                JSON.stringify(page.blocks),
+                page.pageType,
+                JSON.stringify(page.layout),
+                req.adminUser.id,
+            ],
+        );
+        await writeAuditLog(client, req.adminUser.id, 'page.created', {
+            pageId: result.rows[0].id,
+            slug: page.slug,
+            status: 'published',
+            sourceHostname,
+        });
+        return result.rows[0];
+    });
+
+    res.status(201).json({ page: created, customDomain });
 }));
 
 router.patch('/pages/:id', authenticate, requirePermissions('pages.edit'), asyncHandler(async (req, res) => {
@@ -751,12 +1155,25 @@ router.patch('/pages/:id', authenticate, requirePermissions('pages.edit'), async
         }
         const result = await client.query(
             `UPDATE site_pages
-             SET slug = $1, subdomain = $2, title = $3, nav_label = $4, blocks = $5::jsonb, status = $6,
-                 updated_by = $7, updated_at = NOW(),
-                 published_at = CASE WHEN $6 = 'published' THEN COALESCE(published_at, NOW()) ELSE NULL END
-             WHERE id = $8 AND status <> 'archived'
-             RETURNING id, slug, subdomain, title, nav_label AS "navLabel", blocks, status, created_at, updated_at`,
-            [page.slug, page.subdomain, page.title, page.navLabel, JSON.stringify(page.blocks), page.status, req.adminUser.id, req.params.id],
+             SET slug = $1, subdomain = $2, title = $3, nav_label = $4, blocks = $5::jsonb,
+                 page_type = $6, page_layout = $7::jsonb, status = $8,
+                 updated_by = $9, updated_at = NOW(),
+                 published_at = CASE WHEN $8 = 'published' THEN COALESCE(published_at, NOW()) ELSE NULL END
+             WHERE id = $10 AND status <> 'archived'
+             RETURNING id, slug, subdomain, title, nav_label AS "navLabel", blocks,
+                       page_type AS "pageType", page_layout AS layout, status, created_at, updated_at`,
+            [
+                page.slug,
+                page.subdomain,
+                page.title,
+                page.navLabel,
+                JSON.stringify(page.blocks),
+                page.pageType,
+                JSON.stringify(page.layout),
+                page.status,
+                req.adminUser.id,
+                req.params.id,
+            ],
         );
         if (!result.rows[0]) {
             const error = new Error('Page not found or archived.');
@@ -790,6 +1207,12 @@ router.delete('/pages/:id', authenticate, requirePermissions('pages.publish'), a
             error.status = 404;
             throw error;
         }
+        await client.query(
+            `UPDATE page_client_edits
+             SET status = 'rejected', reviewed_by = $1, reviewed_at = NOW()
+             WHERE page_id = $2 AND status = 'pending'`,
+            [req.adminUser.id, req.params.id],
+        );
         await writeAuditLog(client, req.adminUser.id, 'page.archived', {
             pageId: result.rows[0].id,
             slug: result.rows[0].slug,

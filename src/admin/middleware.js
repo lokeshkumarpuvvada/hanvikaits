@@ -1,4 +1,10 @@
-const { COOKIE_NAME, getAdminOrigin, verifyToken } = require('./security');
+const {
+    COOKIE_NAME,
+    PAGE_CLIENT_COOKIE_NAME,
+    getAdminOrigin,
+    verifyPageClientToken,
+    verifyToken,
+} = require('./security');
 const { getPool } = require('./database');
 
 function asyncHandler(handler) {
@@ -92,6 +98,38 @@ const authenticate = asyncHandler(async (req, res, next) => {
     return next();
 });
 
+const authenticatePageClient = asyncHandler(async (req, res, next) => {
+    const token = req.cookies && req.cookies[PAGE_CLIENT_COOKIE_NAME];
+    if (!token) {
+        return res.status(401).json({ error: 'Page client authentication required.' });
+    }
+
+    let payload;
+    try {
+        payload = verifyPageClientToken(token);
+    } catch {
+        return res.status(401).json({ error: 'Page client session is invalid or expired.' });
+    }
+
+    const result = await getPool().query(
+        'SELECT id, email, auth_version FROM page_clients WHERE id = $1 AND active = TRUE',
+        [payload.sub],
+    );
+    const client = result.rows[0];
+    if (!client) {
+        return res.status(401).json({ error: 'Page client account is inactive or no longer exists.' });
+    }
+    if ((Number.isSafeInteger(payload.ver) ? payload.ver : 0) !== client.auth_version) {
+        return res.status(401).json({ error: 'Page client session is invalid or expired.' });
+    }
+
+    req.pageClientUser = {
+        id: client.id,
+        email: client.email,
+    };
+    return next();
+});
+
 function requirePermissions(...permissions) {
     return (req, res, next) => {
         const granted = req.adminUser?.permissions || [];
@@ -105,6 +143,7 @@ function requirePermissions(...permissions) {
 module.exports = {
     asyncHandler,
     authenticate,
+    authenticatePageClient,
     cors,
     requirePermissions,
     requireSameOrigin,

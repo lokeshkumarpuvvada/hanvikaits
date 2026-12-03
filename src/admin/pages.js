@@ -14,6 +14,24 @@ function text(value, label, maximumLength, allowEmpty) {
 }
 
 const reservedSubdomains = new Set(['admin', 'api', 'mail', 'www']);
+const pageTypes = new Set(['main', 'standalone']);
+const headerTemplates = new Set(['minimal', 'navigation', 'centered']);
+const footerTemplates = new Set(['minimal', 'contact', 'links']);
+
+function isSafePageUrl(url) {
+    const isInternal = url.startsWith('/')
+        && !url.startsWith('//')
+        && !url.includes('\\')
+        && !/[\u0000-\u001f\u007f]/.test(url);
+    if (isInternal) return true;
+
+    try {
+        const parsed = new URL(url);
+        return parsed.protocol === 'https:' && !parsed.username && !parsed.password;
+    } catch {
+        return false;
+    }
+}
 
 function getCustomDomain() {
     const configuredDomain = process.env.CUSTOM_DOMAIN;
@@ -46,12 +64,64 @@ function getPageSubdomain(hostname, customDomain = getCustomDomain()) {
     return subdomain;
 }
 
+function sanitizePageLayout(input, title) {
+    if (input !== undefined && input !== null
+        && (typeof input !== 'object' || Array.isArray(input))) {
+        throw invalid('Page header and footer settings must be a JSON object.');
+    }
+    const source = input || {};
+    const headerTemplate = source.headerTemplate === undefined ? 'minimal' : source.headerTemplate;
+    const footerTemplate = source.footerTemplate === undefined ? 'minimal' : source.footerTemplate;
+    if (!headerTemplates.has(headerTemplate)) {
+        throw invalid('Choose a supported standalone page header template.');
+    }
+    if (!footerTemplates.has(footerTemplate)) {
+        throw invalid('Choose a supported standalone page footer template.');
+    }
+
+    const layout = {
+        headerTemplate,
+        footerTemplate,
+        brandName: source.brandName === undefined || source.brandName === ''
+            ? title
+            : text(source.brandName, 'Page brand name', 120),
+        tagline: source.tagline === undefined
+            ? ''
+            : text(source.tagline, 'Header tagline', 160, true),
+        footerText: source.footerText === undefined
+            ? ''
+            : text(source.footerText, 'Footer text', 500, true),
+        footerLinkText: source.footerLinkText === undefined
+            ? ''
+            : text(source.footerLinkText, 'Footer link text', 120, true),
+        footerLinkUrl: source.footerLinkUrl === undefined
+            ? ''
+            : text(source.footerLinkUrl, 'Footer link URL', 2048, true),
+    };
+
+    if (Boolean(layout.footerLinkText) !== Boolean(layout.footerLinkUrl)) {
+        throw invalid('Footer link text and URL must both be provided.');
+    }
+    if (layout.footerLinkUrl && !isSafePageUrl(layout.footerLinkUrl)) {
+        throw invalid('Footer link must use a site path or HTTPS URL.');
+    }
+    if (Buffer.byteLength(JSON.stringify(layout), 'utf8') > 12000) {
+        throw invalid('Page header and footer settings are too large.');
+    }
+    return layout;
+}
+
 function sanitizePage(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) {
         throw invalid('Page must be a JSON object.');
     }
 
     const title = text(input.title, 'Page title', 120);
+    const pageType = input.pageType === undefined ? 'main' : input.pageType;
+    if (!pageTypes.has(pageType)) {
+        throw invalid('Page type must be main or standalone.');
+    }
+    const layout = sanitizePageLayout(input.layout, title);
     const slug = text(input.slug, 'Page URL', 80).toLowerCase();
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
         throw invalid('Page URL must use lowercase letters, numbers, and single hyphens.');
@@ -110,18 +180,7 @@ function sanitizePage(input) {
         if (block.type === 'link') {
             const label = text(block.text, `Link ${index + 1} label`, 120);
             const url = text(block.url, `Link ${index + 1} URL`, 2048);
-            const isInternal = url.startsWith('/')
-                && !url.startsWith('//')
-                && !url.includes('\\')
-                && !/[\u0000-\u001f\u007f]/.test(url);
-            let isHttps = false;
-            try {
-                const parsed = new URL(url);
-                isHttps = parsed.protocol === 'https:' && !parsed.username && !parsed.password;
-            } catch {
-                isHttps = false;
-            }
-            if (!isInternal && !isHttps) {
+            if (!isSafePageUrl(url)) {
                 throw invalid(`Link ${index + 1} must use a site path or HTTPS URL.`);
             }
             return { type: 'link', text: label, url };
@@ -137,6 +196,8 @@ function sanitizePage(input) {
         title,
         slug,
         subdomain,
+        pageType,
+        layout,
         navLabel: text(input.navLabel, 'Navigation label', 50, true),
         blocks,
         status: input.status || 'draft',

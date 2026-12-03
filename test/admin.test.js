@@ -8,13 +8,18 @@ const createApp = require('../src/app');
 const { buildPgDumpConfig, streamPgDump } = require('../src/admin/backup');
 const { sanitizeContent, sanitizeHomeSectionOrder, sanitizeHomeSectionVisibility } = require('../src/admin/content');
 const { getCustomDomain, getPageSubdomain, sanitizePage, sanitizeTheme } = require('../src/admin/pages');
+const { sanitizeClientPageRevision } = require('../src/admin/page-client');
 const { normalizeWorkflowInput, reviewPage } = require('../src/admin/workflows');
 const { getPool } = require('../src/admin/database');
 const { getMailConfig, sendLoginCode } = require('../src/admin/mailer');
 const {
+    COOKIE_NAME,
+    PAGE_CLIENT_COOKIE_NAME,
     generateLoginCode,
     hashLoginCode,
     hashPassword,
+    setAuthCookie,
+    setPageClientAuthCookie,
     verifyPassword,
 } = require('../src/admin/security');
 const siteData = require('../src/data/siteData');
@@ -209,6 +214,52 @@ test('database backup endpoint rejects cross-origin and unauthenticated requests
     assert.equal(unauthenticatedResponse.status, 401);
 });
 
+test('page client sessions use a separate cookie and cannot authenticate as admins', async (t) => {
+    const previousOrigin = process.env.ADMIN_ORIGIN;
+    const previousSecret = process.env.JWT_SECRET;
+    process.env.ADMIN_ORIGIN = 'http://localhost:3001';
+    process.env.JWT_SECRET = 'test-secret-with-more-than-thirty-two-bytes';
+
+    const server = createApp().listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    t.after(async () => {
+        await new Promise((resolve, reject) => {
+            server.close((error) => error ? reject(error) : resolve());
+            server.closeAllConnections();
+        });
+        if (previousOrigin === undefined) delete process.env.ADMIN_ORIGIN;
+        else process.env.ADMIN_ORIGIN = previousOrigin;
+        if (previousSecret === undefined) delete process.env.JWT_SECRET;
+        else process.env.JWT_SECRET = previousSecret;
+    });
+
+    const makeCookie = (setCookie) => {
+        const cookie = {};
+        setCookie({
+            cookie: (name, value, options) => Object.assign(cookie, { name, value, options }),
+        }, '00000000-0000-4000-8000-000000000001');
+        return cookie;
+    };
+    const adminCookie = makeCookie(setAuthCookie);
+    const clientCookie = makeCookie(setPageClientAuthCookie);
+    assert.notEqual(COOKIE_NAME, PAGE_CLIENT_COOKIE_NAME);
+    assert.equal(adminCookie.name, COOKIE_NAME);
+    assert.equal(adminCookie.options.path, '/api/admin');
+    assert.equal(clientCookie.name, PAGE_CLIENT_COOKIE_NAME);
+    assert.equal(clientCookie.options.path, '/api/admin/client');
+
+    const baseUrl = `http://127.0.0.1:${server.address().port}/api/admin`;
+    const clientWithAdminToken = await fetch(`${baseUrl}/client/pages`, {
+        headers: { Cookie: `${adminCookie.name}=${adminCookie.value}` },
+    });
+    assert.equal(clientWithAdminToken.status, 401);
+
+    const adminWithClientToken = await fetch(`${baseUrl}/auth/me`, {
+        headers: { Cookie: `${clientCookie.name}=${clientCookie.value}` },
+    });
+    assert.equal(adminWithClientToken.status, 401);
+});
+
 test('content updates support approved fields and preserve structural data', () => {
     const input = {
         site: { ...siteData.site, name: 'Hanvika Admin Update', phone: '+91 98851 38489' },
@@ -381,6 +432,8 @@ test('page content accepts only safe, bounded structured blocks and links', () =
 
     assert.equal(page.status, 'published');
     assert.equal(page.subdomain, 'services');
+    assert.equal(page.pageType, 'main');
+    assert.equal(page.layout.brandName, 'Support');
     assert.equal(sanitizePage({ ...page, subdomain: undefined }).subdomain, null);
     assert.equal(page.blocks[1].text, '<script>not executable</script>');
     assert.equal(Object.hasOwn(page, 'ignored'), false);
@@ -416,6 +469,61 @@ test('page content accepts only safe, bounded structured blocks and links', () =
         navLabel: '',
         blocks: [{ type: 'paragraph', text: 'text' }],
     }), /one DNS label/i);
+    const standalone = sanitizePage({
+        ...page,
+        pageType: 'standalone',
+        layout: {
+            headerTemplate: 'navigation',
+            footerTemplate: 'contact',
+            brandName: 'Support Team',
+            footerLinkText: 'Contact',
+            footerLinkUrl: 'https://example.test/contact',
+        },
+    });
+    assert.equal(standalone.pageType, 'standalone');
+    assert.equal(standalone.layout.brandName, 'Support Team');
+    assert.throws(() => sanitizePage({
+        ...page,
+        pageType: 'unknown',
+    }), /Page type must be main or standalone/i);
+    assert.throws(() => sanitizePage({
+        ...page,
+        pageType: 'standalone',
+        layout: {
+            footerTemplate: 'contact',
+            footerLinkText: 'Contact',
+            footerLinkUrl: 'javascript:alert(1)',
+        },
+    }), /Footer link must use a site path or HTTPS URL/i);
+});
+
+test('page client revisions can change only the fields explicitly assigned', () => {
+    const current = sanitizePage({
+        title: 'Client page',
+        slug: 'client-page',
+        navLabel: '',
+        pageType: 'standalone',
+        layout: { brandName: 'Client brand' },
+        status: 'published',
+        blocks: [{ type: 'paragraph', text: 'Original copy' }],
+    });
+
+    const contentOnly = sanitizeClientPageRevision(current, {
+        blocks: [{ type: 'paragraph', text: 'Updated copy' }],
+    }, { editContent: true, editLayout: false, editIdentity: false });
+    assert.equal(contentOnly.blocks[0].text, 'Updated copy');
+    assert.equal(contentOnly.title, current.title);
+    assert.throws(() => sanitizeClientPageRevision(current, {
+        title: 'Unauthorized title',
+    }, { editContent: true, editLayout: false, editIdentity: false }), /fields assigned/i);
+    assert.throws(() => sanitizeClientPageRevision(current, {
+        status: 'draft',
+    }, { editContent: true, editLayout: true, editIdentity: true }), /fields assigned/i);
+
+    const layoutOnly = sanitizeClientPageRevision(current, {
+        layout: { ...current.layout, brandName: 'Updated brand' },
+    }, { editContent: false, editLayout: true, editIdentity: false });
+    assert.equal(layoutOnly.layout.brandName, 'Updated brand');
 });
 
 test('page subdomains only resolve under the configured custom domain', () => {
