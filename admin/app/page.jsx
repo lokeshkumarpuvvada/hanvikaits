@@ -2292,7 +2292,7 @@ function UserManager({ user, onUserRefresh, setError, setNotice }) {
             const changes = selectedAccess === 'disabled'
                 ? { active: false }
                 : { active: true, role: selectedAccess };
-            await apiRequest(`/users/${user.id}`, {
+            const result = await apiRequest(`/users/${user.id}`, {
                 method: 'PATCH',
                 body: JSON.stringify(changes),
             });
@@ -2301,10 +2301,18 @@ function UserManager({ user, onUserRefresh, setError, setNotice }) {
                 delete next[user.id];
                 return next;
             });
-            setNotice(selectedAccess === 'disabled'
-                ? 'Team member access disabled.'
-                : 'Team member role updated.');
             await loadUsers();
+            if (selectedAccess === 'disabled') {
+                setNotice('Team member access disabled.');
+            } else if (result.verificationEmailStatus === 'sent') {
+                setNotice('Team member role updated. A verification code was sent to their email.');
+            } else if (result.verificationEmailStatus === 'rate_limited') {
+                setError('Team member role was saved, but the verification-code limit was reached. Wait 15 minutes before requesting another code.');
+            } else if (result.verificationEmailStatus === 'failed') {
+                setError('Team member role was saved, but the verification email could not be sent. Check the email provider logs or try again later.');
+            } else {
+                setNotice('Team member role updated.');
+            }
         } catch (requestError) {
             setError(requestError.message);
         } finally {
@@ -2364,7 +2372,7 @@ function UserManager({ user, onUserRefresh, setError, setNotice }) {
                                 <tr key={account.id}>
                                     <td><span className="table-avatar">{account.email.slice(0, 1).toUpperCase()}</span>{account.email}</td>
                                     <td><span className={`role-pill small ${account.role}`}>{roles.find((role) => role.name === account.role)?.label || formatRoleName(account.role)}</span></td>
-                                    <td><span className={`account-status ${account.active && (!account.emailVerificationRequired || account.emailVerifiedAt) ? '' : 'inactive'}`}><i />{!account.active ? 'Disabled' : (account.emailVerificationRequired && !account.emailVerifiedAt ? 'Verify email' : 'Active')}</span></td>
+                                    <td><span className={`account-status ${account.active && account.emailVerifiedAt ? '' : 'inactive'}`}><i />{!account.active ? 'Disabled' : (account.emailVerifiedAt ? 'Active' : 'Verify email')}</span></td>
                                     <td>
                                         <div className="page-row-actions">
                                             <select

@@ -1495,7 +1495,17 @@ router.patch('/users/:id', authenticate, requirePermissions('users.manage'), asy
         return result.rows[0];
     });
 
-    res.json({ user: updated });
+    let verificationEmailStatus = null;
+    if (updated.active && !updated.email_verified_at) {
+        try {
+            verificationEmailStatus = await sendAdminLoginCode(pool, updated) ? 'sent' : 'rate_limited';
+        } catch (error) {
+            console.error('Team member role was saved but verification email delivery failed:', error);
+            verificationEmailStatus = 'failed';
+        }
+    }
+
+    res.json({ user: updated, verificationEmailStatus });
 }));
 
 router.delete('/users/:id', authenticate, requirePermissions('users.manage'), asyncHandler(async (req, res) => {

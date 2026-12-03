@@ -208,6 +208,10 @@ must remain available and keep its existing Render address.
   only `super_admin`, `admin`, `editor`, and `viewer` roles with no permissions
   beyond their built-in role grants are added to the client portal whitelist.
   Custom roles and roles with additional grants are excluded.
+- Saving an active team account with an unverified email requests a fresh
+  verification code. The Admin UI reports whether delivery succeeded, was
+  rate-limited, or failed; the role save remains committed if email delivery
+  fails.
 - Approved team roles see every non-archived page without per-page setup.
   `pages.view` grants read-only access; `pages.edit` enables the client
   submission fields. Client submissions still require approval and do not

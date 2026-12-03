@@ -354,8 +354,14 @@ test('new team members verify email before role-based client OTP access', async 
     });
     assert.equal(unverifiedClientOtp.status, 202);
     assert.equal(sentMessages.length, 1);
-    const verificationCode = sentMessages[0].text.match(/\b(\d{6})\b/)[1];
-    assert.equal(adminOtps[0].code_hash, hashLoginCode(memberId, verificationCode));
+
+    const changedRole = await request(`/users/${memberId}`, { role: 'viewer' }, token, 'PATCH');
+    assert.equal(changedRole.status, 200, await changedRole.clone().text());
+    assert.equal((await changedRole.json()).verificationEmailStatus, 'sent');
+    assert.equal(sentMessages.length, 2);
+    assert.equal(pageClients.size, 0);
+    const verificationCode = sentMessages[1].text.match(/\b(\d{6})\b/)[1];
+    assert.equal(adminOtps[1].code_hash, hashLoginCode(memberId, verificationCode));
 
     const verified = await request('/auth/verify-code', {
         email: 'member@example.test',
@@ -363,10 +369,6 @@ test('new team members verify email before role-based client OTP access', async 
     }, '');
     assert.equal(verified.status, 200);
     assert.ok(users.get(memberId).email_verified_at);
-    assert.equal(pageClients.size, 0);
-
-    const changedRole = await request(`/users/${memberId}`, { role: 'viewer' }, token, 'PATCH');
-    assert.equal(changedRole.status, 200, await changedRole.clone().text());
     assert.equal(pageClients.size, 1);
     assert.equal(pageClients.get('member@example.test').admin_user_id, memberId);
 
@@ -376,8 +378,8 @@ test('new team members verify email before role-based client OTP access', async 
         body: JSON.stringify({ email: 'member@example.test' }),
     });
     assert.equal(clientCodeRequest.status, 202);
-    assert.equal(sentMessages.length, 2);
-    const clientCode = sentMessages[1].text.match(/\b(\d{6})\b/)[1];
+    assert.equal(sentMessages.length, 3);
+    const clientCode = sentMessages[2].text.match(/\b(\d{6})\b/)[1];
 
     const clientLogin = await fetch(`${baseUrl}/client/auth/verify-code`, {
         method: 'POST',
