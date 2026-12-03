@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiDownload, apiRequest } from './lib/api';
 import { applyAdminTheme, DEFAULT_ADMIN_THEME, normalizeAdminTheme } from './theme.mjs';
@@ -1821,7 +1822,7 @@ function PageClientAccessManager({ pages, setError, setNotice }) {
     return (
         <section className="card page-client-access-card">
             <div className="card-heading"><div><span className="card-eyebrow">CLIENT PAGE USERS</span><h2>Create a separate client login</h2></div><span className="card-period">{clients.length} clients</span></div>
-            <p className="bilingual-help">Client accounts use the existing email-code delivery but a separate login, cookie, and client-only page portal. Share <code>/admin/client</code> in production or <code>http://localhost:3001/client</code> locally. Assign exact pages and edit options; changes wait for your approval.</p>
+            <p className="bilingual-help">Client accounts use the existing email-code delivery but a separate login, cookie, and client-only page portal. Share the <Link href="/client" target="_blank" rel="noreferrer">client login page</Link> with invited users (<code>/admin/client</code> in production or <code>http://localhost:3001/client</code> locally). Assign exact pages and edit options; changes wait for your approval.</p>
             <form onSubmit={saveAccess}>
                 <div className="editor-fields">
                     <label className="field-wide">{editingId ? 'Client email' : 'Client email address'}<input type="email" required maxLength={254} disabled={Boolean(editingId) || saving} value={email} onChange={(event) => setEmail(event.target.value)} /><small>Only this invited email can enter the client page editor.</small></label>
