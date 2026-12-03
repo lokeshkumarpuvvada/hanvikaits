@@ -45,22 +45,26 @@ must remain available and keep its existing Render address.
   The Render website startup command runs `npm run admin:migrate` before
   starting the application.
 
-## Current work handoff — 2026-12-03
+## Current work handoff — 2026-12-04
 
 - **Uptime monitor:** The target list shows concise LIVE/DOWN status. Its
   implementation was pushed to `main`; Render deployment was not confirmed.
-- **Pages enhancement:** The Admin has manual page starters (landing, service,
-  information, contact, FAQ, and blank) plus a public-site reader that extracts
-  page titles/headings, creates original content, and publishes immediately.
-  Both flows ask whether a page belongs to the main website or is standalone.
-  Standalone pages have independent header/footer templates. Admins can create
-  separate page-client accounts, grant page/field access, and approve edits
-  before they go live.
+- **Pages and client portal:** The Admin has manual page starters (landing,
+  service, information, contact, FAQ, and blank) plus a public-site reader that
+  extracts page titles/headings and creates original content. Both flows ask
+  whether a page belongs to the main website or is standalone. Standalone pages
+  have independent header/footer templates. Admins can create separate
+  email-code client accounts, assign pages and edit permissions, and approve
+  changes before they go live.
 - **Validation:** `npm run check` passes (57 tests) and `npm run admin:build`
-  passes. The client editor is a separate Next.js route; live account and
-  database migration smoke tests are still pending.
-- **Not done:** The Pages enhancement is local and has not been pushed or
-  deployed. Production deployment of the Uptime update is also unconfirmed.
+  passes. The production `/admin/client` route was checked and displays the
+  client email-code sign-in form. The unauthenticated client session endpoint
+  responds with the expected 401.
+- **Remaining verification:** A complete client invitation, OTP delivery,
+  assigned-page edit, and admin approval flow has not been exercised with a
+  real invited email. The Render dashboard was not available to confirm the
+  exact deployed commit. Production deployment of the Uptime update is also
+  unconfirmed.
 - Update this handoff block when implementation or verification reaches the
   next milestone.
 - **CMS scope:** business/SEO details, phone and WhatsApp numbers, service
