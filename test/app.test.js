@@ -108,6 +108,8 @@ test('renders the website, serves public assets, and exposes health and 404 rout
     assert.doesNotMatch(html, /data-home-section="services"/);
     assert.match(html, new RegExp(site.phone.replace(/[+]/g, '\\+')));
     assert.match(html, /href="\/site-theme\.css"/);
+    assert.match(html, /rel="manifest" href="\/manifest\.webmanifest"/);
+    assert.match(html, /rel="apple-touch-icon" href="\/images\/icon-192\.png"/);
     const cssAsset = html.match(/href="\/css\/site\.css\?v=([a-f0-9]{12})"/);
     const jsAsset = html.match(/src="\/js\/site\.js\?v=([a-f0-9]{12})"/);
     assert.ok(cssAsset, 'Expected a versioned stylesheet URL');
@@ -203,6 +205,10 @@ test('renders the website, serves public assets, and exposes health and 404 rout
         '/css/site.css',
         '/js/site.js',
         '/images/Logo.gif',
+        '/images/icon-192.png',
+        '/images/icon-512.png',
+        '/manifest.webmanifest',
+        '/sw.js',
         '/robots.txt',
         '/sitemap.xml',
         '/BingSiteAuth.xml',
@@ -213,6 +219,20 @@ test('renders the website, serves public assets, and exposes health and 404 rout
     assetResponses.forEach((response, index) => {
         assert.equal(response.status, 200, `Expected ${assets[index]} to be served`);
     });
+
+    const manifestResponse = await fetch(`${baseUrl}/manifest.webmanifest`);
+    const manifest = await manifestResponse.json();
+    assert.equal(manifestResponse.status, 200);
+    assert.equal(manifest.name, siteData.site.name);
+    assert.equal(manifest.start_url, '/');
+    assert.deepEqual(manifest.icons.map((icon) => icon.sizes), ['192x192', '512x512']);
+
+    const serviceWorkerResponse = await fetch(`${baseUrl}/sw.js`);
+    const serviceWorker = await serviceWorkerResponse.text();
+    assert.equal(serviceWorkerResponse.status, 200);
+    assert.match(serviceWorker, /addEventListener\('fetch'/);
+    const siteScript = await (await fetch(`${baseUrl}/js/site.js`)).text();
+    assert.match(siteScript, /serviceWorker\.register\('\/sw\.js'\)/);
 
     const healthResponse = await fetch(`${baseUrl}/healthz`);
     assert.equal(healthResponse.status, 200);

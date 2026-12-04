@@ -68,3 +68,11 @@ Dependabot configuration.
 - `src/data` — business details, services, and estimator values
 - `views` — EJS pages and shared website layout
 - `public` — CSS, JavaScript, images, and site metadata
+
+## Mobile home-screen shortcut
+
+On a supported mobile browser, open the HTTPS website and choose **Add to Home
+Screen** or **Install app** from the browser menu. The shortcut uses the site
+manifest and Hanvika icon; the service worker keeps the public home page and
+site assets available when offline. This does not create a separately signed
+Android application.

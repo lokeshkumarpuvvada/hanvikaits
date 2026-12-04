@@ -1,4 +1,11 @@
 (() => {
+    if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+            navigator.serviceWorker.register('/sw.js')
+                .catch((error) => console.error('Service worker registration failed:', error));
+        });
+    }
+
     const menuToggle = document.querySelector('[data-menu-toggle]');
     const mobileMenu = document.getElementById('mobile-menu');
 

@@ -7,6 +7,8 @@
     <meta name="description" content="<%= typeof pageDescription === 'string' ? pageDescription : site.description %>">
     <link rel="canonical" href="<%= typeof canonicalUrl === 'string' ? canonicalUrl : `${site.baseUrl}/` %>">
     <link rel="icon" type="image/gif" href="/images/Logo.gif">
+    <link rel="apple-touch-icon" href="/images/icon-192.png">
+    <link rel="manifest" href="/manifest.webmanifest">
     <link rel="stylesheet" href="/css/site.css?v=<%= assetsVersion %>">
     <link rel="stylesheet" href="/site-theme.css">
     <title><%= pageTitle %></title>
