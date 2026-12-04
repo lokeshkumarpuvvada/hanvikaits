@@ -59,8 +59,10 @@ must remain available and keep its existing Render address.
 - **Sign-in:** Team members can use a one-time email code. The sole protected
   Super Admin uses a one-time email code followed by a six-digit code from a
   phone authenticator app. The Super Admin email is read by the API from
-  `ADMIN_SUPER_ADMIN_EMAIL`, not embedded in the client bundle. Client Portal
-  sign-in uses separate one-time email links.
+  `ADMIN_SUPER_ADMIN_EMAIL`, not embedded in the client bundle. Other Admin
+  users cannot see the protected account in team or page-client listings, or
+  see its email in security logs. Client Portal sign-in uses separate
+  one-time email links.
   Existing password hashes and account data are preserved; password-like
   columns are excluded from Admin database-resource displays.
 - **Validation:** Run `npm test` and `npm run admin:build` before release, then

@@ -85,6 +85,10 @@ const router = express.Router();
 const maxCodeAttempts = 5;
 let backupInProgress = false;
 const pageFilePackagesInProgress = new Set();
+function canViewProtectedSuperAdminAccount(user, protectedEmail) {
+    return user.role === 'super_admin' && user.email.toLowerCase() === protectedEmail;
+}
+
 const otpRequestLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 5,
@@ -1720,6 +1724,8 @@ router.put('/content', authenticate, requirePermissions('content.edit'), asyncHa
 }));
 
 router.get('/page-clients', authenticate, requirePermissions('users.manage'), asyncHandler(async (req, res) => {
+    const protectedEmail = getProtectedSuperAdminEmail();
+    const canViewProtectedAccount = canViewProtectedSuperAdminAccount(req.adminUser, protectedEmail);
     const result = await getPool().query(
         `SELECT clients.id, clients.email, clients.active,
                 clients.admin_user_id AS "adminUserId",
@@ -1736,7 +1742,12 @@ router.get('/page-clients', authenticate, requirePermissions('users.manage'), as
          LEFT JOIN admin_roles roles ON roles.name = admins.role
          LEFT JOIN page_client_access access ON access.client_id = clients.id
          LEFT JOIN site_pages pages ON pages.id = access.page_id
+         WHERE $1::boolean OR (
+             admins.role IS DISTINCT FROM 'super_admin'
+             AND LOWER(clients.email) <> $2
+         )
          ORDER BY clients.created_at ASC, pages.title ASC`,
+        [canViewProtectedAccount, protectedEmail],
     );
     const clients = new Map();
     for (const row of result.rows) {
@@ -2395,23 +2406,46 @@ router.post('/pages/:id/restore', authenticate, requirePermissions('pages.publis
 }));
 
 router.get('/logs', authenticate, requirePermissions('logs.view'), asyncHandler(async (req, res) => {
+    const protectedEmail = getProtectedSuperAdminEmail();
+    const canViewProtectedAccount = canViewProtectedSuperAdminAccount(req.adminUser, protectedEmail);
     const result = await getPool().query(
         `SELECT logs.id, logs.event, logs.details, logs.created_at,
-                users.email AS actor_email
+                CASE WHEN $1::boolean OR (
+                    users.role IS DISTINCT FROM 'super_admin'
+                    AND LOWER(users.email) <> $2
+                ) THEN users.email ELSE NULL END AS actor_email
          FROM security_logs AS logs
          LEFT JOIN admin_users AS users ON users.id = logs.actor_id
          ORDER BY logs.created_at DESC
          LIMIT 100`,
+        [canViewProtectedAccount, protectedEmail],
     );
-    res.json({ logs: result.rows });
+    const logs = result.rows.map((log) => {
+        const details = log.details;
+        if (canViewProtectedAccount || !details || typeof details !== 'object'
+            || Array.isArray(details)
+            || typeof details.email !== 'string'
+            || details.email.toLowerCase() !== protectedEmail) {
+            return log;
+        }
+        return { ...log, details: { ...details, email: '[redacted]' } };
+    });
+    res.json({ logs });
 }));
 
 router.get('/users', authenticate, requirePermissions('users.manage'), asyncHandler(async (req, res) => {
+    const protectedEmail = getProtectedSuperAdminEmail();
+    const canViewProtectedAccount = canViewProtectedSuperAdminAccount(req.adminUser, protectedEmail);
     const result = await getPool().query(
         `SELECT id, email, role, active, email_verified_at AS "emailVerifiedAt",
                 email_verification_required AS "emailVerificationRequired", created_at
          FROM admin_users
+         WHERE $1::boolean OR (
+             role IS DISTINCT FROM 'super_admin'
+             AND LOWER(email) <> $2
+         )
          ORDER BY created_at ASC`,
+        [canViewProtectedAccount, protectedEmail],
     );
     res.json({ users: result.rows });
 }));
