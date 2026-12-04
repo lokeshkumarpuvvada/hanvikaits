@@ -5,6 +5,7 @@ const PERMISSION_CATALOG = [
     { id: 'pages.view', label: 'View pages' },
     { id: 'pages.edit', label: 'Create and edit pages' },
     { id: 'pages.publish', label: 'Publish, archive, and restore pages' },
+    { id: 'pages.files.manage', label: 'Upload, download, and manage page files' },
     { id: 'resources.view', label: 'View database resources' },
     { id: 'resources.edit', label: 'Edit database resources' },
     { id: 'logs.view', label: 'View security logs' },

@@ -15,6 +15,16 @@ const {
 } = require('./mailer');
 const { getCustomDomain, sanitizePage, sanitizeTheme } = require('./pages');
 const { createPageFromReference } = require('./page-import');
+const {
+    createPageFileSlug,
+    handlePageFileUpload,
+    MAX_PAGE_FILES_PER_PAGE,
+    MAX_PAGE_PACKAGE_BYTES,
+    normalizePageFileName,
+    removePageFile,
+    streamPageFile,
+    streamPageFilePackage,
+} = require('./page-files');
 const pageClientRoutes = require('./page-client-routes');
 const {
     checkAndSaveUptimeTarget,
@@ -65,6 +75,7 @@ const {
 const router = express.Router();
 const maxCodeAttempts = 5;
 let backupInProgress = false;
+const pageFilePackagesInProgress = new Set();
 const otpRequestLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 5,
@@ -115,6 +126,23 @@ const accountSecurityLimiter = rateLimit({
     message: { error: 'Too many account security changes. Try again in 15 minutes.' },
 });
 const isUuid = (value) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+const isPageFileSlug = (value) => /^[a-z0-9]+(?:-[a-z0-9]+)*-[a-f0-9]{16}$/i.test(value);
+
+const loadActivePageForFiles = asyncHandler(async (req, res, next) => {
+    if (!isUuid(req.params.id)) {
+        return res.status(400).json({ error: 'Page ID is invalid.' });
+    }
+    const result = await getPool().query(
+        'SELECT id, slug, title, status FROM site_pages WHERE id = $1',
+        [req.params.id],
+    );
+    const page = result.rows[0];
+    if (!page || page.status === 'archived') {
+        return res.status(404).json({ error: 'Page not found or archived.' });
+    }
+    req.pageFilePage = page;
+    return next();
+});
 
 function pageClientError(message, status = 400) {
     const error = new Error(message);
@@ -1528,7 +1556,175 @@ router.post('/page-client-edits/:id/review', authenticate, requirePermissions('p
     }
 }));
 
-router.get('/pages', authenticate, requirePermissions('pages.view'), asyncHandler(async (req, res) => {
+router.get('/pages/:id/files', authenticate, requirePermissions('pages.files.manage'), loadActivePageForFiles, asyncHandler(async (req, res) => {
+    const result = await getPool().query(
+        `SELECT id, slug, original_name AS "originalName",
+                content_type AS "contentType", size_bytes::text AS "sizeBytes",
+                created_at AS "createdAt"
+         FROM page_files
+         WHERE page_id = $1
+         ORDER BY created_at DESC, id DESC`,
+        [req.pageFilePage.id],
+    );
+    res.json({ files: result.rows });
+}));
+
+router.post('/pages/:id/files', authenticate, requirePermissions('pages.files.manage'), loadActivePageForFiles, handlePageFileUpload, asyncHandler(async (req, res) => {
+    if (!req.file) {
+        return res.status(400).json({ error: 'Choose a file to upload.' });
+    }
+
+    try {
+        const pool = getPool();
+        const insertedFile = await withTransaction(pool, async (client) => {
+            const activePage = await client.query(
+                `SELECT id FROM site_pages
+                 WHERE id = $1 AND status <> 'archived'
+                 FOR UPDATE`,
+                [req.pageFilePage.id],
+            );
+            if (!activePage.rows[0]) return { missing: true };
+
+            const countResult = await client.query(
+                'SELECT COUNT(*)::int AS count FROM page_files WHERE page_id = $1',
+                [req.pageFilePage.id],
+            );
+            if (countResult.rows[0].count >= MAX_PAGE_FILES_PER_PAGE) return null;
+
+            const originalName = normalizePageFileName(req.file.originalname);
+            const contentType = typeof req.file.mimetype === 'string' && req.file.mimetype.length <= 120
+                ? req.file.mimetype
+                : 'application/octet-stream';
+            const result = await client.query(
+                `INSERT INTO page_files
+                     (page_id, slug, original_name, storage_key, content_type, size_bytes, uploaded_by)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)
+                 RETURNING id, slug, original_name AS "originalName",
+                           content_type AS "contentType", size_bytes::text AS "sizeBytes",
+                           created_at AS "createdAt"`,
+                [
+                    req.pageFilePage.id,
+                    createPageFileSlug(originalName),
+                    originalName,
+                    req.file.filename,
+                    contentType,
+                    req.file.size,
+                    req.adminUser.id,
+                ],
+            );
+            return result.rows[0];
+        });
+
+        if (insertedFile === null) {
+            await removePageFile(req.file.filename);
+            return res.status(409).json({ error: 'This page already has the maximum of 100 files.' });
+        }
+        if (insertedFile.missing) {
+            await removePageFile(req.file.filename);
+            return res.status(404).json({ error: 'Page not found or is no longer active.' });
+        }
+        return res.status(201).json({ file: insertedFile });
+    } catch (error) {
+        try {
+            await removePageFile(req.file.filename);
+        } catch (cleanupError) {
+            console.error('Uploaded page file could not be removed after a database error:', cleanupError);
+        }
+        throw error;
+    }
+}));
+
+router.get('/pages/:id/files/package', authenticate, requirePermissions('pages.files.manage'), loadActivePageForFiles, asyncHandler(async (req, res) => {
+    const pageId = req.pageFilePage.id;
+    if (pageFilePackagesInProgress.has(pageId)) {
+        return res.status(409).json({ error: 'A file package for this page is already being downloaded.' });
+    }
+    pageFilePackagesInProgress.add(pageId);
+
+    try {
+        const pool = getPool();
+        const result = await pool.query(
+            `SELECT id, slug, original_name AS "originalName",
+                    storage_key AS "storageKey", size_bytes::text AS "sizeBytes"
+             FROM page_files
+             WHERE page_id = $1
+             ORDER BY original_name ASC, id ASC`,
+            [pageId],
+        );
+        const files = result.rows;
+        if (files.length === 0) {
+            return res.status(404).json({ error: 'There are no files to package for this page.' });
+        }
+
+        const totalBytes = files.reduce((total, file) => total + Number(file.sizeBytes), 0);
+        if (!Number.isSafeInteger(totalBytes) || totalBytes > MAX_PAGE_PACKAGE_BYTES) {
+            return res.status(413).json({ error: 'Page files exceed the 100 MB package limit.' });
+        }
+
+        await streamPageFilePackage(res, req.pageFilePage.slug, files);
+
+        const removedIds = [];
+        const cleanupFailures = [];
+        for (const file of files) {
+            try {
+                await removePageFile(file.storageKey);
+                removedIds.push(file.id);
+            } catch (error) {
+                cleanupFailures.push({ id: file.id, error });
+                console.error('A page file could not be removed after package download:', {
+                    pageId,
+                    fileId: file.id,
+                    error,
+                });
+            }
+        }
+
+        if (removedIds.length > 0) {
+            await withTransaction(pool, async (client) => {
+                const deleted = await client.query(
+                    `DELETE FROM page_files
+                     WHERE page_id = $1 AND id = ANY($2::uuid[])
+                     RETURNING id`,
+                    [pageId, removedIds],
+                );
+                if (deleted.rows.length !== removedIds.length) {
+                    throw new Error('Page file records could not all be removed after package download.');
+                }
+                await writeAuditLog(client, req.adminUser.id, 'page.files.package_downloaded', {
+                    pageId,
+                    fileIds: removedIds,
+                });
+            });
+        }
+
+        if (cleanupFailures.length > 0) {
+            const error = new Error('The package was sent, but some server files could not be removed.');
+            error.status = 500;
+            throw error;
+        }
+    } finally {
+        pageFilePackagesInProgress.delete(pageId);
+    }
+}));
+
+router.get('/page-files/:slug', authenticate, requirePermissions('pages.files.manage'), asyncHandler(async (req, res) => {
+    if (!isPageFileSlug(req.params.slug)) {
+        return res.status(400).json({ error: 'File URL slug is invalid.' });
+    }
+    const result = await getPool().query(
+        `SELECT files.slug, files.storage_key AS "storageKey"
+         FROM page_files AS files
+         JOIN site_pages AS pages ON pages.id = files.page_id
+         WHERE files.slug = $1 AND pages.status <> 'archived'`,
+        [req.params.slug],
+    );
+    if (!result.rows[0]) {
+        return res.status(404).json({ error: 'Page file not found.' });
+    }
+    await streamPageFile(res, result.rows[0]);
+}));
+
+router.get('/pages', authenticate, requirePermissions('pages.view', 'pages.files.manage'), asyncHandler(async (req, res) => {
     const result = await getPool().query(
         `SELECT id, slug, subdomain, title, nav_label AS "navLabel", page_type AS "pageType", status, created_at, updated_at
          FROM site_pages

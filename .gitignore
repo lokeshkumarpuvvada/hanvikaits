@@ -6,3 +6,4 @@ admin/.next/
 .env.*
 !.env.example
 npm-debug.log*
+storage/page-files/

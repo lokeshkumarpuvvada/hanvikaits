@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../lib/api';
+import PageFilesPortal from '../page-files';
 
 function ClientLogin({ initialError = '' }) {
     const [email, setEmail] = useState('');
@@ -186,6 +187,7 @@ export default function ClientPortal() {
     const [user, setUser] = useState(null);
     const [pages, setPages] = useState([]);
     const [page, setPage] = useState(null);
+    const [filePortalPage, setFilePortalPage] = useState(null);
     const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
@@ -213,6 +215,7 @@ export default function ClientPortal() {
     async function openPage(pageId) {
         setError('');
         setNotice('');
+        setFilePortalPage(null);
         try {
             const result = await apiRequest(`/client/pages/${pageId}`);
             setPage(result.page);
@@ -233,6 +236,7 @@ export default function ClientPortal() {
             await apiRequest('/client/auth/logout', { method: 'POST' });
             setUser(null);
             setPage(null);
+            setFilePortalPage(null);
             setPages([]);
             setNotice('');
         } catch (requestError) {
@@ -280,11 +284,22 @@ export default function ClientPortal() {
                                     {item.pendingReview && <span className="pending">Changes awaiting approval</span>}
                                 </div>
                             </div>
-                            <button className="resource-edit-button" type="button" onClick={() => openPage(item.id)}>Open page</button>
+                            <div className="client-page-actions">
+                                <button className="resource-edit-button" type="button" onClick={() => openPage(item.id)}>Open page</button>
+                                {user.canAccessPageFiles && <button className="resource-edit-button" type="button" onClick={() => setFilePortalPage(item)}>Page files</button>}
+                            </div>
                         </article>
                     ))}
                 </section>
             )}
+            {!page && filePortalPage && <PageFilesPortal
+                key={filePortalPage.id}
+                page={filePortalPage}
+                mode="client"
+                setError={setError}
+                setNotice={setNotice}
+                onClose={() => setFilePortalPage(null)}
+            />}
             <footer className="client-portal-footer">Private page editor · Your changes are reviewed before publishing</footer>
         </main>
     );

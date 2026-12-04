@@ -531,6 +531,7 @@ test('new team members verify email before role-based client sign-in links', asy
         body: JSON.stringify({ token: clientLinkToken }),
     });
     assert.equal(clientLogin.status, 200, await clientLogin.clone().text());
+    assert.equal((await clientLogin.clone().json()).user.canAccessPageFiles, false);
     const reusedClientLink = await fetch(`${baseUrl}/client/auth/verify-link`, {
         method: 'POST',
         headers: { Origin: process.env.ADMIN_ORIGIN, 'Content-Type': 'application/json' },
@@ -545,6 +546,10 @@ test('new team members verify email before role-based client sign-in links', asy
     const { pages } = await pageList.json();
     assert.equal(pages.length, 1);
     assert.equal(pages[0].editContent, false);
+    const deniedPageFiles = await fetch(`${baseUrl}/client/pages/${pages[0].id}/files`, {
+        headers: { Cookie: clientCookie },
+    });
+    assert.equal(deniedPageFiles.status, 403);
 
     const rejectedEdit = await fetch(`${baseUrl}/client/pages/${pages[0].id}/submit`, {
         method: 'POST',

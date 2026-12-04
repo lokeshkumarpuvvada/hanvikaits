@@ -434,6 +434,16 @@ client permissions.
   page contents to external AI providers.
 - Permanent account removal must reject self-removal, protect active
   super-administrator access, and retain audit history.
+- Page file uploads are private server-side files, not public static assets.
+  Admin access requires the `pages.files.manage` Team & roles permission; that
+  permission also allows viewing basic page-list metadata to find files, while
+  reading page content still requires `pages.view`.
+  external clients can only access files for pages assigned to their account.
+  Configure `PAGE_FILES_DIR` on a persistent mounted disk in production
+  because the default storage directory and Render free filesystems are
+  ephemeral. ZIP packaging deletes only the included uploaded files and their
+  metadata after the server finishes sending the archive; this does not prove
+  the recipient saved it and is not forensic secure erasure.
 - Never render admin-authored HTML directly. Validate page blocks and links on
   the server, render text with EJS escaping, and only accept six-digit hex
   values for custom theme colors.
@@ -472,6 +482,13 @@ client permissions.
   colors, and homepage section visibility.
 - `GET /api/admin/pages` — list pages for authenticated users.
 - `GET /api/admin/pages/:id` — read a page for editors and administrators.
+- `GET|POST /api/admin/pages/:id/files` — list or upload private files for a
+  page; requires `pages.files.manage`.
+- `GET /api/admin/pages/:id/files/package` — download a page ZIP and remove
+  successfully transferred included files and metadata; requires
+  `pages.files.manage`.
+- `GET /api/admin/page-files/:slug` — download one page file by its private
+  URL slug; requires `pages.files.manage`.
 - `POST /api/admin/pages` and `PATCH /api/admin/pages/:id` — create or edit pages
   for roles with `pages.edit`; publishing requires `pages.publish`.
 - `POST /api/admin/pages/from-reference` — read a public page and generate and
@@ -488,6 +505,10 @@ client permissions.
   and perform separate single-use email-link sign-in.
   `GET /api/admin/client/pages` lists role-authorized pages for verified Admin
   team accounts or assigned pages for external clients.
+  `GET /api/admin/client/pages/:id/files` and
+  `GET /api/admin/client/page-files/:slug` list or download files only for
+  pages assigned to the client; Admin team access also requires
+  `pages.view` and `pages.files.manage`.
   `POST /api/admin/client/pages/:id/submit` submits permitted changes for approval.
 - `DELETE /api/admin/pages/:id` — archive a page; `POST
   /api/admin/pages/:id/restore` — restore it as a draft. Both are restricted

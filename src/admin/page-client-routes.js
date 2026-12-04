@@ -5,6 +5,7 @@ const { getPool } = require('./database');
 const { getMailConfig, sendPageClientLoginLink } = require('./mailer');
 const { sanitizePage } = require('./pages');
 const { sanitizeClientPageRevision } = require('./page-client');
+const { streamPageFile } = require('./page-files');
 const { isClientPortalRole } = require('./roles');
 const {
     clearPageClientAuthCookie,
@@ -18,6 +19,7 @@ const { asyncHandler, authenticatePageClient } = require('./middleware');
 
 const router = express.Router();
 const isUuid = (value) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+const isPageFileSlug = (value) => /^[a-z0-9]+(?:-[a-z0-9]+)*-[a-f0-9]{16}$/i.test(value);
 const requestLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 5,
@@ -55,6 +57,54 @@ function getRolePageAccess(user) {
         editLayout: user.permissions.includes('pages.edit'),
         editIdentity: user.permissions.includes('pages.edit'),
     };
+}
+
+async function authorizePageFiles(clientUser, pageId) {
+    if (clientUser.isAdminTeam) {
+        if (!clientUser.permissions.includes('pages.view')
+            || !clientUser.permissions.includes('pages.files.manage')) {
+            return { forbidden: true, allowed: false };
+        }
+        const pageResult = await getPool().query(
+            `SELECT id FROM site_pages
+             WHERE id = $1 AND status <> 'archived'`,
+            [pageId],
+        );
+        return { forbidden: false, allowed: Boolean(pageResult.rows[0]) };
+    } else {
+        const accessResult = await getPool().query(
+            `SELECT pages.id
+             FROM page_client_access AS access
+             JOIN page_clients AS clients
+               ON clients.id = access.client_id AND clients.active = TRUE
+             JOIN site_pages AS pages
+               ON pages.id = access.page_id AND pages.status <> 'archived'
+             WHERE access.client_id = $1 AND pages.id = $2`,
+            [clientUser.id, pageId],
+        );
+        return { forbidden: false, allowed: Boolean(accessResult.rows[0]) };
+    }
+}
+
+async function pageFilesForClient(clientUser, pageId) {
+    const access = await authorizePageFiles(clientUser, pageId);
+    if (!access.allowed) return { ...access, files: null };
+    const fileResult = await getPool().query(
+        `SELECT id, slug, original_name AS "originalName",
+                content_type AS "contentType", size_bytes::text AS "sizeBytes",
+                created_at AS "createdAt"
+         FROM page_files
+         WHERE page_id = $1
+         ORDER BY created_at DESC, id DESC`,
+        [pageId],
+    );
+    return { ...access, files: fileResult.rows };
+}
+
+function canAccessPageFiles(clientUser) {
+    return !clientUser.isAdminTeam
+        || (clientUser.permissions.includes('pages.view')
+            && clientUser.permissions.includes('pages.files.manage'));
 }
 
 router.post('/auth/request-link', requestLimiter, asyncHandler(async (req, res) => {
@@ -173,6 +223,7 @@ router.post('/auth/verify-link', verifyLimiter, asyncHandler(async (req, res) =>
 
     const authenticatedClient = await withTransaction(pool, async (client) => {
         let adminRole = null;
+        let adminPermissions = [];
         if (challenge.adminUserId) {
             const adminAccount = await client.query(
                 `SELECT users.id AS "adminId", users.active AS "adminActive",
@@ -190,6 +241,7 @@ router.post('/auth/verify-link', verifyLimiter, asyncHandler(async (req, res) =>
             };
             if (!allowsClientPortalAuthentication(currentAdmin)) return null;
             adminRole = currentAdmin.role;
+            adminPermissions = currentAdmin.permissions;
         }
 
         const activeClient = await client.query(
@@ -226,6 +278,7 @@ router.post('/auth/verify-link', verifyLimiter, asyncHandler(async (req, res) =>
             ...activeClient.rows[0],
             isAdminTeam: Boolean(activeClient.rows[0].adminUserId),
             role: adminRole,
+            permissions: adminPermissions,
         };
     });
     if (!authenticatedClient) return invalidLink();
@@ -236,6 +289,7 @@ router.post('/auth/verify-link', verifyLimiter, asyncHandler(async (req, res) =>
             email: authenticatedClient.email,
             isAdminTeam: authenticatedClient.isAdminTeam,
             role: authenticatedClient.role,
+            canAccessPageFiles: canAccessPageFiles(authenticatedClient),
         },
     });
 }));
@@ -247,7 +301,15 @@ router.post('/auth/logout', (req, res) => {
 
 router.get('/auth/me', authenticatePageClient, (req, res) => {
     const { id, email, isAdminTeam, role } = req.pageClientUser;
-    res.json({ user: { id, email, isAdminTeam, role } });
+    res.json({
+        user: {
+            id,
+            email,
+            isAdminTeam,
+            role,
+            canAccessPageFiles: canAccessPageFiles(req.pageClientUser),
+        },
+    });
 });
 
 router.get('/pages', authenticatePageClient, asyncHandler(async (req, res) => {
@@ -288,6 +350,46 @@ router.get('/pages', authenticatePageClient, asyncHandler(async (req, res) => {
             [req.pageClientUser.id],
         );
     res.json({ pages: result.rows });
+}));
+
+router.get('/pages/:id/files', authenticatePageClient, asyncHandler(async (req, res) => {
+    if (!isUuid(req.params.id)) {
+        return res.status(400).json({ error: 'Page ID is invalid.' });
+    }
+    const result = await pageFilesForClient(req.pageClientUser, req.params.id);
+    if (result.forbidden) {
+        return res.status(403).json({ error: 'Your role is not permitted to access page files.' });
+    }
+    if (!result.files) {
+        return res.status(404).json({ error: 'Page not found or access has not been granted.' });
+    }
+    res.json({ files: result.files });
+}));
+
+router.get('/page-files/:slug', authenticatePageClient, asyncHandler(async (req, res) => {
+    if (!isPageFileSlug(req.params.slug)) {
+        return res.status(400).json({ error: 'File URL slug is invalid.' });
+    }
+    const result = await getPool().query(
+        `SELECT files.id, files.slug, files.storage_key AS "storageKey",
+                files.page_id AS "pageId"
+         FROM page_files AS files
+         JOIN site_pages AS pages ON pages.id = files.page_id
+         WHERE files.slug = $1 AND pages.status <> 'archived'`,
+        [req.params.slug],
+    );
+    const file = result.rows[0];
+    if (!file) {
+        return res.status(404).json({ error: 'Page file not found.' });
+    }
+    const access = await authorizePageFiles(req.pageClientUser, file.pageId);
+    if (access.forbidden) {
+        return res.status(403).json({ error: 'Your role is not permitted to access page files.' });
+    }
+    if (!access.allowed) {
+        return res.status(404).json({ error: 'Page file not found or access has not been granted.' });
+    }
+    await streamPageFile(res, file);
 }));
 
 router.get('/pages/:id', authenticatePageClient, asyncHandler(async (req, res) => {

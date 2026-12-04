@@ -2,12 +2,13 @@ const API_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000').rep
 
 export async function apiRequest(path, options = {}) {
     let response;
+    const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
     try {
         response = await fetch(`${API_URL}/api/admin${path}`, {
             ...options,
             credentials: 'include',
             headers: {
-                ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+                ...(options.body && !isFormData ? { 'Content-Type': 'application/json' } : {}),
                 ...options.headers,
             },
             cache: 'no-store',
@@ -59,7 +60,7 @@ export async function apiDownload(path, options = {}) {
     const contentDisposition = response.headers.get('content-disposition') || '';
     const filename = contentDisposition.match(/filename="([A-Za-z0-9._-]+)"/);
     if (!filename) {
-        throw new Error('The backup response did not include a valid filename.');
+        throw new Error('The download response did not include a valid filename.');
     }
 
     return { blob: await response.blob(), filename: filename[1] };

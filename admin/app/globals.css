@@ -343,6 +343,21 @@ a { color: inherit; text-decoration: none; }
 .client-page-row strong, .client-page-row small { display: block; }
 .client-page-row strong { color: #dce5f2; font-size: 12px; }
 .client-page-row small { margin-top: 4px; color: #7e8ba0; font-size: 9px; }
+.client-page-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.page-files-portal { margin: 0 0 14px; padding: 18px; }
+.page-files-portal .card-heading p { margin: 5px 0 0; color: var(--muted); font-size: 10px; }
+.page-file-upload { display: grid; gap: 7px; margin-top: 16px; color: #aab6c7; font-size: 10px; font-weight: 600; }
+.page-file-upload input { width: 100%; padding: 8px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--panel-soft); color: var(--text); font-size: 10px; }
+.page-file-upload input::file-selector-button { margin-right: 10px; padding: 6px 9px; border: 1px solid var(--border-strong); border-radius: 5px; background: var(--panel-raised); color: var(--text); cursor: pointer; }
+.page-file-upload small { color: var(--subtle); font-size: 9px; font-weight: 400; }
+.page-files-package { margin-top: 13px; }
+.page-file-list { margin-top: 16px; }
+.page-file-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border); }
+.page-file-row > div { min-width: 0; }
+.page-file-row strong, .page-file-row small { display: block; overflow-wrap: anywhere; }
+.page-file-row strong { color: #dce5f2; font-size: 11px; }
+.page-file-row small { margin-top: 5px; color: #7e8ba0; font-size: 9px; line-height: 1.5; }
+.page-file-row code { color: #a8cfff; }
 .client-edit-permissions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
 .client-edit-permissions span { padding: 4px 7px; border: 1px solid var(--border); border-radius: 20px; color: #9eacc0; font-size: 8px; }
 .client-edit-permissions .pending { border-color: rgba(255,209,102,.3); color: #ffd166; }
@@ -475,9 +490,10 @@ tbody tr:last-child td { border-bottom: 0; }
     .page-website-preview-header-inner, .page-website-preview-footer-inner { align-items: flex-start; flex-direction: column; }
     .page-website-preview-main { padding: 44px 18px 58px; }
     .page-website-preview-topline { padding-inline: 18px; }
-    .page-client-row, .client-portal-header, .client-submit-bar { align-items: flex-start; flex-direction: column; }
+    .page-client-row, .client-page-row, .client-portal-header, .client-submit-bar { align-items: flex-start; flex-direction: column; }
     .page-client-review-item > summary { align-items: flex-start; flex-direction: column; }
     .client-login-card { padding: 20px; }
+    .page-file-row { align-items: flex-start; }
     .field-wide { grid-column: auto; }
     .analytics-card { min-height: 236px; }.bar-chart { height: 148px; }
     .bar-track { height: 112px; }.bar-value { font-size: 7px; }
@@ -525,6 +541,7 @@ html[data-admin-theme="light"] .welcome-strip strong,
 html[data-admin-theme="light"] .popular-row strong,
 html[data-admin-theme="light"] .service-editor-top h3,
 html[data-admin-theme="light"] .page-row strong,
+html[data-admin-theme="light"] .page-file-row strong,
 html[data-admin-theme="light"] .role-guide-row strong,
 html[data-admin-theme="light"] .home-layout-row strong,
 html[data-admin-theme="light"] .profile-details strong,
@@ -573,6 +590,7 @@ html[data-admin-theme="light"] .login-form input,
 html[data-admin-theme="light"] .page-editor label input,
 html[data-admin-theme="light"] .page-editor label textarea,
 html[data-admin-theme="light"] .page-editor .editor-fields select,
+html[data-admin-theme="light"] .page-file-upload input,
 html[data-admin-theme="light"] .page-block select,
 html[data-admin-theme="light"] .role-form input,
 html[data-admin-theme="light"] .role-form textarea,
@@ -660,6 +678,9 @@ html[data-admin-theme="gradient"] .main-area { background: var(--custom-gradient
 .theme-switch-hint { margin: 10px 0 0; color: var(--subtle); font-size: 9px; }
 
 html[data-admin-theme="light"] .role-definition { background: rgba(37,51,74,.035); }
+html[data-admin-theme="light"] .page-file-row small,
+html[data-admin-theme="light"] .page-file-upload small { color: #5b687d; }
+html[data-admin-theme="light"] .page-file-row code { color: #245c9e; }
 html[data-admin-theme="light"] .permission-options label { color: #38465b; }
 html[data-admin-theme="light"] .theme-popover { box-shadow: 0 18px 50px rgba(37,51,74,.18); }
 html[data-admin-theme="light"] .theme-switch-preview strong { color: #ffffff; }

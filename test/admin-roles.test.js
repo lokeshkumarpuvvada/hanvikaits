@@ -24,6 +24,13 @@ test('role definitions accept custom names and permissions while rejecting inval
         description: 'Can review published pages.',
         permissions: ['dashboard.view', 'pages.view'],
     });
+    const fileManager = normalizeRoleData({
+        name: 'page_file_manager',
+        label: 'Page file manager',
+        description: '',
+        permissions: ['pages.view', 'pages.files.manage'],
+    });
+    assert.ok(fileManager.permissions.includes('pages.files.manage'));
     assert.throws(() => normalizeRoleData({
         name: 'unsafe role',
         label: 'Invalid role',
@@ -41,9 +48,11 @@ test('built-in roles retain distinct default access', () => {
     const roles = Object.fromEntries(BUILTIN_ROLES.map((role) => [role.name, role.permissions]));
     assert.ok(roles.super_admin.includes('roles.manage'));
     assert.ok(roles.super_admin.includes('integrations.manage'));
+    assert.ok(roles.super_admin.includes('pages.files.manage'));
     assert.ok(roles.editor.includes('content.edit'));
     assert.ok(!roles.viewer.includes('content.edit'));
     assert.ok(!roles.admin.includes('users.manage'));
+    assert.ok(!roles.admin.includes('pages.files.manage'));
     assert.ok(!roles.editor.includes('integrations.manage'));
 });
 
@@ -63,6 +72,14 @@ test('permission middleware authorizes custom grants and denies missing permissi
 
     requirePermissions('pages.edit')(
         { adminUser: { permissions: ['pages.view', 'pages.edit'] } },
+        response,
+        () => { nextCalled = true; },
+    );
+    assert.equal(nextCalled, true);
+
+    nextCalled = false;
+    requirePermissions('pages.view', 'pages.files.manage')(
+        { adminUser: { permissions: ['pages.files.manage'] } },
         response,
         () => { nextCalled = true; },
     );

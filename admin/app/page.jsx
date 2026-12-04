@@ -6,12 +6,13 @@ import { apiDownload, apiRequest } from './lib/api';
 import { applyAdminTheme, DEFAULT_ADMIN_THEME, normalizeAdminTheme } from './theme.mjs';
 import { slugifyPageTitle, suggestPageSubdomain } from './page-subdomains.mjs';
 import { PAGE_TEMPLATES, pageStarters } from './page-templates/index.mjs';
+import PageFilesPortal from './page-files';
 
 const navigation = [
     { id: 'overview', label: 'Overview', icon: '◫', permission: 'dashboard.view' },
     { id: 'uptime', label: 'Uptime monitor', icon: '◷', permission: 'dashboard.view' },
     { id: 'content', label: 'Website content', icon: '▤', permission: 'content.view' },
-    { id: 'pages', label: 'Pages', icon: '▣', permission: 'pages.view' },
+    { id: 'pages', label: 'Pages', icon: '▣', permission: 'pages.view', anyPermission: ['pages.files.manage'] },
     { id: 'backups', label: 'Database backup', icon: '⇩', permission: 'backups.manage' },
     { id: 'workflows', label: 'API & agent workflows', icon: '↻', permission: 'integrations.manage' },
     { id: 'users', label: 'Team & roles', icon: '♙', anyPermission: ['users.manage', 'roles.manage'] },
@@ -1325,6 +1326,7 @@ function PageManager({ user, setError, setNotice }) {
     const [publicOrigin, setPublicOrigin] = useState('');
     const [publishedLink, setPublishedLink] = useState(null);
     const [page, setPage] = useState(null);
+    const [filePortalPage, setFilePortalPage] = useState(null);
     const pageDialogRef = useRef(null);
     const [importOpen, setImportOpen] = useState(false);
     const [sourceUrl, setSourceUrl] = useState('');
@@ -1348,6 +1350,7 @@ function PageManager({ user, setError, setNotice }) {
     const canEdit = hasPermission(user, 'pages.edit');
     const canPublish = hasPermission(user, 'pages.publish');
     const canArchive = hasPermission(user, 'pages.publish');
+    const canManageFiles = hasPermission(user, 'pages.files.manage');
 
     async function loadPages() {
         const result = await apiRequest('/pages');
@@ -1716,6 +1719,7 @@ function PageManager({ user, setError, setNotice }) {
                                 </div>
                                 <div className="page-row-actions">
                                     {item.status === 'published' && <a className="resource-edit-button" href={publicPageUrl(item)} target="_blank" rel="noopener noreferrer">View</a>}
+                                    {item.status !== 'archived' && canManageFiles && <button className="resource-edit-button" type="button" onClick={() => setFilePortalPage(item)}>File Portal</button>}
                                     {item.status === 'draft' && canEdit && <button className="resource-edit-button" type="button" aria-label={`Preview ${item.title || 'untitled page'}`} onClick={() => edit(item, true)}>Preview</button>}
                                     {item.status === 'draft' && canEdit && canPublish && <button className="button-primary page-row-publish" type="button" disabled={publishingPageId === item.id} onClick={() => publishPage(item)}>{publishingPageId === item.id ? 'Publishing…' : 'Publish'}</button>}
                                     {item.status !== 'archived' && canEdit && <button className="resource-edit-button" type="button" aria-label={`Edit ${item.title || 'untitled page'}`} onClick={() => edit(item)}>Edit</button>}
@@ -1727,6 +1731,13 @@ function PageManager({ user, setError, setNotice }) {
                     </div>
                 )}
             </section>
+            {filePortalPage && <PageFilesPortal
+                key={filePortalPage.id}
+                page={filePortalPage}
+                setError={setError}
+                setNotice={setNotice}
+                onClose={() => setFilePortalPage(null)}
+            />}
             {publishedLink && !page && <aside className="page-published-link" aria-label="Published page link" role="status">
                 <div><strong>{publishedLink.title}</strong><span> is now public.</span></div>
                 <a href={publishedLink.url} target="_blank" rel="noopener noreferrer">Open published page ↗</a>

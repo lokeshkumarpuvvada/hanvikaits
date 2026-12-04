@@ -46,6 +46,20 @@ checks before deploying. This gates deployment, not merging; blocking a merge
 still requires branch protection for `main` with pull requests and the
 `CI / tests-and-admin-build` status check required.
 
+## Dependency security
+
+The `Dependency audit` workflow runs `npm audit` against both lockfiles on every
+push, on pull requests targeting `main`, and every Monday at 08:00 India time.
+A finding fails the relevant check; GitHub sends failure notifications according
+to repository notification settings. Dependabot checks root npm, Admin npm,
+and GitHub Actions dependencies weekly and opens update pull requests.
+
+To receive Dependabot vulnerability alerts and automatic security-fix pull
+requests, enable the dependency graph, Dependabot alerts, and Dependabot
+security updates in the repository’s **Settings → Code security and analysis**.
+These repository settings are required in addition to the checked-in
+Dependabot configuration.
+
 ## Website structure
 
 - `/` — landing page
