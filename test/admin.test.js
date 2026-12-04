@@ -581,6 +581,23 @@ test('custom theme validates colors and supported font presets', () => {
     }), /supported website font preset/i);
 });
 
+test('website theme recommendations match the site content and fall back safely', async () => {
+    const { recommendWebsiteTheme } = await import('../admin/app/theme-recommendation.mjs');
+    assert.equal(recommendWebsiteTheme({
+        site: { name: 'SecureTech', description: 'Network and cloud infrastructure support' },
+        services: [],
+    }).id, 'secure-technology');
+    assert.equal(recommendWebsiteTheme({
+        site: { name: 'Northstar Legal', description: 'Law firm and accounting advisory' },
+        services: [],
+    }).id, 'editorial');
+    assert.equal(recommendWebsiteTheme({
+        site: { name: 'Studio', description: 'Creative design and photography' },
+        services: [],
+    }).id, 'creative-studio');
+    assert.equal(recommendWebsiteTheme({ site: { name: 'Local company' }, services: [] }).id, 'modern-trust');
+});
+
 test('email sign-in codes are six digits and are bound to their admin account', () => {
     const previousSecret = process.env.JWT_SECRET;
     process.env.JWT_SECRET = 'test-secret-with-more-than-thirty-two-bytes';

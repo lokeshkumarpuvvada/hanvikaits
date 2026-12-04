@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiDownload, apiRequest } from './lib/api';
 import { applyAdminTheme, DEFAULT_ADMIN_THEME, normalizeAdminTheme } from './theme.mjs';
+import { recommendWebsiteTheme } from './theme-recommendation.mjs';
 import { slugifyPageTitle, suggestPageSubdomain } from './page-subdomains.mjs';
 import { PAGE_TEMPLATES, pageStarters } from './page-templates/index.mjs';
 import PageFilesPortal from './page-files';
@@ -954,6 +955,7 @@ function ContentManager({ user, setError, setNotice }) {
     const [loading, setLoading] = useState(true);
     const [activeContentTab, setActiveContentTab] = useState('site');
     const canEdit = hasPermission(user, 'content.edit');
+    const themeRecommendation = useMemo(() => recommendWebsiteTheme(content), [content]);
     const tabs = [
         { id: 'site', label: 'Site details' },
         { id: 'overview', label: 'Quick links' },
@@ -962,7 +964,7 @@ function ContentManager({ user, setError, setNotice }) {
         { id: 'layout', label: 'Visual layout' },
         { id: 'visibility', label: 'Section visibility' },
         { id: 'estimator', label: 'Cost estimator' },
-        { id: 'theme', label: 'Theme colors' },
+        { id: 'theme', label: 'Theme & fonts' },
     ];
 
     useEffect(() => {
@@ -1031,6 +1033,14 @@ function ContentManager({ user, setError, setNotice }) {
 
     function updateTheme(key, value) {
         setContent((current) => ({ ...current, theme: { ...current.theme, [key]: value } }));
+    }
+
+    function applyRecommendedTheme() {
+        setContent((current) => ({
+            ...current,
+            theme: { ...current.theme, ...recommendWebsiteTheme(current).theme },
+        }));
+        setNotice(`${themeRecommendation.name} theme preview applied. Save & publish to make it live.`);
     }
 
     function updateHomeSectionVisibility(section, visible) {
@@ -1305,8 +1315,16 @@ function ContentManager({ user, setError, setNotice }) {
                 )}
                 {activeContentTab === 'theme' && (
                     <section className="card editor-section">
-                        <div className="card-heading"><div><span className="card-eyebrow">PUBLIC WEBSITE / APPEARANCE</span><h2>Site colors &amp; typography</h2></div><span className="card-period">Custom theme</span></div>
-                        <p className="theme-help">Choose a coordinated font pairing and set the main background, card surface, text, and accent colors. Changes apply across the public website when saved.</p>
+                        <div className="card-heading"><div><span className="card-eyebrow">PUBLIC WEBSITE / APPEARANCE</span><h2>Site colors &amp; typography</h2></div><span className="card-period">Content-aware theme</span></div>
+                        <p className="theme-help">Get a coordinated color palette and font pairing based on your site details and services, then fine-tune it before publishing.</p>
+                        <div className="theme-recommendation">
+                            <div>
+                                <span className="card-eyebrow">AUTOMATIC RECOMMENDATION</span>
+                                <strong>{themeRecommendation.name}</strong>
+                                <p>{themeRecommendation.reason}</p>
+                            </div>
+                            <button className="resource-edit-button" type="button" disabled={!canEdit} onClick={applyRecommendedTheme}>Apply recommendation</button>
+                        </div>
                         <div className="theme-editor-grid">
                             {[
                                 ['background', 'Background'],
