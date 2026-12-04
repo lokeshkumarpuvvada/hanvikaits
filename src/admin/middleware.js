@@ -87,14 +87,20 @@ const authenticate = asyncHandler(async (req, res, next) => {
     const isSuperAdmin = user.role === 'super_admin';
     const mfaSetupRequired = isSuperAdmin && !user.totp_enabled_at;
     const setupOnly = payload.mfaSetupOnly === true;
-    if (isSuperAdmin && user.totp_enabled_at && payload.mfa !== true) {
-        return res.status(403).json({ error: 'Sign in with your password and authenticator code.' });
+    const emailVerifiedForMfa = payload.mfaEmailVerified === true;
+    if (isSuperAdmin && user.totp_enabled_at && payload.mfa !== true && !emailVerifiedForMfa) {
+        return res.status(403).json({ error: 'Complete email and authenticator verification to sign in.' });
     }
     if (isSuperAdmin && !user.totp_enabled_at && !setupOnly) {
         return res.status(403).json({ error: 'Complete authenticator setup before using the admin panel.' });
     }
+    if (emailVerifiedForMfa && (!isSuperAdmin
+        || !user.totp_enabled_at
+        || !['/auth/super-admin/verify-totp', '/auth/logout'].includes(req.path))) {
+        return res.status(403).json({ error: 'Complete authenticator verification before using the admin panel.' });
+    }
     if (setupOnly && (!mfaSetupRequired
-        || !['/auth/me', '/auth/totp/setup', '/auth/totp/verify-setup', '/profile/password', '/auth/logout'].includes(req.path))) {
+        || !['/auth/me', '/auth/totp/setup', '/auth/totp/verify-setup', '/auth/logout'].includes(req.path))) {
         return res.status(403).json({ error: 'Complete authenticator setup before using the admin panel.' });
     }
 
@@ -112,12 +118,14 @@ const authenticate = asyncHandler(async (req, res, next) => {
         id: user.id,
         email: user.email,
         role: user.role,
+        authVersion: user.auth_version,
         roleLabel: roleResult.rows[0].label,
         roleDescription: roleResult.rows[0].description,
         permissions: roleResult.rows[0].permissions,
         passwordSet: user.password_set,
         totpEnabled: Boolean(user.totp_enabled_at),
         mfaSetupRequired,
+        mfaEmailVerified: emailVerifiedForMfa,
     };
     return next();
 });

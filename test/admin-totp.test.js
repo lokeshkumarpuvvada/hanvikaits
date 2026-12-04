@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const { once } = require('node:events');
 const jwt = require('jsonwebtoken');
+const nodemailer = require('nodemailer');
 const { Pool } = require('pg');
 const test = require('node:test');
 const createApp = require('../src/app');
@@ -12,9 +13,7 @@ const {
     encryptTotpSecret,
     generateTotpRecoveryCodes,
     generateTotpSecret,
-    hashPassword,
     hashTotpRecoveryCode,
-    verifyPassword,
     verifyTotpCode,
 } = require('../src/admin/security');
 
@@ -47,39 +46,50 @@ test('TOTP validates RFC 6238 codes once and encrypts authenticator secrets', ()
     }
 });
 
-test('Super Admin sign-in requires a fresh authenticator code or an unused recovery code', async (t) => {
+test('Super Admin sign-in verifies a server-addressed email code before TOTP or recovery code', async (t) => {
     const envKeys = [
+        'ADMIN_EMAIL_PROVIDER',
         'ADMIN_ORIGIN',
         'ADMIN_SUPER_ADMIN_EMAIL',
         'ADMIN_TOTP_ENCRYPTION_KEY',
         'DATABASE_SSL',
         'DATABASE_URL',
         'JWT_SECRET',
+        'SMTP_FROM',
+        'SMTP_HOST',
+        'SMTP_PASSWORD',
+        'SMTP_PORT',
+        'SMTP_SECURE',
+        'SMTP_USER',
     ];
     const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
     const previousMethods = {
         connect: Pool.prototype.connect,
         end: Pool.prototype.end,
         query: Pool.prototype.query,
+        createTransport: nodemailer.createTransport,
     };
     const adminId = 'c0a80101-0000-4000-8000-000000000001';
     const secret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
     const recoveryCode = '97ac0e8d42b03c2f68b8d7af';
     const consumedRecoveryCodes = new Set();
+    const otpChallenges = [];
+    const sentMessages = [];
+    const securityEvents = [];
     const account = {
         id: adminId,
         email: 'owner@example.test',
         role: 'super_admin',
-        password_hash: await hashPassword('a-secure-test-password'),
+        password_hash: null,
         auth_version: 0,
         active: true,
         email_verified_at: new Date(0),
         email_verification_required: false,
+        password_set: false,
         totp_secret_encrypted: null,
         totp_enabled_at: new Date(0),
         totp_last_used_step: -1,
     };
-    const securityEvents = [];
 
     process.env.ADMIN_ORIGIN = 'http://localhost:3001';
     process.env.ADMIN_SUPER_ADMIN_EMAIL = account.email;
@@ -87,18 +97,113 @@ test('Super Admin sign-in requires a fresh authenticator code or an unused recov
     process.env.DATABASE_SSL = 'false';
     process.env.DATABASE_URL = 'postgresql://test:test@localhost/admin';
     process.env.JWT_SECRET = 'test-secret-with-more-than-thirty-two-bytes';
+    process.env.ADMIN_EMAIL_PROVIDER = 'smtp';
+    process.env.SMTP_FROM = 'Hanvika Admin <admin@example.test>';
+    process.env.SMTP_HOST = 'smtp.example.test';
+    process.env.SMTP_PASSWORD = 'test-password';
+    process.env.SMTP_PORT = '587';
+    process.env.SMTP_SECURE = 'false';
+    process.env.SMTP_USER = 'admin@example.test';
     account.totp_secret_encrypted = encryptTotpSecret(secret);
     const recoveryHash = hashTotpRecoveryCode(adminId, recoveryCode);
 
     async function fakeQuery(query, params = []) {
         const sql = query.replace(/\s+/g, ' ').trim().toLowerCase();
         if (['begin', 'commit', 'rollback'].includes(sql)) return { rows: [] };
-        if (sql.startsWith('select id, email, role, password_hash, auth_version')) {
+        if (sql.startsWith('select id, email, role, password_hash, auth_version, email_verified_at')) {
             return { rows: account.active && account.email === params[0] ? [{ ...account }] : [] };
         }
-        if (sql.startsWith('select id, auth_version, totp_secret_encrypted, totp_enabled_at')) {
+        if (sql.startsWith('select id, email, role from admin_users where email = $1 and role =')) {
+            return { rows: account.active && params[0] === account.email ? [{ ...account }] : [] };
+        }
+        if (sql.startsWith('select id, email, role, totp_enabled_at from admin_users where email = $1')) {
+            return { rows: account.active && params[0] === account.email ? [{ ...account }] : [] };
+        }
+        if (sql.startsWith('select id from admin_users where id = $1 and active = true for update')) {
+            return { rows: account.active && params[0] === account.id ? [{ id: account.id }] : [] };
+        }
+        if (sql.startsWith('select count(*)::int as count from admin_login_otps')) {
+            return { rows: [{ count: otpChallenges.length }] };
+        }
+        if (sql.startsWith('update admin_login_otps set consumed_at = now() where user_id = $1')) {
+            for (const challenge of otpChallenges) {
+                if (challenge.user_id === params[0] && !challenge.consumed_at) challenge.consumed_at = true;
+            }
+            return { rows: [] };
+        }
+        if (sql.startsWith('insert into admin_login_otps')) {
+            const challenge = {
+                id: `otp-${otpChallenges.length + 1}`,
+                user_id: params[0],
+                code_hash: params[1],
+                attempts: 0,
+                consumed_at: false,
+            };
+            otpChallenges.push(challenge);
+            return { rows: [{ id: challenge.id }] };
+        }
+        if (sql.startsWith('select otp.id, otp.code_hash, users.id as user_id, users.role from admin_login_otps')) {
+            const challenge = [...otpChallenges].reverse().find((item) => !item.consumed_at && item.attempts < params[1]);
+            return { rows: challenge ? [{ ...challenge, role: account.role }] : [] };
+        }
+        if (sql.startsWith('select otp.id, otp.code_hash, users.id as user_id, users.role, users.totp_enabled_at')) {
+            const challenge = [...otpChallenges].reverse().find((item) => !item.consumed_at && item.attempts < params[1]);
+            return { rows: challenge ? [{ ...challenge, role: account.role, totp_enabled_at: account.totp_enabled_at }] : [] };
+        }
+        if (sql.startsWith('update admin_login_otps set attempts = attempts + 1')) {
+            const challenge = otpChallenges.find((item) => item.id === params[0]);
+            if (challenge) challenge.attempts += 1;
+            return { rows: [] };
+        }
+        if (sql.startsWith('insert into security_logs')) {
+            securityEvents.push({ event: params[1], details: params[2] || '{}' });
+            return { rows: [] };
+        }
+        if (sql.startsWith('select otp.id, users.id as user_id, users.email, users.role')) {
+            const challenge = otpChallenges.find((item) => item.id === params[0]
+                && item.user_id === params[1]
+                && item.code_hash === params[3]
+                && !item.consumed_at
+                && item.attempts < params[4]);
+            return { rows: challenge && account.active ? [{
+                id: challenge.id,
+                user_id: account.id,
+                email: account.email,
+                role: account.role,
+                active: account.active,
+                auth_version: account.auth_version,
+                email_verified_at: account.email_verified_at,
+                email_verification_required: account.email_verification_required,
+                totp_enabled_at: account.totp_enabled_at,
+            }] : [] };
+        }
+        if (sql.startsWith('update admin_login_otps set consumed_at = now() where id = $1')) {
+            const challenge = otpChallenges.find((item) => item.id === params[0] && !item.consumed_at);
+            if (!challenge || challenge.attempts >= params[1]) return { rows: [] };
+            challenge.consumed_at = true;
+            return { rows: [{ id: challenge.id }] };
+        }
+        if (sql.startsWith('update admin_users set email_verified_at = coalesce')) {
+            account.email_verified_at = account.email_verified_at || new Date();
+            account.email_verification_required = false;
+            return { rows: [{ ...account }] };
+        }
+        if (sql.startsWith('select permissions from admin_roles where name = $1')) {
+            return { rows: [{ permissions: ['pages.view'] }] };
+        }
+        if (sql.startsWith('insert into page_clients')) {
+            return { rows: [] };
+        }
+        if (sql.startsWith('select id, email, role, auth_version, email_verified_at, email_verification_required, password_hash is not null as password_set, totp_enabled_at from admin_users')) {
+            return { rows: account.active ? [{ ...account }] : [] };
+        }
+        if (sql.startsWith('select label, description, permissions from admin_roles')) {
+            return { rows: [{ label: 'Super administrator', description: 'Full access.', permissions: ['pages.view'] }] };
+        }
+        if (sql.startsWith('select id, role, auth_version, totp_secret_encrypted, totp_enabled_at, totp_last_used_step')) {
             return { rows: account.active ? [{
                 id: account.id,
+                role: account.role,
                 auth_version: account.auth_version,
                 totp_secret_encrypted: account.totp_secret_encrypted,
                 totp_enabled_at: account.totp_enabled_at,
@@ -114,16 +219,15 @@ test('Super Admin sign-in requires a fresh authenticator code or an unused recov
             consumedRecoveryCodes.add(recoveryHash);
             return { rows: [{ id: 1 }] };
         }
-        if (sql.startsWith('insert into security_logs')) {
-            securityEvents.push({ event: params[1], details: params[2] || '{}' });
-            return { rows: [] };
-        }
         throw new Error(`Unexpected test SQL: ${sql}`);
     }
 
     Pool.prototype.query = fakeQuery;
     Pool.prototype.connect = async () => ({ query: fakeQuery, release() {} });
     Pool.prototype.end = async () => {};
+    nodemailer.createTransport = () => ({
+        sendMail: async (message) => { sentMessages.push(message); },
+    });
     const server = createApp().listen(0, '127.0.0.1');
     await once(server, 'listening');
     t.after(async () => {
@@ -135,43 +239,115 @@ test('Super Admin sign-in requires a fresh authenticator code or an unused recov
         Pool.prototype.connect = previousMethods.connect;
         Pool.prototype.end = previousMethods.end;
         Pool.prototype.query = previousMethods.query;
+        nodemailer.createTransport = previousMethods.createTransport;
         for (const [key, value] of Object.entries(previousEnv)) {
             if (value === undefined) delete process.env[key];
             else process.env[key] = value;
         }
     });
 
-    const endpoint = `http://127.0.0.1:${server.address().port}/api/admin/auth/password`;
-    const login = async (body) => fetch(endpoint, {
+    const baseUrl = `http://127.0.0.1:${server.address().port}/api/admin`;
+    const request = (path, body = {}, token) => fetch(`${baseUrl}${path}`, {
         method: 'POST',
         headers: {
             Origin: process.env.ADMIN_ORIGIN,
             'Content-Type': 'application/json',
+            ...(token ? { Cookie: `${COOKIE_NAME}=${token}` } : {}),
         },
-        body: JSON.stringify({ email: account.email, password: 'a-secure-test-password', ...body }),
+        body: JSON.stringify(body),
     });
+    const requestEmailCode = async () => {
+        const response = await request('/auth/super-admin/request-code', {
+            email: 'untrusted@example.test',
+        });
+        assert.equal(response.status, 202);
+        const responseBody = await response.text();
+        assert.equal(responseBody.includes(account.email), false);
+        assert.equal(sentMessages.at(-1).to, account.email);
+        const emailCode = sentMessages.at(-1).text.match(/\n\n(\d{6})\n\nSelect and copy/)?.[1];
+        assert.ok(emailCode);
+        return emailCode;
+    };
+    const verifyEmailCode = async (emailCode) => {
+        const response = await request('/auth/super-admin/verify-email-code', { code: emailCode });
+        assert.equal(response.status, 200);
+        const result = await response.json();
+        const token = response.headers.get('set-cookie').split(';', 1)[0].slice(`${COOKIE_NAME}=`.length);
+        return { result, token };
+    };
+
+    const legacyPasswordLogin = await request('/auth/password', {
+        email: account.email,
+        password: 'legacy-password-is-not-accepted',
+    });
+    assert.equal(legacyPasswordLogin.status, 401);
+
+    const legacyEmailCodeRequest = await request('/auth/request-code', { email: account.email });
+    assert.equal(legacyEmailCodeRequest.status, 202);
+    assert.equal(sentMessages.length, 0);
+
     const currentCode = createTotpCode(secret, Date.now());
     const invalidCode = currentCode === '000000' ? '000001' : '000000';
-    const invalidLogin = await login({ totpCode: invalidCode });
-    assert.equal(invalidLogin.status, 401);
+    const emailCode = await requestEmailCode();
 
-    const authenticated = await login({ totpCode: currentCode });
+    const legacyEmailVerify = await request('/auth/verify-code', {
+        email: account.email,
+        code: emailCode,
+    });
+    assert.equal(legacyEmailVerify.status, 403);
+
+    const { result: firstFactorResult, token: challengeToken } = await verifyEmailCode(emailCode);
+    assert.equal(firstFactorResult.nextStep, 'authenticator');
+    const challengeClaims = jwt.verify(challengeToken, process.env.JWT_SECRET);
+    assert.equal(challengeClaims.mfaEmailVerified, true);
+    assert.notEqual(challengeClaims.mfa, true);
+    assert.ok(challengeClaims.exp - challengeClaims.iat <= 300);
+    const incompleteSession = await fetch(`${baseUrl}/auth/me`, {
+        headers: { Cookie: `${COOKIE_NAME}=${challengeToken}` },
+    });
+    assert.equal(incompleteSession.status, 403);
+    const incompleteFeature = await fetch(`${baseUrl}/users`, {
+        headers: { Cookie: `${COOKIE_NAME}=${challengeToken}` },
+    });
+    assert.equal(incompleteFeature.status, 403);
+
+    const invalidTotp = await request('/auth/super-admin/verify-totp', { totpCode: invalidCode }, challengeToken);
+    assert.equal(invalidTotp.status, 401);
+    const authenticated = await request('/auth/super-admin/verify-totp', { totpCode: currentCode }, challengeToken);
     assert.equal(authenticated.status, 200);
-    const token = authenticated.headers.get('set-cookie').split(';', 1)[0].slice(`${COOKIE_NAME}=`.length);
-    assert.equal(jwt.verify(token, process.env.JWT_SECRET).mfa, true);
-    assert.equal(await verifyPassword('a-secure-test-password', account.password_hash), true);
+    const authenticatedToken = authenticated.headers.get('set-cookie').split(';', 1)[0].slice(`${COOKIE_NAME}=`.length);
+    assert.equal(jwt.verify(authenticatedToken, process.env.JWT_SECRET).mfa, true);
 
-    const replayedCode = await login({ totpCode: currentCode });
+    const replayedCode = await request('/auth/super-admin/verify-totp', { totpCode: currentCode }, challengeToken);
     assert.equal(replayedCode.status, 401);
-    const recoveryLogin = await login({ recoveryCode });
+
+    const recoveryEmailCode = await requestEmailCode();
+    const { result: recoveryFactorResult, token: recoveryChallengeToken } = await verifyEmailCode(recoveryEmailCode);
+    assert.equal(recoveryFactorResult.nextStep, 'authenticator');
+    const recoveryLogin = await request('/auth/super-admin/verify-totp', { recoveryCode }, recoveryChallengeToken);
     assert.equal(recoveryLogin.status, 200);
-    const reusedRecoveryCode = await login({ recoveryCode });
+    const reusedRecoveryCode = await request('/auth/super-admin/verify-totp', { recoveryCode }, recoveryChallengeToken);
     assert.equal(reusedRecoveryCode.status, 401);
     assert.equal(consumedRecoveryCodes.size, 1);
-    assert.equal(securityEvents.some((entry) => /a-secure-test-password|97ac0e8d42b03c2f68b8d7af/.test(entry.details)), false);
+    assert.equal(securityEvents.some((entry) => /legacy-password-is-not-accepted|97ac0e8d42b03c2f68b8d7af/.test(entry.details)), false);
+
+    account.totp_enabled_at = null;
+    account.totp_secret_encrypted = null;
+    account.totp_last_used_step = -1;
+    const setupEmailCode = await requestEmailCode();
+    const { result: setupResult, token: setupToken } = await verifyEmailCode(setupEmailCode);
+    assert.equal(setupResult.nextStep, 'authenticator-setup');
+    const setupClaims = jwt.verify(setupToken, process.env.JWT_SECRET);
+    assert.equal(setupClaims.mfaSetupOnly, true);
+    assert.notEqual(setupClaims.mfa, true);
+    const setupUser = await fetch(`${baseUrl}/auth/me`, {
+        headers: { Cookie: `${COOKIE_NAME}=${setupToken}` },
+    });
+    assert.equal(setupUser.status, 200);
+    assert.equal((await setupUser.json()).user.mfaSetupRequired, true);
 });
 
-test('setup-only sessions can enroll TOTP but cannot access the panel before MFA is complete', async (t) => {
+test('setup-only email sessions can enroll TOTP without a password or panel access', async (t) => {
     const envKeys = [
         'ADMIN_ORIGIN',
         'ADMIN_SUPER_ADMIN_EMAIL',
@@ -191,7 +367,7 @@ test('setup-only sessions can enroll TOTP but cannot access the panel before MFA
         id: adminId,
         email: 'owner@example.test',
         role: 'super_admin',
-        password_hash: await hashPassword('a-secure-test-password'),
+        password_hash: null,
         auth_version: 0,
         active: true,
         email_verified_at: new Date(0),
@@ -233,13 +409,12 @@ test('setup-only sessions can enroll TOTP but cannot access the panel before MFA
             account.totp_secret_encrypted = params[0];
             return { rows: [{ id: account.id }], rowCount: 1 };
         }
-        if (sql.startsWith('select id, email, role, auth_version, password_hash, totp_secret_encrypted, totp_enabled_at from admin_users')) {
+        if (sql.startsWith('select id, email, role, auth_version, totp_secret_encrypted, totp_enabled_at from admin_users')) {
             return { rows: account.active ? [{
                 id: account.id,
                 email: account.email,
                 role: account.role,
                 auth_version: account.auth_version,
-                password_hash: account.password_hash,
                 totp_secret_encrypted: account.totp_secret_encrypted,
                 totp_enabled_at: account.totp_enabled_at,
             }] : [] };

@@ -743,8 +743,8 @@ test('Gmail API sends login email over HTTPS and reports delivery failures', asy
         ).toString('utf8');
         assert.match(codeText, /Verify your Admin sign-in/);
         assert.match(codeText, /123456/);
-        assert.match(codeText, /choose "Paste copied code" or paste it into the code field/i);
-        assert.match(codeText, /choose "Verify and sign in"/i);
+        assert.match(codeText, /complete the verification steps shown on your Admin sign-in page/i);
+        assert.match(codeText, /Protected Super Admin sign-ins require a second authenticator step/i);
         assert.match(codeHtml, /<code[^>]*>123456<\/code>/);
         assert.match(codeHtml, /user-select:all/);
         assert.match(codeHtml, /HANVIKA/);

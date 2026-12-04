@@ -51,11 +51,14 @@ function getAdminOrigin() {
     return origin;
 }
 
-function setAuthCookie(res, userId, authVersion = 0, claims = {}) {
+function setAuthCookie(res, userId, authVersion = 0, claims = {}, {
+    expiresIn = '2h',
+    maxAge = 2 * 60 * 60 * 1000,
+} = {}) {
     const token = jwt.sign(
         { sub: userId, ver: authVersion, ...claims },
         getJwtSecret(),
-        { algorithm: 'HS256', expiresIn: '2h', issuer: 'hanvika-admin' },
+        { algorithm: 'HS256', expiresIn, issuer: 'hanvika-admin' },
     );
 
     res.cookie(COOKIE_NAME, token, {
@@ -63,7 +66,7 @@ function setAuthCookie(res, userId, authVersion = 0, claims = {}) {
         secure: process.env.NODE_ENV === 'production',
         sameSite: 'lax',
         path: '/api/admin',
-        maxAge: 2 * 60 * 60 * 1000,
+        maxAge,
     });
 }
 

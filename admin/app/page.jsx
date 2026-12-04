@@ -309,7 +309,6 @@ export default function AdminPage() {
     if (user.mfaSetupRequired) {
         return (
             <AuthenticatorSetup
-                user={user}
                 error={error}
                 setError={setError}
                 onAuthenticated={refreshUser}
@@ -393,7 +392,7 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
     const [method, setMethod] = useState('email');
     const [codeRequested, setCodeRequested] = useState(false);
     const [code, setCode] = useState('');
-    const [password, setPassword] = useState('');
+    const [superAdminStep, setSuperAdminStep] = useState('request');
     const [authenticatorCode, setAuthenticatorCode] = useState('');
     const [recoveryCode, setRecoveryCode] = useState('');
     const [useRecoveryCode, setUseRecoveryCode] = useState(false);
@@ -437,21 +436,57 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
         }
     }
 
+    async function requestSuperAdminCode() {
+        setSubmitting(true);
+        setError('');
+        setMessage('');
+        try {
+            const result = await apiRequest('/auth/super-admin/request-code', {
+                method: 'POST',
+                body: JSON.stringify({}),
+            });
+            setCode('');
+            setSuperAdminStep('email-code');
+            setMessage(result.message);
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            setSubmitting(false);
+        }
+    }
+
     async function submit(event) {
         event.preventDefault();
         if (method === 'authenticator') {
+            if (superAdminStep === 'request') {
+                await requestSuperAdminCode();
+                return;
+            }
+
             setSubmitting(true);
             setError('');
             try {
-                await apiRequest('/auth/password', {
-                    method: 'POST',
-                    body: JSON.stringify({
-                        email,
-                        password,
-                        ...(useRecoveryCode ? { recoveryCode } : { totpCode: authenticatorCode }),
-                    }),
-                });
-                await onAuthenticated();
+                if (superAdminStep === 'email-code') {
+                    const result = await apiRequest('/auth/super-admin/verify-email-code', {
+                        method: 'POST',
+                        body: JSON.stringify({ code }),
+                    });
+                    if (result.nextStep === 'authenticator-setup') {
+                        await onAuthenticated();
+                    } else {
+                        setCode('');
+                        setSuperAdminStep('authenticator');
+                        setMessage('Email code verified. Now enter a code from your authenticator app.');
+                    }
+                } else {
+                    await apiRequest('/auth/super-admin/verify-totp', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                            ...(useRecoveryCode ? { recoveryCode } : { totpCode: authenticatorCode }),
+                        }),
+                    });
+                    await onAuthenticated();
+                }
             } catch (requestError) {
                 setError(requestError.message);
             } finally {
@@ -491,9 +526,11 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
     function switchMethod(nextMethod) {
         setMethod(nextMethod);
         setCodeRequested(false);
+        setSuperAdminStep('request');
         setCode('');
         setAuthenticatorCode('');
         setRecoveryCode('');
+        setUseRecoveryCode(false);
         setMessage('');
         setError('');
     }
@@ -507,8 +544,8 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
                 <h1>Welcome back<span>.</span></h1>
                 <p className="login-description">
                     {method === 'email'
-                        ? 'Team members can sign in with a one-time email code. Super Admins must use their password and phone authenticator code.'
-                        : 'Sign in to the protected Super Admin account with your password and authenticator app.'}
+                        ? 'Team members can sign in with a one-time email code. The protected Super Admin uses an email code followed by an authenticator app code.'
+                        : 'Verify the email code sent to the protected Super Admin account, then enter a code from its authenticator app.'}
                 </p>
                 <div className="login-methods" role="group" aria-label="Sign-in method">
                     <button className={method === 'email' ? 'active' : ''} type="button" onClick={() => switchMethod('email')}>Email code</button>
@@ -517,12 +554,24 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
                 {(message || notice) && <div className="form-message success" role="status">{message || notice}</div>}
                 {error && <div className="form-message error" role="alert">{error}</div>}
                 <form className="login-form" onSubmit={submit}>
-                    <label htmlFor="email">Email address</label>
-                    <input id="email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={254} disabled={submitting || codeRequested} />
-                    {method === 'authenticator' ? (
+                    {method === 'email' && (
                         <>
-                            <label htmlFor="super-admin-password">Password</label>
-                            <input id="super-admin-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required maxLength={128} disabled={submitting} />
+                            <label htmlFor="email">Email address</label>
+                            <input id="email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={254} disabled={submitting || codeRequested} />
+                        </>
+                    )}
+                    {method === 'authenticator' && superAdminStep === 'email-code' && (
+                        <>
+                            <label htmlFor="super-admin-email-code">Six-digit email code</label>
+                            <input id="super-admin-email-code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} required maxLength={6} disabled={submitting} />
+                            <div className="login-code-actions">
+                                <button className="login-text-button" type="button" onClick={pasteCode} disabled={submitting}>Paste copied code</button>
+                                <button className="login-text-button" type="button" onClick={requestSuperAdminCode} disabled={submitting}>{submitting ? 'Sending…' : 'Send another code'}</button>
+                            </div>
+                        </>
+                    )}
+                    {method === 'authenticator' && superAdminStep === 'authenticator' && (
+                        <>
                             <label htmlFor="super-admin-authenticator">{useRecoveryCode ? 'One-time recovery code' : 'Authenticator app code'}</label>
                             {useRecoveryCode ? (
                                 <input id="super-admin-authenticator" type="text" autoComplete="off" value={recoveryCode} onChange={(event) => setRecoveryCode(event.target.value.trim())} required maxLength={64} disabled={submitting} />
@@ -532,11 +581,9 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
                             <button className="login-text-button" type="button" onClick={() => setUseRecoveryCode((current) => !current)} disabled={submitting}>
                                 {useRecoveryCode ? 'Use authenticator app instead' : 'Use a recovery code'}
                             </button>
-                            <button className="button-primary" type="submit" disabled={submitting || (useRecoveryCode ? !recoveryCode : authenticatorCode.length !== 6)}>
-                                {submitting ? 'Verifying…' : 'Sign in securely'} <span aria-hidden="true">→</span>
-                            </button>
                         </>
-                    ) : codeRequested && (
+                    )}
+                    {method === 'email' && codeRequested && (
                         <>
                             <label htmlFor="sign-in-code">Six-digit email code</label>
                             <input
@@ -556,6 +603,21 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
                             </div>
                             <p className="login-description">The code expires in 10 minutes.</p>
                         </>
+                    )}
+                    {method === 'authenticator' && superAdminStep === 'request' && (
+                        <button className="button-primary" type="submit" disabled={submitting}>
+                            {submitting ? 'Sending code…' : 'Email me a Super Admin code'} <span aria-hidden="true">→</span>
+                        </button>
+                    )}
+                    {method === 'authenticator' && superAdminStep === 'email-code' && (
+                        <button className="button-primary" type="submit" disabled={submitting || code.length !== 6}>
+                            {submitting ? 'Verifying code…' : 'Verify email code'} <span aria-hidden="true">→</span>
+                        </button>
+                    )}
+                    {method === 'authenticator' && superAdminStep === 'authenticator' && (
+                        <button className="button-primary" type="submit" disabled={submitting || (useRecoveryCode ? !recoveryCode : authenticatorCode.length !== 6)}>
+                            {submitting ? 'Verifying…' : 'Sign in securely'} <span aria-hidden="true">→</span>
+                        </button>
                     )}
                     {method === 'email' && (
                         <button className="button-primary" type="submit" disabled={submitting || (codeRequested && code.length !== 6)}>
@@ -579,37 +641,12 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
     );
 }
 
-function AuthenticatorSetup({ user, error, setError, onAuthenticated }) {
-    const [password, setPassword] = useState('');
-    const [confirmPassword, setConfirmPassword] = useState('');
+function AuthenticatorSetup({ error, setError, onAuthenticated }) {
     const [setupInfo, setSetupInfo] = useState(null);
     const [code, setCode] = useState('');
     const [recoveryCodes, setRecoveryCodes] = useState(null);
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState('');
-
-    async function savePassword(event) {
-        event.preventDefault();
-        setBusy(true);
-        setError('');
-        try {
-            await apiRequest('/profile/password', {
-                method: 'POST',
-                body: JSON.stringify({
-                    currentPassword: '',
-                    newPassword: password,
-                    confirmPassword,
-                }),
-            });
-            setPassword('');
-            setConfirmPassword('');
-            await onAuthenticated();
-        } catch (requestError) {
-            setError(requestError.message);
-        } finally {
-            setBusy(false);
-        }
-    }
 
     async function startSetup() {
         setBusy(true);
@@ -659,20 +696,11 @@ function AuthenticatorSetup({ user, error, setError, onAuthenticated }) {
                 <a className="brand login-brand" href="#"><span className="brand-mark">H</span><span><strong>HANVIKA</strong><small>CONTROL CENTER</small></span></a>
                 <div className="login-eyebrow"><span className="status-indicator" /> SUPER ADMIN SECURITY SETUP</div>
                 <h1>Protect your account<span>.</span></h1>
-                <p className="login-description">Set up the phone authenticator app before entering the admin panel as {user.email}.</p>
+                <p className="login-description">Set up the phone authenticator app before entering the admin panel.</p>
                 {error && <div className="form-message error" role="alert">{error}</div>}
                 {message && <div className="form-message success" role="status">{message}</div>}
 
-                {!user.passwordSet ? (
-                    <form className="login-form" onSubmit={savePassword}>
-                        <p className="mfa-setup-instructions">First, create a password for this Super Admin account. Use 12–128 characters.</p>
-                        <label htmlFor="mfa-new-password">New password</label>
-                        <input id="mfa-new-password" type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={12} maxLength={128} required disabled={busy} />
-                        <label htmlFor="mfa-confirm-password">Confirm password</label>
-                        <input id="mfa-confirm-password" type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} minLength={12} maxLength={128} required disabled={busy} />
-                        <button className="button-primary" type="submit" disabled={busy}>{busy ? 'Saving password…' : 'Save password'} <span>→</span></button>
-                    </form>
-                ) : recoveryCodes ? (
+                {recoveryCodes ? (
                     <div className="mfa-recovery-panel">
                         <h2>Save your recovery codes</h2>
                         <p>Each code works once if your phone is unavailable. These codes are shown only now.</p>
@@ -684,7 +712,7 @@ function AuthenticatorSetup({ user, error, setError, onAuthenticated }) {
                         <p className="mfa-setup-instructions">On your phone, open Google Authenticator, Microsoft Authenticator, or another TOTP app. Add an account manually with this key.</p>
                         <label htmlFor="mfa-setup-key">Authenticator setup key</label>
                         <div className="mfa-secret-row"><code id="mfa-setup-key">{setupInfo.secret}</code><button className="login-text-button" type="button" onClick={copySecret} disabled={busy}>Copy</button></div>
-                        <p className="mfa-setup-instructions">Account: {user.email} · Issuer: Hanvika Admin · Time-based · 6 digits</p>
+                        <p className="mfa-setup-instructions">Account label: Hanvika Super Admin · Issuer: Hanvika Admin · Time-based · 6 digits</p>
                         <label htmlFor="mfa-verification-code">Six-digit code from the app</label>
                         <input id="mfa-verification-code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} maxLength={6} required disabled={busy} />
                         <button className="button-primary" type="submit" disabled={busy || code.length !== 6}>{busy ? 'Verifying…' : 'Enable authenticator'} <span>→</span></button>

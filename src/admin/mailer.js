@@ -164,7 +164,7 @@ async function sendLoginCode(config, email, code) {
         '',
         code,
         '',
-        'Select and copy the code above. On the Admin sign-in page, choose "Paste copied code" or paste it into the code field, then choose "Verify and sign in".',
+        'Select and copy the code above. Complete the verification steps shown on your Admin sign-in page. Protected Super Admin sign-ins require a second authenticator step.',
         'This code expires in 10 minutes and can be used only once.',
         'Never share this code. If you did not request it, you can ignore this email.',
     ].join('\n');

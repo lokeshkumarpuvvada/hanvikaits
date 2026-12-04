@@ -57,8 +57,10 @@ must remain available and keep its existing Render address.
   receive role-based client portal access; separately invited clients use
   per-page grants.
 - **Sign-in:** Team members can use a one-time email code. The sole protected
-  Super Admin must use a password and a six-digit code from a phone
-  authenticator app. Client Portal sign-in uses separate one-time email links.
+  Super Admin uses a one-time email code followed by a six-digit code from a
+  phone authenticator app. The Super Admin email is read by the API from
+  `ADMIN_SUPER_ADMIN_EMAIL`, not embedded in the client bundle. Client Portal
+  sign-in uses separate one-time email links.
   Existing password hashes and account data are preserved; password-like
   columns are excluded from Admin database-resource displays.
 - **Validation:** Run `npm test` and `npm run admin:build` before release, then
@@ -182,11 +184,15 @@ must remain available and keep its existing Render address.
   account cannot be disabled, demoted, have its email changed, or be removed;
   its account actions are omitted from the Team members UI and enforced by the
   API and a PostgreSQL trigger.
-- The protected Super Admin must complete password and phone authenticator-app
-  setup before accessing the Admin panel. TOTP secrets are encrypted in
-  PostgreSQL; authenticator codes are one-time-use within their time window.
-  Ten one-time recovery codes are shown once after enrollment. Sign-in links
-  and email codes cannot replace the authenticator factor after enrollment.
+- The protected Super Admin must complete phone authenticator-app setup before
+  accessing the Admin panel. Each sign-in verifies a one-time email code and
+  then an authenticator-app code; no password is required for Super Admin
+  sign-in. The API resolves the Super Admin email from
+  `ADMIN_SUPER_ADMIN_EMAIL`; the email is not hardcoded in the Admin client.
+  TOTP secrets are encrypted in PostgreSQL; authenticator codes are one-time-use
+  within their time window. Ten one-time recovery codes are shown once after
+  enrollment. Single-factor email codes and sign-in links cannot create a
+  full-access Super Admin session.
   `ADMIN_TOTP_ENCRYPTION_KEY` is a separate persistent secret used for
   authenticator-secret encryption and recovery-code hashing. Render generates
   it; local environments must configure a random value of at least 32 bytes.
@@ -419,16 +425,17 @@ client permissions.
   Codes are single-use, expire after 10 minutes, are stored as HMAC hashes, and
   allow at most five verification attempts. The API returns a generic response
   for valid email addresses to prevent account enumeration.
-- The protected Super Admin signs in with a password and a six-digit
-  authenticator-app code. Email codes and sign-in links cannot create a
-  full-access Super Admin session after authenticator enrollment.
-- Password sign-in and authenticator sign-in are available in the Admin login
-  UI. Password-like database columns are never displayed as generic Admin
-  resources. Password inputs are masked and existing values are never shown.
-- Existing password hashes are preserved. An unconfigured protected account
-  can use its email code only to enter a restricted setup session; that session
-  can set a password and enroll the authenticator, but cannot access Admin
-  features.
+- The protected Super Admin signs in with a one-time email code followed by a
+  six-digit authenticator-app code. The API sends the email code to the address
+  configured in `ADMIN_SUPER_ADMIN_EMAIL`; the Super Admin login form does not
+  accept or contain that address. An email-code-only or authenticator-only
+  step cannot create a full-access session.
+- Password sign-in is disabled for the protected Super Admin. Password-like
+  database columns are never displayed as generic Admin resources.
+- Existing password hashes are preserved but are not used for protected
+  Super Admin sign-in. An unconfigured protected account can use its email code
+  only to enter a restricted setup session and enroll the authenticator; that
+  session cannot access Admin features.
 - Code requests and verification are rate-limited; only three codes per account
   may be sent within 15 minutes.
 - Passwords are stored as salted scrypt hashes and password sign-in attempts
@@ -502,7 +509,16 @@ client permissions.
 - `POST /api/admin/auth/request-link` and
   `POST /api/admin/auth/verify-link` — request and consume a single-use Admin
   sign-in link.
-- `POST /api/admin/auth/password` — rate-limited password sign-in.
+- `POST /api/admin/auth/password` — rate-limited legacy password sign-in for
+  non-Super-Admin accounts; password sign-in is disabled for the protected
+  Super Admin.
+- `POST /api/admin/auth/super-admin/request-code` — send an email code to the
+  configured protected Super Admin address without accepting an email from the
+  client.
+- `POST /api/admin/auth/super-admin/verify-email-code` — verify the first
+  Super Admin sign-in factor and create a short-lived restricted challenge.
+- `POST /api/admin/auth/super-admin/verify-totp` — complete sign-in with the
+  authenticator code or an unused recovery code.
 - `POST /api/admin/auth/totp/setup` and
   `POST /api/admin/auth/totp/verify-setup` — restricted Super Admin
   authenticator enrollment.
@@ -688,8 +704,7 @@ install PostgreSQL 18 or set `PG_DUMP_PATH` to its absolute `pg_dump.exe` path.
    website content.
 6. Run `npm run admin:create-user` to create the initial admin account if it
    does not already exist. The email must be able to receive sign-in codes.
-7. If a password is needed for account maintenance or initial Super Admin MFA
-   enrollment,
+7. If a password is needed for account maintenance,
    temporarily set
    `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the ignored repository-root
    `.env.local`, then run `npm run admin:set-password`. Choose a new password

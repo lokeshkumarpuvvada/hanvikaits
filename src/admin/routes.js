@@ -99,6 +99,13 @@ const otpVerifyLimiter = rateLimit({
     legacyHeaders: false,
     message: { error: 'Too many verification attempts. Try again in 15 minutes.' },
 });
+const totpLoginLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 8,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'Too many authenticator attempts. Try again in 15 minutes.' },
+});
 const passwordLoginLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 8,
@@ -187,7 +194,7 @@ async function ensureAdminPageClient(client, user) {
     return true;
 }
 
-async function sendAdminLoginCode(pool, user) {
+async function sendAdminLoginCode(pool, user, recipientEmail = user.email) {
     const mailConfig = getMailConfig();
     const code = generateLoginCode();
     const challengeId = await withTransaction(pool, async (client) => {
@@ -222,7 +229,7 @@ async function sendAdminLoginCode(pool, user) {
 
     if (!challengeId) return false;
     try {
-        await sendLoginCode(mailConfig, user.email, code);
+        await sendLoginCode(mailConfig, recipientEmail, code);
     } catch (error) {
         await pool.query(
             'UPDATE admin_login_otps SET consumed_at = NOW() WHERE id = $1 AND consumed_at IS NULL',
@@ -479,9 +486,7 @@ router.post('/auth/password', passwordLoginLimiter, asyncHandler(async (req, res
     getJwtSecret();
     const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const password = typeof req.body.password === 'string' ? req.body.password : '';
-    const totpCode = typeof req.body.totpCode === 'string' ? req.body.totpCode.trim() : '';
-    const recoveryCode = typeof req.body.recoveryCode === 'string' ? req.body.recoveryCode.trim() : '';
-    const invalidCredentials = () => res.status(401).json({ error: 'Invalid email, password, or authenticator code.' });
+    const invalidCredentials = () => res.status(401).json({ error: 'Invalid email or password.' });
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
         || email.length > 254
@@ -494,12 +499,19 @@ router.post('/auth/password', passwordLoginLimiter, asyncHandler(async (req, res
     const pool = getPool();
     const result = await pool.query(
         `SELECT id, email, role, password_hash, auth_version, email_verified_at,
-                email_verification_required, totp_secret_encrypted, totp_enabled_at,
-                totp_last_used_step
+                email_verification_required
          FROM admin_users WHERE email = $1 AND active = TRUE`,
         [email],
     );
     const user = result.rows[0];
+    if (user && user.role === 'super_admin') {
+        await pool.query(
+            `INSERT INTO security_logs (actor_id, event, details)
+             VALUES ($1, 'auth.password_login_failed', '{}'::jsonb)`,
+            [user.id],
+        );
+        return invalidCredentials();
+    }
     const passwordMatches = user && user.password_hash
         ? await verifyPassword(password, user.password_hash)
         : false;
@@ -518,72 +530,12 @@ router.post('/auth/password', passwordLoginLimiter, asyncHandler(async (req, res
         return res.status(403).json({ error: 'Verify your email with a one-time email code before signing in.' });
     }
 
-    let mfaAuthenticated = false;
-    if (user.role === 'super_admin' && user.totp_enabled_at) {
-        const mfaSucceeded = await withTransaction(pool, async (client) => {
-            const locked = await client.query(
-                `SELECT id, auth_version, totp_secret_encrypted, totp_enabled_at,
-                        totp_last_used_step
-                 FROM admin_users
-                 WHERE id = $1 AND active = TRUE
-                 FOR UPDATE`,
-                [user.id],
-            );
-            const current = locked.rows[0];
-            if (!current || current.auth_version !== user.auth_version || !current.totp_enabled_at) return false;
-
-            if (totpCode) {
-                const step = verifyTotpCode(
-                    decryptTotpSecret(current.totp_secret_encrypted),
-                    totpCode,
-                    Date.now(),
-                    Number(current.totp_last_used_step),
-                );
-                if (step === null) return false;
-                await client.query(
-                    `UPDATE admin_users
-                     SET totp_last_used_step = $1
-                     WHERE id = $2`,
-                    [step, current.id],
-                );
-            } else if (recoveryCode) {
-                const consumed = await client.query(
-                    `UPDATE admin_totp_recovery_codes
-                     SET consumed_at = NOW()
-                     WHERE user_id = $1 AND code_hash = $2 AND consumed_at IS NULL
-                     RETURNING id`,
-                    [current.id, hashTotpRecoveryCode(current.id, recoveryCode)],
-                );
-                if (!consumed.rows[0]) return false;
-            } else {
-                return false;
-            }
-
-            await writeAuditLog(client, current.id, 'auth.totp_login_succeeded', {
-                recoveryCodeUsed: Boolean(recoveryCode),
-            });
-            return true;
-        });
-        if (!mfaSucceeded) {
-            await pool.query(
-                `INSERT INTO security_logs (actor_id, event, details)
-                 VALUES ($1, 'auth.totp_login_failed', '{}'::jsonb)`,
-                [user.id],
-            );
-            return invalidCredentials();
-        }
-        mfaAuthenticated = true;
-    }
-
     await pool.query(
         `INSERT INTO security_logs (actor_id, event, details)
          VALUES ($1, 'auth.password_login_succeeded', '{}'::jsonb)`,
         [user.id],
     );
-    const claims = user.role === 'super_admin'
-        ? (mfaAuthenticated ? { mfa: true } : { mfaSetupOnly: true })
-        : {};
-    setAuthCookie(res, user.id, user.auth_version, claims);
+    setAuthCookie(res, user.id, user.auth_version);
     return res.json({
         user: {
             id: user.id,
@@ -591,6 +543,137 @@ router.post('/auth/password', passwordLoginLimiter, asyncHandler(async (req, res
             role: user.role,
         },
     });
+}));
+
+router.post('/auth/super-admin/request-code', otpRequestLimiter, asyncHandler(async (req, res) => {
+    getJwtSecret();
+    const protectedEmail = getProtectedSuperAdminEmail();
+    const pool = getPool();
+    const result = await pool.query(
+        `SELECT id, email, role
+         FROM admin_users
+         WHERE email = $1 AND role = 'super_admin' AND active = TRUE`,
+        [protectedEmail],
+    );
+    if (result.rows[0]) {
+        await sendAdminLoginCode(pool, result.rows[0], protectedEmail);
+    }
+
+    return res.status(202).json({
+        message: 'If the protected Super Admin account is available, a sign-in code has been sent.',
+    });
+}));
+
+router.post('/auth/super-admin/verify-email-code', otpVerifyLimiter, asyncHandler(async (req, res) => {
+    getJwtSecret();
+    const protectedEmail = getProtectedSuperAdminEmail();
+    const code = typeof req.body.code === 'string' ? req.body.code.trim() : '';
+    const invalidCode = () => res.status(401).json({ error: 'Invalid or expired sign-in code.' });
+    if (!/^\d{6}$/.test(code)) return invalidCode();
+
+    const pool = getPool();
+    const result = await pool.query(
+        `SELECT otp.id, otp.code_hash, users.id AS user_id, users.role
+         FROM admin_login_otps AS otp
+         JOIN admin_users AS users ON users.id = otp.user_id
+         WHERE users.email = $1 AND users.role = 'super_admin' AND users.active = TRUE
+           AND otp.consumed_at IS NULL AND otp.expires_at > NOW()
+           AND otp.attempts < $2
+         ORDER BY otp.created_at DESC
+         LIMIT 1`,
+        [protectedEmail, maxCodeAttempts],
+    );
+    const challenge = result.rows[0];
+    if (!challenge) return invalidCode();
+
+    const candidateHash = Buffer.from(hashLoginCode(challenge.user_id, code), 'hex');
+    const storedHash = Buffer.from(challenge.code_hash, 'hex');
+    const codeMatches = candidateHash.length === storedHash.length
+        && crypto.timingSafeEqual(candidateHash, storedHash);
+    if (!codeMatches) {
+        await pool.query(
+            `UPDATE admin_login_otps
+             SET attempts = attempts + 1,
+                 consumed_at = CASE WHEN attempts + 1 >= $2 THEN NOW() ELSE consumed_at END
+             WHERE id = $1 AND consumed_at IS NULL
+               AND expires_at > NOW() AND attempts < $2`,
+            [challenge.id, maxCodeAttempts],
+        );
+        await pool.query(
+            `INSERT INTO security_logs (actor_id, event, details)
+             VALUES ($1, 'auth.otp_failed', $2::jsonb)`,
+            [challenge.user_id, JSON.stringify({ factor: 'email' })],
+        );
+        return invalidCode();
+    }
+
+    const authenticatedUser = await withTransaction(pool, async (client) => {
+        const locked = await client.query(
+            `SELECT otp.id, users.id AS user_id, users.email, users.role,
+                    users.active, users.auth_version, users.email_verified_at,
+                    users.email_verification_required, users.totp_enabled_at
+             FROM admin_login_otps AS otp
+             JOIN admin_users AS users ON users.id = otp.user_id
+             WHERE otp.id = $1 AND users.id = $2 AND users.email = $3
+               AND users.role = 'super_admin' AND users.active = TRUE
+               AND otp.code_hash = $4 AND otp.consumed_at IS NULL
+               AND otp.expires_at > NOW() AND otp.attempts < $5
+             FOR UPDATE OF otp, users`,
+            [
+                challenge.id,
+                challenge.user_id,
+                protectedEmail,
+                hashLoginCode(challenge.user_id, code),
+                maxCodeAttempts,
+            ],
+        );
+        if (!locked.rows[0]) return null;
+
+        const consumed = await client.query(
+            `UPDATE admin_login_otps
+             SET consumed_at = NOW()
+             WHERE id = $1 AND consumed_at IS NULL AND expires_at > NOW()
+               AND attempts < $2
+             RETURNING id`,
+            [challenge.id, maxCodeAttempts],
+        );
+        if (!consumed.rows[0]) return null;
+
+        const verified = await client.query(
+            `UPDATE admin_users
+             SET email_verified_at = COALESCE(email_verified_at, NOW()),
+                 email_verification_required = FALSE
+             WHERE id = $1 AND active = TRUE
+             RETURNING id, email, role, active, auth_version, email_verified_at,
+                       email_verification_required, totp_enabled_at`,
+            [challenge.user_id],
+        );
+        const user = verified.rows[0];
+        if (!user) return null;
+        await ensureAdminPageClient(client, user);
+        await writeAuditLog(client, user.id, 'auth.email_factor_succeeded');
+        return user;
+    });
+    if (!authenticatedUser) return invalidCode();
+
+    if (authenticatedUser.totp_enabled_at) {
+        setAuthCookie(
+            res,
+            authenticatedUser.id,
+            authenticatedUser.auth_version,
+            { mfaEmailVerified: true },
+            { expiresIn: '5m', maxAge: 5 * 60 * 1000 },
+        );
+        return res.json({ nextStep: 'authenticator' });
+    }
+
+    setAuthCookie(
+        res,
+        authenticatedUser.id,
+        authenticatedUser.auth_version,
+        { mfaSetupOnly: true },
+    );
+    return res.json({ nextStep: 'authenticator-setup' });
 }));
 
 router.post('/auth/request-link', loginLinkRequestLimiter, asyncHandler(async (req, res) => {
@@ -723,7 +806,7 @@ router.post('/auth/request-code', otpRequestLimiter, asyncHandler(async (req, re
         });
     }
 
-    if (user.role !== 'super_admin' || !user.totp_enabled_at) {
+    if (user.role !== 'super_admin') {
         await sendAdminLoginCode(pool, user);
     }
 
@@ -990,8 +1073,8 @@ router.post('/auth/verify-code', otpVerifyLimiter, asyncHandler(async (req, res)
         );
         return invalidCode();
     }
-    if (challenge.role === 'super_admin' && challenge.totp_enabled_at) {
-        return res.status(403).json({ error: 'Super Admin sign-in requires your password and authenticator code.' });
+    if (challenge.role === 'super_admin') {
+        return res.status(403).json({ error: 'Use the protected Super Admin sign-in flow.' });
     }
 
     const authenticatedUser = await withTransaction(pool, async (client) => {
@@ -1058,8 +1141,7 @@ router.get('/auth/me', authenticate, (req, res) => {
 
 router.post('/auth/totp/setup', authenticate, accountSecurityLimiter, asyncHandler(async (req, res) => {
     if (req.adminUser.role !== 'super_admin'
-        || !req.adminUser.mfaSetupRequired
-        || !req.adminUser.passwordSet) {
+        || !req.adminUser.mfaSetupRequired) {
         return res.status(409).json({ error: 'Authenticator setup is not available for this account.' });
     }
 
@@ -1093,8 +1175,7 @@ router.post('/auth/totp/verify-setup', authenticate, accountSecurityLimiter, asy
     const recoveryCodes = generateTotpRecoveryCodes();
     const authenticatedUser = await withTransaction(getPool(), async (client) => {
         const account = await client.query(
-            `SELECT id, email, role, auth_version, password_hash,
-                    totp_secret_encrypted, totp_enabled_at
+            `SELECT id, email, role, auth_version, totp_secret_encrypted, totp_enabled_at
              FROM admin_users
              WHERE id = $1 AND active = TRUE
              FOR UPDATE`,
@@ -1103,7 +1184,6 @@ router.post('/auth/totp/verify-setup', authenticate, accountSecurityLimiter, asy
         const current = account.rows[0];
         if (!current || current.role !== 'super_admin') return { error: 'Account is inactive or no longer exists.' };
         if (current.totp_enabled_at) return { error: 'Authenticator setup is already complete.' };
-        if (!current.password_hash) return { error: 'Set an account password before enabling the authenticator.' };
         if (!current.totp_secret_encrypted) return { error: 'Start authenticator setup before verifying a code.' };
 
         const secret = decryptTotpSecret(current.totp_secret_encrypted);
@@ -1140,7 +1220,79 @@ router.post('/auth/totp/verify-setup', authenticate, accountSecurityLimiter, asy
     }
 
     setAuthCookie(res, authenticatedUser.user.id, authenticatedUser.user.auth_version, { mfa: true });
-    return res.json({ user: authenticatedUser.user, recoveryCodes });
+    return res.json({ recoveryCodes });
+}));
+
+router.post('/auth/super-admin/verify-totp', totpLoginLimiter, authenticate, asyncHandler(async (req, res) => {
+    const totpCode = typeof req.body.totpCode === 'string' ? req.body.totpCode.trim() : '';
+    const recoveryCode = typeof req.body.recoveryCode === 'string' ? req.body.recoveryCode.trim() : '';
+    const invalidCode = () => res.status(401).json({ error: 'Invalid or expired authenticator code.' });
+    if (req.adminUser.role !== 'super_admin'
+        || !req.adminUser.mfaEmailVerified
+        || !req.adminUser.totpEnabled
+        || Boolean(totpCode) === Boolean(recoveryCode)) {
+        return invalidCode();
+    }
+
+    const authenticated = await withTransaction(getPool(), async (client) => {
+        const account = await client.query(
+            `SELECT id, role, auth_version, totp_secret_encrypted, totp_enabled_at,
+                    totp_last_used_step
+             FROM admin_users
+             WHERE id = $1 AND active = TRUE
+             FOR UPDATE`,
+            [req.adminUser.id],
+        );
+        const current = account.rows[0];
+        if (!current
+            || current.role !== 'super_admin'
+            || current.auth_version !== req.adminUser.authVersion
+            || !current.totp_enabled_at) {
+            return false;
+        }
+
+        if (totpCode) {
+            const step = verifyTotpCode(
+                decryptTotpSecret(current.totp_secret_encrypted),
+                totpCode,
+                Date.now(),
+                Number(current.totp_last_used_step),
+            );
+            if (step === null) return false;
+            await client.query(
+                `UPDATE admin_users
+                 SET totp_last_used_step = $1
+                 WHERE id = $2`,
+                [step, current.id],
+            );
+        } else {
+            const consumed = await client.query(
+                `UPDATE admin_totp_recovery_codes
+                 SET consumed_at = NOW()
+                 WHERE user_id = $1 AND code_hash = $2 AND consumed_at IS NULL
+                 RETURNING id`,
+                [current.id, hashTotpRecoveryCode(current.id, recoveryCode)],
+            );
+            if (!consumed.rows[0]) return false;
+        }
+
+        await writeAuditLog(client, current.id, 'auth.super_admin_login_succeeded', {
+            recoveryCodeUsed: Boolean(recoveryCode),
+        });
+        return true;
+    });
+
+    if (!authenticated) {
+        await getPool().query(
+            `INSERT INTO security_logs (actor_id, event, details)
+             VALUES ($1, 'auth.super_admin_mfa_failed', '{}'::jsonb)`,
+            [req.adminUser.id],
+        );
+        return invalidCode();
+    }
+
+    setAuthCookie(res, req.adminUser.id, req.adminUser.authVersion, { mfa: true });
+    return res.json({ authenticated: true });
 }));
 
 router.post('/profile/password', authenticate, accountSecurityLimiter, asyncHandler(async (req, res) => {
