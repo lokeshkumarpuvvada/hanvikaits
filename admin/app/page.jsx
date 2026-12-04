@@ -21,6 +21,20 @@ const navigation = [
 ];
 
 const numberFormat = new Intl.NumberFormat('en-IN');
+const websiteFontPresets = {
+    modern: {
+        body: 'Inter, ui-sans-serif, system-ui, sans-serif',
+        display: 'Inter, ui-sans-serif, system-ui, sans-serif',
+    },
+    editorial: {
+        body: 'Inter, ui-sans-serif, system-ui, sans-serif',
+        display: 'Georgia, "Times New Roman", serif',
+    },
+    technical: {
+        body: '"Segoe UI", ui-sans-serif, system-ui, sans-serif',
+        display: 'Consolas, "Liberation Mono", monospace',
+    },
+};
 const defaultPageLayout = (brandName = '') => ({
     headerTemplate: 'minimal',
     footerTemplate: 'minimal',
@@ -1291,8 +1305,8 @@ function ContentManager({ user, setError, setNotice }) {
                 )}
                 {activeContentTab === 'theme' && (
                     <section className="card editor-section">
-                        <div className="card-heading"><div><span className="card-eyebrow">PUBLIC WEBSITE / APPEARANCE</span><h2>Choose your site colors</h2></div><span className="card-period">Custom theme</span></div>
-                        <p className="theme-help">Select the main background, card surface, text, and accent colors. Changes apply across the public website when saved.</p>
+                        <div className="card-heading"><div><span className="card-eyebrow">PUBLIC WEBSITE / APPEARANCE</span><h2>Site colors &amp; typography</h2></div><span className="card-period">Custom theme</span></div>
+                        <p className="theme-help">Choose a coordinated font pairing and set the main background, card surface, text, and accent colors. Changes apply across the public website when saved.</p>
                         <div className="theme-editor-grid">
                             {[
                                 ['background', 'Background'],
@@ -1306,11 +1320,32 @@ function ContentManager({ user, setError, setNotice }) {
                                     <code>{content.theme?.[key] || '#090718'}</code>
                                 </label>
                             ))}
+                            <label className="theme-font-field">
+                                <span>Typography style</span>
+                                <select
+                                    value={content.theme?.fontPreset || 'modern'}
+                                    disabled={!canEdit}
+                                    onChange={(event) => updateTheme('fontPreset', event.target.value)}
+                                >
+                                    <option value="modern">Modern sans-serif</option>
+                                    <option value="editorial">Editorial serif headings</option>
+                                    <option value="technical">Technical monospace headings</option>
+                                </select>
+                                <small>Uses system fonts; no external font service is required.</small>
+                            </label>
                         </div>
-                        <div className="theme-preview" style={{ backgroundColor: content.theme?.background || '#090718', color: content.theme?.text || '#f3f2ff', borderColor: content.theme?.accent || '#4de3e5' }}>
+                        <div
+                            className="theme-preview"
+                            style={{
+                                backgroundColor: content.theme?.background || '#090718',
+                                color: content.theme?.text || '#f3f2ff',
+                                borderColor: content.theme?.accent || '#4de3e5',
+                                fontFamily: websiteFontPresets[content.theme?.fontPreset || 'modern'].body,
+                            }}
+                        >
                             <span style={{ color: content.theme?.accent || '#4de3e5' }}>THEME PREVIEW</span>
-                            <strong>{content.site.name}</strong>
-                            <p>These colors will style your public website.</p>
+                            <strong style={{ fontFamily: websiteFontPresets[content.theme?.fontPreset || 'modern'].display }}>{content.site.name}</strong>
+                            <p>These colors and fonts will style your public website.</p>
                         </div>
                     </section>
                 )}

@@ -545,7 +545,7 @@ test('page subdomains only resolve under the configured custom domain', () => {
     }
 });
 
-test('custom theme accepts only six-digit hex colors', () => {
+test('custom theme validates colors and supported font presets', () => {
     assert.deepEqual(sanitizeTheme({
         background: '#090718',
         surface: '#11102a',
@@ -557,6 +557,7 @@ test('custom theme accepts only six-digit hex colors', () => {
         surface: '#11102a',
         text: '#f3f2ff',
         accent: '#4de3e5',
+        fontPreset: 'modern',
     });
     assert.throws(() => sanitizeTheme({
         background: 'red;}</style>',
@@ -564,6 +565,20 @@ test('custom theme accepts only six-digit hex colors', () => {
         text: '#f3f2ff',
         accent: '#4de3e5',
     }), /six-digit hex color/i);
+    assert.equal(sanitizeTheme({
+        background: '#090718',
+        surface: '#11102a',
+        text: '#f3f2ff',
+        accent: '#4de3e5',
+        fontPreset: 'editorial',
+    }).fontPreset, 'editorial');
+    assert.throws(() => sanitizeTheme({
+        background: '#090718',
+        surface: '#11102a',
+        text: '#f3f2ff',
+        accent: '#4de3e5',
+        fontPreset: 'url(javascript:alert(1))',
+    }), /supported website font preset/i);
 });
 
 test('email sign-in codes are six digits and are bound to their admin account', () => {

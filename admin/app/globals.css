@@ -194,6 +194,9 @@ a { color: inherit; text-decoration: none; }
 .theme-color-field { display: flex; min-height: 58px; align-items: center; gap: 12px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; color: #aab6c7; font-size: 10px; }
 .theme-color-field input { width: 42px; height: 34px; padding: 2px; border: 1px solid var(--border-strong); border-radius: 6px; background: #0c121c; cursor: pointer; }
 .theme-color-field code { margin-left: auto; color: #8492a7; font-size: 10px; }
+.theme-font-field { display: grid; align-content: start; gap: 7px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; color: #aab6c7; font-size: 10px; font-weight: 600; }
+.theme-font-field select { min-height: 36px; padding: 0 9px; border: 1px solid var(--border-strong); border-radius: 6px; background: #0c121c; color: var(--text); font-size: 10px; }
+.theme-font-field small { color: var(--subtle); font-size: 9px; font-weight: 400; line-height: 1.4; }
 .theme-preview { display: grid; gap: 8px; margin-top: 14px; padding: 20px; border: 1px solid; border-radius: 9px; }
 .theme-preview span { font-size: 9px; font-weight: 700; letter-spacing: .12em; }
 .theme-preview strong { font: 600 18px Manrope, sans-serif; }
@@ -685,6 +688,33 @@ html[data-admin-theme="light"] .permission-options label { color: #38465b; }
 html[data-admin-theme="light"] .theme-popover { box-shadow: 0 18px 50px rgba(37,51,74,.18); }
 html[data-admin-theme="light"] .theme-switch-preview strong { color: #ffffff; }
 
+html[data-admin-theme] .button-primary {
+    border-color: color-mix(in srgb, var(--blue) 52%, transparent);
+    background: linear-gradient(115deg, color-mix(in srgb, var(--blue) 78%, #172338), var(--blue));
+}
+html[data-admin-theme] .nav-item.active {
+    border-color: color-mix(in srgb, var(--blue) 24%, transparent);
+    background: linear-gradient(90deg, color-mix(in srgb, var(--blue) 18%, transparent), color-mix(in srgb, var(--blue) 5%, transparent));
+}
+html[data-admin-theme] .content-tab.active {
+    border-color: color-mix(in srgb, var(--blue) 26%, transparent);
+    background: color-mix(in srgb, var(--blue) 13%, transparent);
+}
+html[data-admin-theme="light"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+html[data-admin-theme="light"] textarea,
+html[data-admin-theme="light"] select {
+    border-color: var(--border-strong);
+    background: #ffffff;
+    color: var(--text);
+}
+html[data-admin-theme="light"] .uptime-add-form label,
+html[data-admin-theme="light"] .uptime-target-info strong,
+html[data-admin-theme="light"] .uptime-target-info small,
+html[data-admin-theme="light"] .role-form-hint,
+html[data-admin-theme="light"] .permission-options legend,
+html[data-admin-theme="light"] .permission-options label {
+    color: var(--muted);
+}
 .uptime-add-form { display: grid; grid-template-columns: minmax(0, 2fr) minmax(150px, 1fr) auto; align-items: end; gap: 12px; margin: 18px 0; }
 .uptime-add-form label { display: block; min-width: 0; color: #aab6c7; font-size: 10px; font-weight: 600; }
 .uptime-add-form input, .uptime-interval-edit input { display: block; width: 100%; min-height: 37px; margin-top: 6px; padding: 8px 10px; border: 1px solid rgba(149,166,197,.18); border-radius: 7px; background: #0c121c; color: #e0e8f4; font-size: 11px; font-weight: 400; }

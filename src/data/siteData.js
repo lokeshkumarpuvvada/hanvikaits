@@ -14,6 +14,7 @@ const theme = {
     surface: '#11102a',
     text: '#f3f2ff',
     accent: '#4de3e5',
+    fontPreset: 'modern',
 };
 
 const overview = [

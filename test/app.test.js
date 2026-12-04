@@ -195,7 +195,13 @@ test('renders the website, serves public assets, and exposes health and 404 rout
     assert.equal(themeResponse.status, 200);
     assert.match(themeResponse.headers.get('content-type'), /text\/css/);
     const themeCss = await themeResponse.text();
+    assert.match(themeCss, /--bg:#090718/);
+    assert.match(themeCss, /--panel:#11102a/);
+    assert.match(themeCss, /--text:#f3f2ff/);
+    assert.match(themeCss, /--font-body:Inter, ui-sans-serif/);
+    assert.match(themeCss, /--font-display:Inter, ui-sans-serif/);
     assert.match(themeCss, /--cyan:#4de3e5/);
+    assert.match(themeCss, /--blue:#4de3e5/);
     assert.match(themeCss, /\[data-home-section="home"\]\{order:0\}/);
 
     const missingSectionResponse = await fetch(`${baseUrl}/missing-section`);

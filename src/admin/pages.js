@@ -17,6 +17,20 @@ const reservedSubdomains = new Set(['admin', 'api', 'mail', 'www']);
 const pageTypes = new Set(['main', 'standalone']);
 const headerTemplates = new Set(['minimal', 'navigation', 'centered']);
 const footerTemplates = new Set(['minimal', 'contact', 'links']);
+const themeFontPresets = Object.freeze({
+    modern: {
+        body: 'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+        display: 'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+    },
+    editorial: {
+        body: 'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+        display: 'Georgia, "Times New Roman", serif',
+    },
+    technical: {
+        body: '"Segoe UI", ui-sans-serif, system-ui, sans-serif',
+        display: 'Consolas, "Liberation Mono", monospace',
+    },
+});
 
 function isSafePageUrl(url) {
     const isInternal = url.startsWith('/')
@@ -217,7 +231,12 @@ function sanitizeTheme(input) {
         }
         theme[key] = value.toLowerCase();
     }
-    return theme;
+    const fontPreset = input.fontPreset === undefined ? 'modern' : input.fontPreset;
+    if (typeof fontPreset !== 'string'
+        || !Object.prototype.hasOwnProperty.call(themeFontPresets, fontPreset)) {
+        throw invalid('Choose a supported website font preset.');
+    }
+    return { ...theme, fontPreset };
 }
 
 module.exports = {
@@ -225,4 +244,5 @@ module.exports = {
     getPageSubdomain,
     sanitizePage,
     sanitizeTheme,
+    themeFontPresets,
 };

@@ -1,7 +1,12 @@
 const siteData = require('../data/siteData');
 const { getPool } = require('../admin/database');
 const { sanitizeHomeSectionOrder, sanitizeHomeSectionVisibility } = require('../admin/content');
-const { getCustomDomain, sanitizePage, sanitizeTheme } = require('../admin/pages');
+const {
+    getCustomDomain,
+    sanitizePage,
+    sanitizeTheme,
+    themeFontPresets,
+} = require('../admin/pages');
 
 const sectionPages = {
     services: { path: '/services', title: 'Services' },
@@ -192,12 +197,13 @@ async function showThemeCss(req, res, next) {
     try {
         const content = await loadSiteData();
         const theme = sanitizeTheme(content.theme || siteData.theme);
+        const fontPreset = themeFontPresets[theme.fontPreset];
         const orderRules = sanitizeHomeSectionOrder(content.homeSectionOrder)
             .map((section, index) => `[data-home-section="${section}"]{order:${index}}`)
             .join('');
         res.type('text/css');
         res.setHeader('Cache-Control', 'no-store');
-        return res.send(`:root{--bg:${theme.background};--bg-deep:${theme.background};--panel:${theme.surface};--panel-raised:${theme.surface};--text:${theme.text};--cyan:${theme.accent};--blue:${theme.accent};--green:${theme.accent};--magenta:${theme.accent}}${orderRules}`);
+        return res.send(`:root{--font-body:${fontPreset.body};--font-display:${fontPreset.display};--bg:${theme.background};--panel:${theme.surface};--text:${theme.text};--cyan:${theme.accent};--blue:${theme.accent};--green:${theme.accent};--magenta:${theme.accent}}${orderRules}`);
     } catch (error) {
         return next(error);
     }
