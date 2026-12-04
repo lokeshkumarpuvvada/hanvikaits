@@ -282,7 +282,6 @@ export default function AdminPage() {
     if (!user) {
         return (
             <LoginScreen
-                onLogin={setUser}
                 notice={notice}
                 error={error}
                 setError={setError}
@@ -361,12 +360,9 @@ export default function AdminPage() {
     );
 }
 
-function LoginScreen({ onLogin, notice, error, setError }) {
+function LoginScreen({ notice, error, setError }) {
     const [email, setEmail] = useState('');
-    const [password, setPassword] = useState('');
-    const [method, setMethod] = useState('password');
-    const [code, setCode] = useState('');
-    const [codeRequested, setCodeRequested] = useState(false);
+    const [linkRequested, setLinkRequested] = useState(false);
     const [message, setMessage] = useState('');
     const [submitting, setSubmitting] = useState(false);
 
@@ -375,49 +371,11 @@ function LoginScreen({ onLogin, notice, error, setError }) {
         setSubmitting(true);
         setError('');
         try {
-            if (method === 'password') {
-                await apiRequest('/auth/password', {
-                    method: 'POST',
-                    body: JSON.stringify({ email, password }),
-                });
-                const session = await apiRequest('/auth/me');
-                onLogin(session.user);
-                return;
-            }
-
-            if (!codeRequested) {
-                const result = await apiRequest('/auth/request-code', {
-                    method: 'POST',
-                    body: JSON.stringify({ email }),
-                });
-                setCodeRequested(true);
-                setMessage(result.message);
-                return;
-            }
-
-            await apiRequest('/auth/verify-code', {
-                method: 'POST',
-                body: JSON.stringify({ email, code }),
-            });
-            const session = await apiRequest('/auth/me');
-            onLogin(session.user);
-        } catch (requestError) {
-            setError(requestError.message);
-        } finally {
-            setSubmitting(false);
-        }
-    }
-
-    async function resendCode() {
-        setSubmitting(true);
-        setError('');
-        setMessage('');
-        try {
-            const result = await apiRequest('/auth/request-code', {
+            const result = await apiRequest('/auth/request-link', {
                 method: 'POST',
                 body: JSON.stringify({ email }),
             });
-            setCode('');
+            setLinkRequested(true);
             setMessage(result.message);
         } catch (requestError) {
             setError(requestError.message);
@@ -427,19 +385,27 @@ function LoginScreen({ onLogin, notice, error, setError }) {
     }
 
     function useAnotherEmail() {
-        setCodeRequested(false);
-        setCode('');
+        setLinkRequested(false);
+        setEmail('');
         setMessage('');
         setError('');
     }
 
-    function chooseMethod(nextMethod) {
-        setMethod(nextMethod);
-        setPassword('');
-        setCodeRequested(false);
-        setCode('');
-        setMessage('');
+    async function resendLink() {
+        setSubmitting(true);
         setError('');
+        setMessage('');
+        try {
+            const result = await apiRequest('/auth/request-link', {
+                method: 'POST',
+                body: JSON.stringify({ email }),
+            });
+            setMessage(result.message);
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            setSubmitting(false);
+        }
     }
 
     return (
@@ -449,33 +415,19 @@ function LoginScreen({ onLogin, notice, error, setError }) {
                 <a className="brand login-brand" href="#"><span className="brand-mark">H</span><span><strong>HANVIKA</strong><small>CONTROL CENTER</small></span></a>
                 <div className="login-eyebrow"><span className="status-indicator" /> PRIVATE ADMINISTRATOR ACCESS</div>
                 <h1>Welcome back<span>.</span></h1>
-                <p className="login-description">Choose password or email-code sign-in.</p>
+                <p className="login-description">Enter your work email and we’ll send you a secure sign-in link.</p>
                 {(message || notice) && <div className="form-message success" role="status">{message || notice}</div>}
                 {error && <div className="form-message error" role="alert">{error}</div>}
-                <div className="login-methods" aria-label="Sign-in method">
-                    <button className={method === 'password' ? 'active' : ''} type="button" aria-pressed={method === 'password'} onClick={() => chooseMethod('password')} disabled={submitting}>Password</button>
-                    <button className={method === 'email-code' ? 'active' : ''} type="button" aria-pressed={method === 'email-code'} onClick={() => chooseMethod('email-code')} disabled={submitting}>Email code</button>
-                </div>
                 <form className="login-form" onSubmit={submit}>
                     <label htmlFor="email">Email address</label>
-                    <input id="email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={254} disabled={method === 'email-code' && codeRequested} />
-                    {method === 'password' && (
-                        <>
-                            <label htmlFor="sign-in-password">Password</label>
-                            <input id="sign-in-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required maxLength={128} />
-                        </>
+                    <input id="email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={254} disabled={submitting || linkRequested} />
+                    {!linkRequested && <button className="button-primary" type="submit" disabled={submitting}>{submitting ? 'Sending link…' : 'Email me a sign-in link'} <span aria-hidden="true">→</span></button>}
+                    {linkRequested && (
+                        <div className="login-code-actions">
+                            <button className="login-text-button" type="button" onClick={resendLink} disabled={submitting}>{submitting ? 'Sending…' : 'Send another link'}</button>
+                            <button className="login-text-button" type="button" onClick={useAnotherEmail} disabled={submitting}>Use another email</button>
+                        </div>
                     )}
-                    {method === 'email-code' && codeRequested && (
-                        <>
-                            <label htmlFor="sign-in-code">Email verification code</label>
-                            <input id="sign-in-code" type="text" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} required pattern="[0-9]{6}" maxLength={6} />
-                            <div className="login-code-actions">
-                                <button className="login-text-button" type="button" onClick={resendCode} disabled={submitting}>Resend code</button>
-                                <button className="login-text-button" type="button" onClick={useAnotherEmail}>Use another email</button>
-                            </div>
-                        </>
-                    )}
-                    <button className="button-primary" type="submit" disabled={submitting}>{submitting ? (method === 'password' ? 'Signing in…' : (codeRequested ? 'Verifying code…' : 'Sending code…')) : (method === 'password' ? 'Sign in with password' : (codeRequested ? 'Verify code' : 'Send sign-in code'))} <span aria-hidden="true">→</span></button>
                 </form>
                 <div className="login-foot"><span>◈</span> Access is monitored and protected.</div>
             </section>
@@ -2019,7 +1971,7 @@ function PageClientAccessManager({ pages, setError, setNotice }) {
                             <small>{selectedClient.roleBasedAccess
                                 ? `All non-archived pages via ${selectedClient.adminRole} role`
                                 : (selectedClient.adminManaged
-                                    ? 'Not eligible for client OTP: verify email and assign an approved built-in role'
+                                    ? 'Not eligible for a Client Portal link: verify email and assign an approved built-in role'
                                     : (selectedClient.assignments.length ? selectedClient.assignments.map((item) => item.pageTitle || 'Archived page').join(', ') : 'No pages assigned'))}</small>
                             {!selectedClient.adminManaged && <div className="client-edit-permissions">{selectedClient.assignments.map((item) => (
                                 <span key={item.pageId}>{item.pageTitle}: {[item.editContent && 'content', item.editLayout && 'header/footer', item.editIdentity && 'title/URL'].filter(Boolean).join(', ') || 'no edit options'}</span>

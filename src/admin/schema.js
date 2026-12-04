@@ -1,4 +1,5 @@
 const protectedTables = new Set([
+    'admin_login_links',
     'admin_login_otps',
     'admin_users',
     'page_client_login_otps',
@@ -77,6 +78,7 @@ function buildResources(catalogRows) {
         if (!tableMetadata) return [];
 
         const columns = rows.flatMap((row) => {
+            if (/(?:password|passwd)/i.test(row.column_name)) return [];
             const metadata = parseColumnComment(row.column_comment);
             if (!metadata) return [];
             return [{

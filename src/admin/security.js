@@ -126,9 +126,19 @@ function generatePageClientLoginToken() {
     return crypto.randomBytes(32).toString('base64url');
 }
 
+function generateAdminLoginToken() {
+    return crypto.randomBytes(32).toString('base64url');
+}
+
 function hashEmailVerificationToken(token) {
     return crypto.createHmac('sha256', getJwtSecret())
         .update(`admin-email-verification:${token}`)
+        .digest('hex');
+}
+
+function hashAdminLoginToken(token) {
+    return crypto.createHmac('sha256', getJwtSecret())
+        .update(`admin-login:${token}`)
         .digest('hex');
 }
 
@@ -188,9 +198,11 @@ module.exports = {
     ROLES,
     clearAuthCookie,
     clearPageClientAuthCookie,
+    generateAdminLoginToken,
     generateEmailVerificationToken,
     generateLoginCode,
     generatePageClientLoginToken,
+    hashAdminLoginToken,
     hashEmailChangeCode,
     hashEmailVerificationToken,
     getAdminOrigin,

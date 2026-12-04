@@ -745,12 +745,28 @@ test('database URLs without credentials fail with an actionable setup error', ()
     }
 });
 
-test('email sign-in explains when database setup is missing without breaking the public site', async (t) => {
-    const previousOrigin = process.env.ADMIN_ORIGIN;
-    const previousSecret = process.env.JWT_SECRET;
-    const previousDatabase = process.env.DATABASE_URL;
+test('Admin sign-in link request explains missing database setup without breaking the public site', async (t) => {
+    const previousEnv = {
+        ADMIN_EMAIL_PROVIDER: process.env.ADMIN_EMAIL_PROVIDER,
+        ADMIN_ORIGIN: process.env.ADMIN_ORIGIN,
+        DATABASE_URL: process.env.DATABASE_URL,
+        JWT_SECRET: process.env.JWT_SECRET,
+        SMTP_FROM: process.env.SMTP_FROM,
+        SMTP_HOST: process.env.SMTP_HOST,
+        SMTP_PASSWORD: process.env.SMTP_PASSWORD,
+        SMTP_PORT: process.env.SMTP_PORT,
+        SMTP_SECURE: process.env.SMTP_SECURE,
+        SMTP_USER: process.env.SMTP_USER,
+    };
     process.env.ADMIN_ORIGIN = 'http://localhost:3001';
     process.env.JWT_SECRET = 'test-secret-with-more-than-thirty-two-bytes';
+    process.env.ADMIN_EMAIL_PROVIDER = 'smtp';
+    process.env.SMTP_FROM = 'Hanvika Admin <admin@example.test>';
+    process.env.SMTP_HOST = 'smtp.example.test';
+    process.env.SMTP_PASSWORD = 'test-password';
+    process.env.SMTP_PORT = '587';
+    process.env.SMTP_SECURE = 'false';
+    process.env.SMTP_USER = 'admin@example.test';
     delete process.env.DATABASE_URL;
 
     const server = createApp().listen(0, '127.0.0.1');
@@ -760,19 +776,17 @@ test('email sign-in explains when database setup is missing without breaking the
             server.close((error) => error ? reject(error) : resolve());
             server.closeAllConnections();
         });
-        if (previousOrigin === undefined) delete process.env.ADMIN_ORIGIN;
-        else process.env.ADMIN_ORIGIN = previousOrigin;
-        if (previousSecret === undefined) delete process.env.JWT_SECRET;
-        else process.env.JWT_SECRET = previousSecret;
-        if (previousDatabase === undefined) delete process.env.DATABASE_URL;
-        else process.env.DATABASE_URL = previousDatabase;
+        for (const [key, value] of Object.entries(previousEnv)) {
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+        }
     });
 
     const baseUrl = `http://127.0.0.1:${server.address().port}`;
     const homeResponse = await fetch(baseUrl);
     assert.equal(homeResponse.status, 200);
 
-    const loginResponse = await fetch(`${baseUrl}/api/admin/auth/request-code`, {
+    const loginResponse = await fetch(`${baseUrl}/api/admin/auth/request-link`, {
         method: 'POST',
         headers: {
             Origin: 'http://localhost:3001',

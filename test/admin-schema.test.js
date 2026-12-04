@@ -20,6 +20,7 @@ test('database resources require explicit table and column opt-in', () => {
     const resources = buildResources([
         column('projects', 'id', { primaryKey: true }),
         column('projects', 'name', { columnComment: 'admin-ui:write:Project name' }),
+        column('projects', 'password_hash', { columnComment: 'admin-ui:read' }),
         column('projects', 'private_notes', { columnComment: null }),
         column('unregistered', 'name', { tableComment: null }),
         column('admin_users', 'email', { tableComment: 'admin-ui:User accounts' }),

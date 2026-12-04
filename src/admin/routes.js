@@ -8,6 +8,7 @@ const { sanitizeContent, sanitizeHomeSectionVisibility } = require('./content');
 const { getPool } = require('./database');
 const {
     getMailConfig,
+    sendAdminLoginLink: sendAdminLoginLinkEmail,
     sendAdminVerificationLink: sendVerificationLinkEmail,
     sendEmailChangeCode,
     sendLoginCode,
@@ -47,8 +48,10 @@ const {
 } = require('./workflows');
 const {
     clearAuthCookie,
+    generateAdminLoginToken,
     generateEmailVerificationToken,
     generateLoginCode,
+    hashAdminLoginToken,
     hashEmailChangeCode,
     hashEmailVerificationToken,
     getAdminOrigin,
@@ -82,6 +85,20 @@ const passwordLoginLimiter = rateLimit({
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     message: { error: 'Too many sign-in attempts. Try again in 15 minutes.' },
+});
+const loginLinkRequestLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 5,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'Too many sign-in link requests. Try again in 15 minutes.' },
+});
+const loginLinkVerifyLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 8,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'Too many sign-in link attempts. Try again in 15 minutes.' },
 });
 const pageImportLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -179,6 +196,57 @@ async function sendAdminLoginCode(pool, user) {
         deliveryError.status = 503;
         throw deliveryError;
     }
+    return true;
+}
+
+async function sendAdminLoginLink(pool, user, mailConfig, adminOrigin) {
+    const token = generateAdminLoginToken();
+    const tokenHash = hashAdminLoginToken(token);
+    const linkId = await withTransaction(pool, async (client) => {
+        const activeUser = await client.query(
+            'SELECT id FROM admin_users WHERE id = $1 AND active = TRUE FOR UPDATE',
+            [user.id],
+        );
+        if (!activeUser.rows[0]) return null;
+
+        const recentLinks = await client.query(
+            `SELECT COUNT(*)::int AS count
+             FROM admin_login_links
+             WHERE user_id = $1 AND created_at >= NOW() - INTERVAL '15 minutes'`,
+            [user.id],
+        );
+        if (recentLinks.rows[0].count >= 3) return null;
+
+        await client.query(
+            `UPDATE admin_login_links SET consumed_at = NOW()
+             WHERE user_id = $1 AND consumed_at IS NULL`,
+            [user.id],
+        );
+        const created = await client.query(
+            `INSERT INTO admin_login_links (user_id, token_hash, expires_at)
+             VALUES ($1, $2, NOW() + INTERVAL '10 minutes')
+             RETURNING id`,
+            [user.id, tokenHash],
+        );
+        await writeAuditLog(client, user.id, 'auth.login_link_requested');
+        return created.rows[0].id;
+    });
+
+    if (!linkId) return false;
+
+    const adminPath = process.env.NODE_ENV === 'production' ? '/admin' : '';
+    const loginUrl = `${adminOrigin}${adminPath}/verify-login#token=${token}`;
+    try {
+        await sendAdminLoginLinkEmail(mailConfig, user.email, loginUrl);
+    } catch (error) {
+        await pool.query(
+            'UPDATE admin_login_links SET consumed_at = NOW() WHERE id = $1 AND consumed_at IS NULL',
+            [linkId],
+        );
+        console.error('Admin sign-in link email delivery failed:', error);
+        return false;
+    }
+
     return true;
 }
 
@@ -416,6 +484,109 @@ router.post('/auth/password', passwordLoginLimiter, asyncHandler(async (req, res
             id: user.id,
             email: user.email,
             role: user.role,
+        },
+    });
+}));
+
+router.post('/auth/request-link', loginLinkRequestLimiter, asyncHandler(async (req, res) => {
+    getJwtSecret();
+    const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+        return res.status(400).json({ error: 'Enter a valid email address.' });
+    }
+
+    const mailConfig = getMailConfig();
+    const adminOrigin = getAdminOrigin();
+    const pool = getPool();
+    const result = await pool.query(
+        'SELECT id, email FROM admin_users WHERE email = $1 AND active = TRUE',
+        [email],
+    );
+    if (result.rows[0]) {
+        await sendAdminLoginLink(pool, result.rows[0], mailConfig, adminOrigin);
+    }
+
+    return res.status(202).json({
+        message: 'If this email belongs to an active admin, a secure sign-in link has been sent. Check your inbox and spam folder. If no email arrives, contact another administrator.',
+    });
+}));
+
+router.post('/auth/verify-link', loginLinkVerifyLimiter, asyncHandler(async (req, res) => {
+    getJwtSecret();
+    const token = typeof req.body.token === 'string' ? req.body.token.trim() : '';
+    const invalidLink = () => res.status(401).json({
+        error: 'This sign-in link is invalid, expired, or already used.',
+    });
+    if (!/^[A-Za-z0-9_-]{40,50}$/.test(token)) return invalidLink();
+
+    const pool = getPool();
+    const tokenHash = hashAdminLoginToken(token);
+    const result = await pool.query(
+        `SELECT link.id, link.user_id
+         FROM admin_login_links AS link
+         JOIN admin_users AS users ON users.id = link.user_id
+         WHERE link.token_hash = $1 AND users.active = TRUE
+           AND link.consumed_at IS NULL AND link.expires_at > NOW()
+         LIMIT 1`,
+        [tokenHash],
+    );
+    const challenge = result.rows[0];
+    if (!challenge) return invalidLink();
+
+    const authenticatedUser = await withTransaction(pool, async (client) => {
+        const lockedUser = await client.query(
+            `SELECT id, email, role, auth_version
+             FROM admin_users
+             WHERE id = $1 AND active = TRUE
+             FOR UPDATE`,
+            [challenge.user_id],
+        );
+        if (!lockedUser.rows[0]) return null;
+
+        const activeLink = await client.query(
+            `SELECT id
+             FROM admin_login_links
+             WHERE id = $1 AND user_id = $2 AND token_hash = $3
+               AND consumed_at IS NULL AND expires_at > NOW()
+             FOR UPDATE`,
+            [challenge.id, challenge.user_id, tokenHash],
+        );
+        if (!activeLink.rows[0]) return null;
+
+        const consumed = await client.query(
+            `UPDATE admin_login_links
+             SET consumed_at = NOW()
+             WHERE id = $1 AND user_id = $2 AND token_hash = $3
+               AND consumed_at IS NULL AND expires_at > NOW()
+             RETURNING id`,
+            [challenge.id, challenge.user_id, tokenHash],
+        );
+        if (!consumed.rows[0]) return null;
+
+        const verified = await client.query(
+            `UPDATE admin_users
+             SET email_verified_at = COALESCE(email_verified_at, NOW()),
+                 email_verification_required = FALSE
+             WHERE id = $1 AND active = TRUE
+             RETURNING id, email, role, active, auth_version, email_verified_at,
+                       email_verification_required`,
+            [challenge.user_id],
+        );
+        const user = verified.rows[0];
+        if (!user) return null;
+
+        await ensureAdminPageClient(client, user);
+        await writeAuditLog(client, user.id, 'auth.login_link_succeeded');
+        return user;
+    });
+    if (!authenticatedUser) return invalidLink();
+
+    setAuthCookie(res, authenticatedUser.id, authenticatedUser.auth_version);
+    return res.json({
+        user: {
+            id: authenticatedUser.id,
+            email: authenticatedUser.email,
+            role: authenticatedUser.role,
         },
     });
 }));
@@ -690,6 +861,11 @@ router.post('/profile/password', authenticate, accountSecurityLimiter, asyncHand
              RETURNING id, email, role, auth_version`,
             [passwordHash, current.id],
         );
+        await client.query(
+            `UPDATE admin_login_links SET consumed_at = NOW()
+             WHERE user_id = $1 AND consumed_at IS NULL`,
+            [current.id],
+        );
         await writeAuditLog(client, current.id, 'auth.password_changed');
         const { id, email, role, auth_version: authVersion } = result.rows[0];
         return { user: { id, email, role }, authVersion };
@@ -868,6 +1044,11 @@ router.post('/profile/email/verify-code', authenticate, accountSecurityLimiter, 
             );
             await client.query(
                 `UPDATE admin_login_otps SET consumed_at = NOW()
+                 WHERE user_id = $1 AND consumed_at IS NULL`,
+                [current.id],
+            );
+            await client.query(
+                `UPDATE admin_login_links SET consumed_at = NOW()
                  WHERE user_id = $1 AND consumed_at IS NULL`,
                 [current.id],
             );

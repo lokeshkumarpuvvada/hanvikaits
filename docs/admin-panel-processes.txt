@@ -1,0 +1,91 @@
+HANVIKA ADMIN PANEL - PROCESS GUIDE
+తేదీ: 2026-12-04
+
+లక్ష్యం
+Admin Panel మరియు Client Portalలో ఉన్న ముఖ్యమైన పనులు ఎలా జరుగుతాయో ఈ ఫైల్
+సులభంగా వివరిస్తుంది. ఇందులో account passwordలు, నిజమైన emailలు లేదా secret
+విలువలు లేవు.
+
+1. ADMIN LOGIN
+- Admin Panel తెరవండి: productionలో /admin; localలో http://localhost:3001.
+- Active Admin account email నమోదు చేసి "Email me a sign-in link" నొక్కండి.
+- Inbox మరియు spam folder చూడండి. సరైన emailకైనా, account లేని emailకైనా ఒకే
+  సాధారణ సందేశం వస్తుంది; దీనివల్ల ఏ email Admin accountదో బయటపడదు.
+- Emailలోని link తెరిచి, confirmation pageలో "Continue" నొక్కండి. Link ఒక్కసారి
+  మాత్రమే పనిచేస్తుంది, 10 నిమిషాల్లో expire అవుతుంది. Email scanner linkను
+  ఆటోమేటిక్‌గా తెరిచినా sign-in లేదా link consumption జరగదు.
+- Admin login screenలో password field ఉండదు; email link మాత్రమే ఉంటుంది.
+  ఇప్పటికే ఉన్న password data తొలగించబడదు లేదా మార్చబడదు. Signed-in user
+  "My Account"లో password మార్చవచ్చు; పాత password ఎక్కడా చూపబడదు. Database
+  resource displayలో password పేరున్న columns కనిపించవు.
+- పాత password/code API routes compatibility కోసం serverలో ఉంచబడ్డాయి; login
+  screenలో మాత్రం అవి చూపబడవు.
+
+2. ADMIN TEAM ACCOUNTS
+- Super Admin, email ద్వారా team memberను invite చేసి role కేటాయించవచ్చు.
+- ఆ వ్యక్తి invitation email linkను verify చేసిన తర్వాతే account సృష్టించబడుతుంది.
+- Accountను disable లేదా reactivate చేయవచ్చు. అనుమతి ఉన్న Admin accountను
+  remove చేయవచ్చు; తన accountను లేదా చివరి active Super Adminను remove
+  చేయడం నిరోధించబడుతుంది.
+- Built-in roles ఆధారంగా access నిర్ణయించబడుతుంది. Approved role ఉన్న team
+  memberకు మాత్రమే role ఆధారిత Client Portal access ఉంటుంది.
+- Security logల్లో account/sign-in events ఉంటాయి; passwordలు, tokens, codes
+  మాత్రం log చేయబడవు.
+
+3. WEBSITE PAGES
+- పది templatesలో ఒకటి ఎంచుకుని pageను manualగా సృష్టించవచ్చు. Public pageను
+  referenceగా ఇస్తే దాని title/headings ఆధారంగా కొత్త original content
+  తయారవుతుంది; source HTMLను నేరుగా copy చేయదు.
+- Page main websiteకి చెందుతుందా, standalone pageనా ఎంచుకోండి. Standalone
+  pageకి వేరే header/footer అమర్చవచ్చు.
+- Content/layout edit చేసి draftగా save చేయండి; publish ముందు preview చూడండి.
+- సిద్ధమైనప్పుడు publish చేయండి. Admin Panel నుంచి వచ్చిన public URLను వెంటనే
+  open లేదా share చేయవచ్చు. Permission ఉన్నవారు pageను edit/remove చేయవచ్చు.
+- Main website navigation itemsను reorder లేదా hide చేయవచ్చు. Hide చేయడం వల్ల
+  data తొలగదు; page అలాగే ఉంటుంది.
+
+4. CLIENT PORTAL
+- Client Portalకు Admin loginకు వేరే session/cookie ఉంటుంది.
+- Verified Admin team memberకు approved role ప్రకారం pages కనిపిస్తాయి.
+  External clientకు assign చేసిన pages మాత్రమే కనిపిస్తాయి.
+- Client loginకు వేరే email link వాడబడుతుంది. అది ఒక్కసారి మాత్రమే పని చేసి
+  10 నిమిషాల్లో expire అవుతుంది; వినియోగదారు "Continue" నొక్కిన తర్వాతే
+  consume అవుతుంది.
+- Client చేసే edits reviewకు వెళ్తాయి. Page publisher approve చేసే వరకు public
+  page మారదు.
+- Client Portal link రాకపోతే మళ్లీ మళ్లీ ప్రయత్నించకుండా Adminను invitation,
+  email, role/access తనిఖీ చేయమని అడగండి.
+
+5. WEBSITE CONTENT మరియు OPERATIONS
+- అనుమతి ఉన్నవారు website text, services, homepage sections, navigation,
+  theme colors, estimator values నిర్వహించవచ్చు.
+- Uptime monitor ప్రతి target యొక్క తాజా status మరియు check intervalను ఉంచుతుంది.
+- Database resources read/update మాత్రమే; table/columnను స్పష్టంగా approve
+  చేయాలి. Password columns మరియు sensitive Admin tables దాచబడతాయి.
+- Database backup serverలో ఉన్న PostgreSQL configను మాత్రమే వాడుతుంది; దీనికి
+  అనుమతి ఉన్న Adminలకే access ఉంటుంది.
+
+6. DATA మరియు SECURITY
+- Login UI మార్పు వల్ల ఉన్న passwordలు, website content, client assignments,
+  page data తొలగవు లేదా మార్చబడవు.
+- Sign-in linkలు randomగా తయారవుతాయి; databaseలో HMAC hash మాత్రమే నిల్వ
+  అవుతుంది. కొత్త link కోరినప్పుడు పాత link invalidate అవుతుంది.
+- Valid Admin sign-in link వాడినప్పుడు మాత్రమే email verification status
+  అవసరమైతే update అవుతుంది.
+- Admin మరియు Client Portalకు వేర్వేరు HttpOnly session cookies ఉంటాయి.
+- Database URL, email provider credentials, signing key, password, one-time
+  linkలను source files లేదా documentationలో పెట్టకండి.
+
+7. CHECKS మరియు RELEASE
+- పూర్తి automated tests కోసం `npm test` నడపండి.
+- Admin frontend build కోసం `npm run admin:build` నడపండి.
+- Tests/build pass అయిన తర్వాతే changes push చేయాలి. Push అయిన exact commitకి
+  GitHub Actions CI statusను చూడాలి.
+- నిజమైన email లేదా production sign-inను ఉద్దేశించిన test accountతో, సరైన
+  అనుమతి ఉన్నప్పుడే పరీక్షించాలి. తెలియని/personal emailలకు test link పంపకండి.
+
+8. PENDING
+- వేరే image logo file path ఇంకా అందలేదు. ప్రస్తుతం emailల్లో H / HANVIKA IT
+  SOLUTIONS wordmark వాడబడుతోంది.
+- Production email delivery మరియు పూర్తి production sign-in flow ఇంకా
+  నిర్ధారించబడలేదు.

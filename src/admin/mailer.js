@@ -169,6 +169,52 @@ async function sendAdminVerificationLink(config, email, verificationUrl) {
     );
 }
 
+async function sendAdminLoginLink(config, email, loginUrl) {
+    const text = [
+        'A secure sign-in link was requested for the Hanvika Admin Panel.',
+        'Click the link below to access the Admin Panel:',
+        loginUrl,
+        'This one-time link expires in 10 minutes. Do not share it.',
+        'If you did not request this link, you can ignore this email.',
+    ].join('\n\n');
+    const html = `<!doctype html>
+<html lang="en">
+  <body style="margin:0;padding:32px 12px;background:#f3f6fb;font-family:Arial,sans-serif;color:#17233a;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e3e9f2;border-radius:12px;">
+      <tr>
+        <td style="padding:28px 32px 18px;">
+          <table role="presentation" cellspacing="0" cellpadding="0">
+            <tr>
+              <td width="42" height="42" align="center" valign="middle" style="background:#e8f3ff;border:1px solid #b8d7f8;border-radius:10px;color:#1768ad;font-size:22px;font-weight:bold;">H</td>
+              <td style="padding-left:12px;color:#15243a;font-size:17px;font-weight:bold;letter-spacing:1px;">HANVIKA<br><span style="color:#63738b;font-size:10px;font-weight:normal;letter-spacing:2px;">IT SOLUTIONS</span></td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+      <tr><td style="padding:0 32px;"><div style="height:1px;background:#e8edf4;"></div></td></tr>
+      <tr>
+        <td style="padding:28px 32px 32px;">
+          <p style="margin:0 0 8px;color:#4384bd;font-size:11px;font-weight:bold;letter-spacing:1.5px;">ADMINISTRATOR ACCESS</p>
+          <h1 style="margin:0 0 14px;font-size:24px;line-height:1.3;">Sign in securely</h1>
+          <p style="margin:0 0 22px;color:#52627a;font-size:15px;line-height:1.6;">Use the button below to open the Hanvika Admin Panel.</p>
+          <p style="margin:0 0 22px;"><a href="${loginUrl}" style="display:inline-block;padding:13px 22px;border-radius:7px;background:#1768ad;color:#ffffff;font-size:14px;font-weight:bold;text-decoration:none;">Access Admin Panel</a></p>
+          <p style="margin:0 0 12px;color:#52627a;font-size:13px;line-height:1.6;">This one-time link expires in 10 minutes. Do not forward or share it.</p>
+          <p style="margin:0;color:#7a8799;font-size:12px;line-height:1.6;">If the button does not work, open this link:<br><a href="${loginUrl}" style="color:#1768ad;overflow-wrap:anywhere;">Open Admin Panel</a></p>
+          <p style="margin:24px 0 0;color:#7a8799;font-size:12px;line-height:1.6;">If you did not request access, you can ignore this email.</p>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+    return sendEmail(
+        config,
+        email,
+        'Your secure Hanvika Admin Panel link',
+        text,
+        html,
+    );
+}
+
 async function sendPageClientLoginLink(config, email, loginUrl) {
     const text = [
         'Welcome to the Hanvika Client Portal.',
@@ -226,6 +272,7 @@ async function sendEmailChangeCode(config, email, code) {
 
 module.exports = {
     getMailConfig,
+    sendAdminLoginLink,
     sendAdminVerificationLink,
     sendEmailChangeCode,
     sendLoginCode,

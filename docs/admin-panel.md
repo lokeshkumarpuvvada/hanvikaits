@@ -49,18 +49,20 @@ must remain available and keep its existing Render address.
 
 - **Uptime monitor:** The target list shows concise LIVE/DOWN status. Its
   implementation was pushed to `main`; Render deployment was not confirmed.
-- **Pages and client portal:** The Admin has manual page starters (landing,
-  service, information, contact, FAQ, and blank) plus a public-site reader that
-  extracts page titles/headings and creates original content. Both flows ask
-  whether a page belongs to the main website or is standalone. Standalone pages
-  have independent header/footer templates. New team accounts require OTP
-  email verification. Verified accounts with an approved built-in role receive
-  role-based client portal access; separately invited clients still use
-  per-page grants.
-- **Validation:** `npm run check` passes (59 tests) and `npm run admin:build`
-  passes. The production `/admin/client` route was checked and displays the
-  client email-link sign-in form. The unauthenticated client session endpoint
-  responds with the expected 401.
+- **Pages and client portal:** The Admin has ten manual page templates plus a
+  public-site reader that uses page titles/headings to create original content.
+  Both flows ask whether a page belongs to the main website or is standalone.
+  Standalone pages have independent header/footer templates. New team accounts
+  are created after email-link verification. Approved built-in roles receive
+  role-based client portal access; separately invited clients use per-page
+  grants.
+- **Sign-in:** Admin and Client Portal sign-in use separate, one-time email
+  links. The Admin login screen does not show a password field. Existing
+  password hashes and account data are preserved; password-like columns are
+  excluded from Admin database-resource displays.
+- **Validation:** Run `npm test` and `npm run admin:build` before release, then
+  confirm the CI result for the exact pushed commit. Real sign-in email
+  delivery and production authentication have not been verified.
 - **Remaining verification:** A complete client invitation, sign-in-link delivery,
   assigned-page edit, and admin approval flow has not been exercised with a
   real invited email. The Render dashboard was not available to confirm the
@@ -202,20 +204,19 @@ must remain available and keep its existing Render address.
   (`http://localhost:3001/client` locally). Admin team email verification and
   client portal sign-in links are separate steps; an Admin session is never
   accepted as a client portal session.
-- Client sign-in links expire after 10 minutes and are consumed only after the
-  user explicitly continues from the link page, so email link scanners do not
-  sign in or consume a link automatically.
+- Admin and Client Portal sign-in links expire after 10 minutes and are
+  consumed only after the user explicitly continues from the link page, so
+  email link scanners do not sign in or consume a link automatically.
 - Client sign-in uses the same response for eligible and ineligible email
   addresses to prevent account enumeration. If no link arrives, the UI tells
   users to stop retrying and ask an administrator to verify their invitation,
   email verification, and role.
-- Newly added Admin team members receive an email OTP and cannot sign in to
-  Admin or the client portal until the code is verified. Existing accounts
-  keep their existing Admin access; they must complete one OTP sign-in to
-  become verified for role-based client portal access. After verification,
-  only `super_admin`, `admin`, `editor`, and `viewer` roles with no permissions
-  beyond their built-in role grants are added to the client portal whitelist.
-  Custom roles and roles with additional grants are excluded.
+- Newly invited Admin team members are created only after the invitation link
+  is verified. An Admin sign-in link also verifies an older account's email
+  when it has not yet been verified. After verification, only `super_admin`,
+  `admin`, `editor`, and `viewer` roles with no permissions beyond their
+  built-in role grants are added to the client portal whitelist. Custom roles
+  and roles with additional grants are excluded.
 - Saving an active team account with an unverified email requests a fresh
   verification code. The Admin UI reports whether delivery succeeded, was
   rate-limited, or failed; the role save remains committed if email delivery
@@ -388,8 +389,18 @@ client permissions.
 
 ## Security rules
 
-- Admins can sign in with either a password or a six-digit email code that
-  expires after 10 minutes.
+- The Admin login screen uses email-link sign-in. A link is single-use,
+  expires after 10 minutes, is stored as an HMAC hash, and is consumed only
+  after the user explicitly continues from the verification page. The API
+  returns a generic response for valid email addresses to prevent account
+  enumeration.
+- Password sign-in is not shown in the Admin login UI. Existing password
+  hashes are not deleted or changed by this UI update, and password-like
+  database columns are never displayed as generic Admin resources. The
+  authenticated **My account** page may still be used to change a password;
+  inputs are masked and existing values are never displayed.
+- Older password and email-code login API endpoints remain for compatibility;
+  they are not offered by the Admin login screen.
 - Codes are stored as HMAC hashes, are single-use, and allow at most five
   verification attempts. Requests and verification are rate-limited; only
   three codes per account may be sent within 15 minutes.
@@ -445,6 +456,9 @@ client permissions.
 
 - `POST /api/admin/auth/request-code` — rate-limited email-code request.
 - `POST /api/admin/auth/verify-code` — rate-limited, single-use code check.
+- `POST /api/admin/auth/request-link` and
+  `POST /api/admin/auth/verify-link` — request and consume a single-use Admin
+  sign-in link.
 - `POST /api/admin/auth/password` — rate-limited password sign-in.
 - `POST /api/admin/auth/logout` — clear session cookie.
 - `GET /api/admin/auth/me` — current active user and role.
@@ -517,6 +531,7 @@ the client accounts, legacy OTP challenges, page grants, and approval queue.
 Migration `013-admin-client-portal-role-auth.sql` adds Admin email verification
 and links eligible team accounts to role-based client portal access.
 Migration `016-page-client-login-links.sql` adds single-use client sign-in links.
+Migration `017-admin-login-links.sql` adds single-use Admin sign-in links.
 
 ## Environment variables
 
@@ -600,11 +615,13 @@ install PostgreSQL 18 or set `PG_DUMP_PATH` to its absolute `pg_dump.exe` path.
 5. Run `npm run admin:migrate` to create/update the schema and seed current
    website content.
 6. Run `npm run admin:create-user` to create the initial admin account if it
-   does not already exist. The email must be able to receive sign-in codes.
-7. To enable password sign-in for an active account, temporarily set
+   does not already exist. The email must be able to receive sign-in links.
+7. If a password is needed for account maintenance or a legacy API client,
+   temporarily set
    `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the ignored repository-root
    `.env.local`, then run `npm run admin:set-password`. Choose a new password
-   of 12–128 characters. Remove `ADMIN_PASSWORD` from `.env.local` afterward.
+   of 12–128 characters. The Admin login screen uses email links and does not
+   display this password. Remove `ADMIN_PASSWORD` from `.env.local` afterward.
    The command hashes the password before saving it. Passwords removed by an
    older migration cannot be restored; choose a new one.
 8. In another terminal, enter `admin/`, install its dependencies, copy
