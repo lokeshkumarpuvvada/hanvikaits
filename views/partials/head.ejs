@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#080d19">
-    <meta name="description" content="<%= site.description %>">
+    <meta name="description" content="<%= typeof pageDescription === 'string' ? pageDescription : site.description %>">
     <link rel="canonical" href="<%= typeof canonicalUrl === 'string' ? canonicalUrl : `${site.baseUrl}/` %>">
     <link rel="icon" type="image/gif" href="/images/Logo.gif">
     <link rel="stylesheet" href="/css/site.css?v=<%= assetsVersion %>">

@@ -1,11 +1,19 @@
 <footer class="site-footer">
-    <div class="container footer-grid">
+    <div class="container footer-grid<%= services.length ? ' has-services' : '' %>">
         <div class="footer-brand">
             <a class="brand" href="/" aria-label="<%= site.name %> home">
                 <span class="brand-mark" aria-hidden="true">H</span>
                 <span class="brand-copy"><strong>HANVIKA</strong><small>IT SOLUTIONS</small></span>
             </a>
             <p>Practical IT infrastructure, cyber security, and network support for businesses in Guntur.</p>
+        </div>
+        <div>
+            <h2 class="footer-heading">Explore</h2>
+            <ul class="footer-links">
+                <li><a href="/about">About Hanvika</a></li>
+                <li><a href="/solutions">Business solutions</a></li>
+                <li><a href="/faq">Frequently asked questions</a></li>
+            </ul>
         </div>
         <% if (services.length) { %><div>
             <h2 class="footer-heading">Services</h2>

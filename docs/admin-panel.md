@@ -89,10 +89,15 @@ must remain available and keep its existing Render address.
   them through a same-origin stylesheet; arbitrary CSS is not accepted.
 - **Database resources:** the admin discovers explicitly opted-in PostgreSQL
   tables and columns at runtime. It never exposes arbitrary tables by default.
-- **Database backups:** a super administrator can request a plain SQL export
-  streamed to the browser. The Render service does not retain the dump.
-  Verified TLS uses Node's trusted CA roots unless `DATABASE_SSL_CA` provides
-  an explicit provider certificate.
+- **Database backups:** a super administrator can request an AES-256-GCM
+  encrypted SQL export streamed to the browser. A passphrase-derived key and
+  random salt/nonce are used for each backup; the passphrase is not stored.
+  The Render service does not retain the dump. Keep the passphrase separately:
+  a lost passphrase cannot be recovered. Decrypt a downloaded `.sql.enc` file
+  locally with `node scripts/decrypt-database-backup.js <backup.sql.enc>
+  <output.sql>`, which prompts for the passphrase without echoing it and refuses
+  to overwrite an existing output file. Verified database TLS uses Node's
+  trusted CA roots unless `DATABASE_SSL_CA` provides an explicit certificate.
   Scheduled backups, external backup storage, and restore are not implemented.
 - **Not included:** uploading arbitrary image files, logging WhatsApp messages
   as leads (the current form only opens WhatsApp), and editing fixed interface
@@ -515,8 +520,9 @@ client permissions.
   to `super_admin` and `admin`.
 - `GET /pages/:slug` — render a published public page.
 - `GET /site-theme.css` — serve validated public theme colors.
-- `POST /api/admin/backups/download` — stream a plain SQL database export to
-  `super_admin`; record the request in the security log.
+- `POST /api/admin/backups/download` — stream a passphrase-encrypted SQL
+  database export to `super_admin`; record the request without logging the
+  passphrase.
 - `GET /api/admin/resources` and `GET /api/admin/resources/:resourceId` —
   list opted-in database resources and view their approved columns.
 - `PUT /api/admin/resources/:resourceId/:rowId` — update explicitly writable

@@ -50,12 +50,95 @@
             <div class="hero-orbit hero-orbit-two" aria-hidden="true"></div>
         </section><% } %>
 
+        <% if (showSection === 'home') { %>
+            <section class="section home-value-section" aria-labelledby="home-value-title">
+                <div class="container">
+                    <div class="section-heading">
+                        <div>
+                            <p class="eyebrow">IT THAT SUPPORTS YOUR EVERYDAY WORK</p>
+                            <h2 id="home-value-title">Make your office systems work <span>better together.</span></h2>
+                        </div>
+                        <p>Bring connectivity, shared business tools, device protection, and ongoing maintenance into one practical plan.</p>
+                    </div>
+                    <div class="home-value-grid">
+                        <article class="home-value-card">
+                            <span class="home-value-icon" aria-hidden="true">NET</span>
+                            <h3>Connect every workspace</h3>
+                            <p>Plan wired LAN, Wi-Fi coverage, switches, and secure links around your office layout and locations.</p>
+                            <a href="/solutions">Explore workplace solutions <span aria-hidden="true">→</span></a>
+                        </article>
+                        <article class="home-value-card">
+                            <span class="home-value-icon" aria-hidden="true">SEC</span>
+                            <h3>Protect access and devices</h3>
+                            <p>Discuss firewall rules, VPN access, endpoint protection, and appropriate controls for your team.</p>
+                            <% if (homeSectionVisibility.services) { %>
+                            <a href="/services#security">See security services <span aria-hidden="true">→</span></a>
+                            <% } else { %>
+                            <a href="/solutions">Explore workplace solutions <span aria-hidden="true">→</span></a>
+                            <% } %>
+                        </article>
+                        <article class="home-value-card">
+                            <span class="home-value-icon" aria-hidden="true">SYS</span>
+                            <h3>Share business systems</h3>
+                            <p>Set up servers, shared folders, printers, and business application access with permissions in mind.</p>
+                            <% if (homeSectionVisibility.services) { %>
+                            <a href="/services#lan-setup">Explore office LAN setup <span aria-hidden="true">→</span></a>
+                            <% } else { %>
+                            <a href="/solutions">Explore workplace solutions <span aria-hidden="true">→</span></a>
+                            <% } %>
+                        </article>
+                        <article class="home-value-card">
+                            <span class="home-value-icon" aria-hidden="true">AMC</span>
+                            <h3>Keep the setup maintained</h3>
+                            <p>Plan periodic network checks, configuration reviews, and support for common office IT issues.</p>
+                            <% if (homeSectionVisibility.services) { %>
+                            <a href="/services#amc">See maintenance options <span aria-hidden="true">→</span></a>
+                            <% } else { %>
+                            <a href="/solutions">Explore workplace solutions <span aria-hidden="true">→</span></a>
+                            <% } %>
+                        </article>
+                    </div>
+                </div>
+            </section>
+
+            <section class="section home-process-section" aria-labelledby="home-process-title">
+                <div class="container home-process-grid">
+                    <div class="home-process-copy">
+                        <p class="eyebrow">A CLEAR WAY TO GET STARTED</p>
+                        <h2 id="home-process-title">Start with the problem. <span>Build the right plan.</span></h2>
+                        <p>Tell us what is slowing your team down, what systems you rely on, and where you need support. We will discuss the scope before work begins.</p>
+                        <a class="button button-outline" href="/about">How Hanvika works <span aria-hidden="true">→</span></a>
+                    </div>
+                    <ol class="home-process-list">
+                        <li><span>01</span><div><h3>Understand</h3><p>Review your devices, locations, applications, and current challenges.</p></div></li>
+                        <li><span>02</span><div><h3>Plan</h3><p>Agree on a practical scope, dependencies, and estimate.</p></div></li>
+                        <li><span>03</span><div><h3>Configure</h3><p>Complete the agreed setup and check the important workflows.</p></div></li>
+                        <li><span>04</span><div><h3>Review</h3><p>Explain the result and discuss any ongoing support needs.</p></div></li>
+                    </ol>
+                </div>
+            </section>
+
+            <section class="home-bottom-cta" aria-labelledby="home-cta-title">
+                <div class="container home-bottom-cta-inner">
+                    <div>
+                        <p class="eyebrow">LOCAL IT SUPPORT / GUNTUR</p>
+                        <h2 id="home-cta-title">Need a dependable next step for your IT?</h2>
+                        <p>Explore the service options, read common questions, or share what your business needs help with.</p>
+                    </div>
+                    <div class="home-bottom-cta-actions">
+                        <a class="button button-primary" href="/contact">Talk to Hanvika <span aria-hidden="true">→</span></a>
+                        <a class="text-link" href="/faq">Read the FAQs <span aria-hidden="true">→</span></a>
+                    </div>
+                </div>
+            </section>
+        <% } %>
+
         <% if (homeSectionVisibility.services && showSection === 'services') { %><section class="section services-section" id="services" data-home-section="services">
             <div class="container">
                 <div class="section-heading">
                     <div>
                         <p class="eyebrow">HANVIKA IT SOLUTIONS / GUNTUR</p>
-                        <h2>Complete Networking, Cyber Security & <span>IT Infrastructure</span></h2>
+                        <h1>Complete Networking, Cyber Security & <span>IT Infrastructure</span></h1>
                     </div>
                     <p>Networking Services Guntur, Windows Linux Server Setup, Firewall Setup, VPN Configuration, Cloud NAS Backup, Remote Desktop Setup, Cyber Security Guntur, Computer Repair Guntur, Laptop Troubleshooting.</p>
                 </div>
@@ -160,7 +243,7 @@
                 <div class="section-heading">
                     <div>
                         <p class="eyebrow"><%= freelancing.eyebrow %></p>
-                        <h2><%= freelancing.title %> <span><%= freelancing.highlight %></span></h2>
+                        <h1><%= freelancing.title %> <span><%= freelancing.highlight %></span></h1>
                     </div>
                     <p><%= freelancing.description %></p>
                 </div>
@@ -181,7 +264,7 @@
             <div class="container estimator-grid">
                 <div class="estimator-copy">
                     <p class="eyebrow">COST ESTIMATOR / INR</p>
-                    <h2>Interactive IT Service <span>Cost Calculator</span></h2>
+                    <h1>Interactive IT Service <span>Cost Calculator</span></h1>
                     <p>Select your office requirements to calculate an estimated annual maintenance or setup quote in INR (₹).</p>
                 </div>
                 <form class="estimate-card" id="estimate-form"
@@ -223,7 +306,7 @@
             <div class="container contact-grid">
                 <div class="contact-copy">
                     <p class="eyebrow">CONTACT US / GUNTUR</p>
-                    <h2><span>Hanvika IT Solutions</span></h2>
+                    <h1><span>Hanvika IT Solutions</span></h1>
                     <p>Need immediate office network AMC, server installation, hardware warranty support, or cyber security configuration? Reach out to us today.</p>
                     <div class="contact-details">
                         <div><span class="detail-label">CALL / WHATSAPP</span><a href="tel:<%= site.phoneLink %>"><%= site.phone %></a></div>

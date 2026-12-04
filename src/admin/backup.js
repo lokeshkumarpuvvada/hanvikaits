@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { rootCertificates } = require('node:tls');
+const { createBackupCipher } = require('./backup-crypto');
 
 const sslModes = new Set(['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full']);
 const channelBindingModes = new Set(['disable', 'prefer', 'require']);
@@ -149,11 +150,13 @@ async function startPgDump() {
     }
 }
 
-function streamPgDump(child, response) {
+function streamPgDump(child, response, encryption) {
     return new Promise((resolve, reject) => {
         let clientDisconnected = false;
         let settled = false;
         let failureReported = false;
+        let dumpSucceeded = false;
+        let encryptionEnded = !encryption;
         let stderrSize = 0;
         const stderrChunks = [];
         const maxStderrBytes = 8192;
@@ -178,7 +181,29 @@ function streamPgDump(child, response) {
             finish(clientDisconnected ? null : error);
         };
 
-        child.stdout.pipe(response, { end: false });
+        const finishSuccessfulDump = () => {
+            if (!dumpSucceeded || !encryptionEnded || settled) return;
+            if (clientDisconnected) {
+                finish();
+                return;
+            }
+            if (encryption) response.write(encryption.getAuthTag());
+            response.end();
+            finish();
+        };
+
+        if (encryption) {
+            response.write(encryption.header);
+            encryption.cipher.pipe(response, { end: false });
+            encryption.cipher.once('end', () => {
+                encryptionEnded = true;
+                finishSuccessfulDump();
+            });
+            encryption.cipher.once('error', failDump);
+            child.stdout.pipe(encryption.cipher);
+        } else {
+            child.stdout.pipe(response, { end: false });
+        }
         child.stderr?.on('data', (chunk) => {
             if (stderrSize >= maxStderrBytes) return;
             const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
@@ -198,8 +223,8 @@ function streamPgDump(child, response) {
                 failDump();
                 return;
             }
-            response.end();
-            finish();
+            dumpSucceeded = true;
+            finishSuccessfulDump();
         });
         response.once('error', () => {
             clientDisconnected = true;
@@ -241,6 +266,7 @@ function getPgDumpFailureMessage(stderr, processError) {
 
 module.exports = {
     buildPgDumpConfig,
+    createBackupCipher,
     startPgDump,
     streamPgDump,
 };

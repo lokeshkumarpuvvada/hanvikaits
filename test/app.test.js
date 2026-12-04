@@ -98,6 +98,11 @@ test('renders the website, serves public assets, and exposes health and 404 rout
     assert.match(html, /<a href="\/freelancing">Freelancing<\/a>/);
     assert.match(html, /<a href="\/estimator">Cost estimator<\/a>/);
     assert.match(html, /<a href="\/contact">Contact<\/a>/);
+    assert.match(html, /<a href="\/about">About<\/a>/);
+    assert.match(html, /<a href="\/solutions">Solutions<\/a>/);
+    assert.match(html, /<a href="\/faq">FAQs<\/a>/);
+    assert.match(html, /Make your office systems work/);
+    assert.match(html, /Start with the problem/);
     assert.doesNotMatch(html, /id="estimate-form"/);
     assert.doesNotMatch(html, /id="contact-form"/);
     assert.doesNotMatch(html, /data-home-section="services"/);
@@ -169,6 +174,28 @@ test('renders the website, serves public assets, and exposes health and 404 rout
     assert.match(contactHtml, /href="https:\/\/hanvikaits\.onrender\.com\/contact"/);
     assert.match(contactHtml, /id="contact-form"/);
     assert.doesNotMatch(contactHtml, /id="estimate-form"|data-home-section="services"/);
+
+    const aboutResponse = await fetch(`${baseUrl}/about`);
+    assert.equal(aboutResponse.status, 200);
+    const aboutHtml = await aboutResponse.text();
+    assert.match(aboutHtml, /<title>Practical IT support for the way your business works\. \| Hanvika IT Solutions<\/title>/);
+    assert.match(aboutHtml, /Start with the work, then choose the technology/);
+    assert.match(aboutHtml, /href="https:\/\/hanvikaits\.onrender\.com\/about"/);
+    assert.match(aboutHtml, /aria-current="page">About<\/a>/);
+
+    const solutionsResponse = await fetch(`${baseUrl}/solutions`);
+    assert.equal(solutionsResponse.status, 200);
+    const solutionsHtml = await solutionsResponse.text();
+    assert.match(solutionsHtml, /<title>Build a reliable IT setup around your workplace\. \| Hanvika IT Solutions<\/title>/);
+    assert.match(solutionsHtml, /Teams across locations/);
+    assert.match(solutionsHtml, /not claims about completed client projects/);
+
+    const faqResponse = await fetch(`${baseUrl}/faq`);
+    assert.equal(faqResponse.status, 200);
+    const faqHtml = await faqResponse.text();
+    assert.match(faqHtml, /<title>Answers before you plan your next IT setup\. \| Hanvika IT Solutions<\/title>/);
+    assert.match(faqHtml, /Is the online cost estimate a final quote\?/);
+    assert.match(faqHtml, /Do you decide whether a product warranty claim is approved\?/);
 
     assert.doesNotMatch(html, /<script[^>]+src="https?:\/\//);
 

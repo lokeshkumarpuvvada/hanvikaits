@@ -2819,13 +2819,28 @@ function SecurityLogs({ setError }) {
 
 function DatabaseBackups({ setError, setNotice }) {
     const [downloading, setDownloading] = useState(false);
+    const [passphrase, setPassphrase] = useState('');
+    const [passphraseConfirmation, setPassphraseConfirmation] = useState('');
 
-    async function downloadBackup() {
+    async function downloadBackup(event) {
+        event.preventDefault();
+        if (passphrase !== passphraseConfirmation) {
+            setError('The backup passphrases do not match.');
+            return;
+        }
+
         setDownloading(true);
         setError('');
         setNotice('');
         try {
-            const { blob, filename } = await apiDownload('/backups/download', { method: 'POST' });
+            const backupRequest = apiDownload('/backups/download', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ passphrase }),
+            });
+            setPassphrase('');
+            setPassphraseConfirmation('');
+            const { blob, filename } = await backupRequest;
             const objectUrl = URL.createObjectURL(blob);
             const link = document.createElement('a');
             link.href = objectUrl;
@@ -2834,10 +2849,12 @@ function DatabaseBackups({ setError, setNotice }) {
             link.click();
             link.remove();
             window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-            setNotice('Database backup downloaded. Store it somewhere secure.');
+            setNotice('Encrypted database backup downloaded. Keep the passphrase separate and safe.');
         } catch (requestError) {
             setError(requestError.message);
         } finally {
+            setPassphrase('');
+            setPassphraseConfirmation('');
             setDownloading(false);
         }
     }
@@ -2849,16 +2866,22 @@ function DatabaseBackups({ setError, setNotice }) {
                 <div className="welcome-icon">!</div>
                 <div>
                     <strong>This export can contain private website and administrator data.</strong>
-                    <p>The SQL file streams to your browser; the Render service does not retain a copy. Keep the downloaded file in secure storage. Automatic backups and restore are not enabled.</p>
+                    <p>The SQL export is encrypted before download and the Render service does not retain a copy. Save the passphrase separately; it cannot be recovered if lost. Automatic backups and restore are not enabled.</p>
                 </div>
             </div>
             <section className="card table-card">
                 <div className="card-heading">
-                    <div><span className="card-eyebrow">ON-DEMAND EXPORT</span><h2>PostgreSQL plain SQL</h2></div>
-                    <button className="button-primary" type="button" disabled={downloading} onClick={downloadBackup}>
-                        {downloading ? 'Creating backup…' : 'Download backup'}
-                    </button>
+                    <div><span className="card-eyebrow">ON-DEMAND EXPORT</span><h2>Encrypted PostgreSQL backup</h2></div>
                 </div>
+                <form className="backup-encryption-form" onSubmit={downloadBackup}>
+                    <div className="editor-fields">
+                        <label className="field-wide">Backup passphrase<input type="password" autoComplete="new-password" value={passphrase} minLength={16} maxLength={256} required disabled={downloading} onChange={(event) => setPassphrase(event.target.value)} /><small>Use a unique passphrase with at least 16 characters. It is not saved by the server.</small></label>
+                        <label className="field-wide">Confirm passphrase<input type="password" autoComplete="new-password" value={passphraseConfirmation} minLength={16} maxLength={256} required disabled={downloading} onChange={(event) => setPassphraseConfirmation(event.target.value)} /></label>
+                    </div>
+                    <button className="button-primary" type="submit" disabled={downloading}>
+                        {downloading ? 'Encrypting backup…' : 'Encrypt and download backup'}
+                    </button>
+                </form>
                 <p className="backup-hint">Only a super administrator can start an export. The request is recorded in the security log.</p>
             </section>
         </>

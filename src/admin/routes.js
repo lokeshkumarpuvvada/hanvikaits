@@ -3,7 +3,7 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const siteData = require('../data/siteData');
 const { withTransaction, writeAuditLog } = require('./audit');
-const { startPgDump, streamPgDump } = require('./backup');
+const { createBackupCipher, startPgDump, streamPgDump } = require('./backup');
 const { sanitizeContent, sanitizeHomeSectionVisibility } = require('./content');
 const { getPool } = require('./database');
 const {
@@ -1124,9 +1124,10 @@ router.post('/backups/download', requireSameOrigin, authenticate, requirePermiss
     backupInProgress = true;
     let cleanup = async () => {};
     try {
+        const encryption = await createBackupCipher(req.body?.passphrase);
         await withTransaction(getPool(), async (client) => {
             await writeAuditLog(client, req.adminUser.id, 'database.backup_download_requested', {
-                format: 'plain-sql',
+                format: 'aes-256-gcm',
             });
         });
 
@@ -1135,11 +1136,11 @@ router.post('/backups/download', requireSameOrigin, authenticate, requirePermiss
         const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
         res.set({
             'Cache-Control': 'no-store, private',
-            'Content-Disposition': `attachment; filename="hanvika-database-backup-${timestamp}.sql"`,
-            'Content-Type': 'application/sql; charset=utf-8',
+            'Content-Disposition': `attachment; filename="hanvika-database-backup-${timestamp}.sql.enc"`,
+            'Content-Type': 'application/octet-stream',
             'X-Content-Type-Options': 'nosniff',
         });
-        await streamPgDump(backup.child, res);
+        await streamPgDump(backup.child, res, encryption);
     } finally {
         backupInProgress = false;
         await cleanup();

@@ -26,6 +26,9 @@
             <% orderedSectionTabs.forEach(function (tab) { %>
                 <a href="<%= tab.href %>"<% if (currentSection === tab.id) { %> aria-current="page"<% } %>><%= tab.label %></a>
             <% }); %>
+            <a href="/about"<% if (currentSection === 'about') { %> aria-current="page"<% } %>>About</a>
+            <a href="/solutions"<% if (currentSection === 'solutions') { %> aria-current="page"<% } %>>Solutions</a>
+            <a href="/faq"<% if (currentSection === 'faq') { %> aria-current="page"<% } %>>FAQs</a>
             <% (pages || []).filter(function (page) { return page.navLabel; }).forEach(function (page) { %>
                 <a href="/pages/<%= page.slug %>"><%= page.navLabel %></a>
             <% }); %>
@@ -44,6 +47,9 @@
                 <% }); %>
             <% } %>
         <% }); %>
+        <a href="/about"<% if (currentSection === 'about') { %> aria-current="page"<% } %>>About</a>
+        <a href="/solutions"<% if (currentSection === 'solutions') { %> aria-current="page"<% } %>>Solutions</a>
+        <a href="/faq"<% if (currentSection === 'faq') { %> aria-current="page"<% } %>>FAQs</a>
         <% (pages || []).filter(function (page) { return page.navLabel; }).forEach(function (page) { %>
             <a href="/pages/<%= page.slug %>"><%= page.navLabel %></a>
         <% }); %>

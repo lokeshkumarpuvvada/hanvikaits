@@ -3,10 +3,12 @@ const { asyncHandler } = require('../admin/middleware');
 const { getPool } = require('../admin/database');
 const { getPageSubdomain } = require('../admin/pages');
 const adminRoutes = require('../admin/routes');
+const marketingPages = require('../data/marketingPages');
 const {
     showCustomPage,
     showHealth,
     showHome,
+    showMarketingPage,
     showSectionPage,
     showThemeCss,
 } = require('../controllers/homeController');
@@ -30,6 +32,13 @@ router.get('/', asyncHandler(async (req, res, next) => {
     await recordPageView('/');
     return showHome(req, res, next);
 }));
+Object.keys(marketingPages).forEach((slug) => {
+    const showPage = showMarketingPage(slug);
+    router.get(`/${slug}`, asyncHandler(async (req, res, next) => {
+        await recordPageView(`/${slug}`);
+        return showPage(req, res, next);
+    }));
+});
 router.get('/services', asyncHandler(async (req, res, next) => {
     await recordPageView('/services');
     return showSectionPage('services')(req, res, next);

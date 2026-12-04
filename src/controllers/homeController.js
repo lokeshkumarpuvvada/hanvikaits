@@ -1,4 +1,5 @@
 const siteData = require('../data/siteData');
+const marketingPages = require('../data/marketingPages');
 const { getPool } = require('../admin/database');
 const { sanitizeHomeSectionOrder, sanitizeHomeSectionVisibility } = require('../admin/content');
 const {
@@ -112,6 +113,33 @@ function showSectionPage(section) {
     };
 }
 
+function showMarketingPage(slug) {
+    const page = marketingPages[slug];
+    if (!page) {
+        throw new Error(`Unknown marketing page "${slug}".`);
+    }
+
+    return async (req, res, next) => {
+        try {
+            const [content, pages] = await Promise.all([loadSiteData(), loadNavigationPages()]);
+            return res.render('marketing-page', {
+                ...content,
+                page,
+                pages,
+                navigationServices: content.homeSectionVisibility.services ? content.services : [],
+                footerServices: content.homeSectionVisibility.services ? content.services : [],
+                currentSection: slug,
+                canonicalUrl: `${content.site.baseUrl}/${slug}`,
+                pageTitle: `${page.title} | ${content.site.name}`,
+                pageDescription: page.description,
+                currentYear: new Date().getFullYear(),
+            });
+        } catch (error) {
+            return next(error);
+        }
+    };
+}
+
 async function showCustomPage(req, res, next, subdomain = null) {
     if (!process.env.DATABASE_URL) {
         return res.status(404).render('404', {
@@ -217,6 +245,7 @@ module.exports = {
     showCustomPage,
     showHealth,
     showHome,
+    showMarketingPage,
     showSectionPage,
     showThemeCss,
 };

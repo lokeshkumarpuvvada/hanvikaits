@@ -1,0 +1,81 @@
+<%- include('partials/head', { site: site, pageTitle: pageTitle, pageDescription: pageDescription, assetsVersion: assetsVersion, canonicalUrl: canonicalUrl }) %>
+<body>
+    <%- include('partials/header', { site: site, navigationServices: navigationServices, homeSectionVisibility: homeSectionVisibility, homeSectionOrder: homeSectionOrder, pages: pages, currentSection: currentSection }) %>
+
+    <main class="marketing-page">
+        <section class="marketing-hero">
+            <div class="container marketing-hero-grid">
+                <div class="marketing-hero-copy">
+                    <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span><%= page.eyebrow %></p>
+                    <h1><%= page.title %></h1>
+                    <p class="marketing-lead"><%= page.lead %></p>
+                    <div class="hero-actions">
+                        <a class="button button-primary" href="<%= page.ctaHref %>"><%= page.ctaLabel %><span aria-hidden="true">→</span></a>
+                        <a class="button button-quiet" href="/services">Explore services</a>
+                    </div>
+                </div>
+                <aside class="marketing-hero-panel" aria-label="Hanvika service focus">
+                    <span class="service-label">HANVIKA IT SOLUTIONS / GUNTUR</span>
+                    <h2>Practical technology. Clear scope.</h2>
+                    <ul>
+                        <% page.heroFacts.forEach(function (fact) { %><li><span aria-hidden="true">+</span><%= fact %></li><% }); %>
+                    </ul>
+                    <p>Discuss your current setup and what you want to improve before choosing a solution.</p>
+                </aside>
+            </div>
+        </section>
+
+        <% page.sections.forEach(function (section, sectionIndex) { %>
+            <section class="marketing-section<%= sectionIndex % 2 ? ' is-alt' : '' %>">
+                <div class="container">
+                    <div class="marketing-section-heading">
+                        <p class="eyebrow"><%= section.eyebrow %></p>
+                        <h2><%= section.heading %></h2>
+                        <p><%= section.description %></p>
+                    </div>
+                    <% if (section.cards) { %>
+                        <div class="marketing-card-grid">
+                            <% section.cards.forEach(function (card) { %>
+                                <article class="marketing-card">
+                                    <span class="marketing-card-mark" aria-hidden="true">+</span>
+                                    <h3><%= card.title %></h3>
+                                    <p><%= card.text %></p>
+                                </article>
+                            <% }); %>
+                        </div>
+                    <% } %>
+                    <% if (section.steps) { %>
+                        <ol class="marketing-steps">
+                            <% section.steps.forEach(function (step, index) { %>
+                                <li class="marketing-step">
+                                    <span class="marketing-step-number">0<%= index + 1 %></span>
+                                    <div><h3><%= step.title %></h3><p><%= step.text %></p></div>
+                                </li>
+                            <% }); %>
+                        </ol>
+                    <% } %>
+                    <% if (section.faqs) { %>
+                        <div class="marketing-faq-list">
+                            <% section.faqs.forEach(function (faq) { %>
+                                <details class="marketing-faq">
+                                    <summary><%= faq.question %></summary>
+                                    <p><%= faq.answer %></p>
+                                </details>
+                            <% }); %>
+                        </div>
+                    <% } %>
+                </div>
+            </section>
+        <% }); %>
+
+        <section class="marketing-final-cta">
+            <div class="container marketing-final-cta-inner">
+                <div><p class="eyebrow">START WITH A CONVERSATION</p><h2>What would you like your IT setup to do better?</h2><p>Share the situation, the systems involved, and your location. We can discuss the next practical step.</p></div>
+                <a class="button button-primary" href="/contact">Contact Hanvika <span aria-hidden="true">→</span></a>
+            </div>
+        </section>
+    </main>
+
+    <%- include('partials/footer', { site: site, services: footerServices, currentYear: currentYear, assetsVersion: assetsVersion }) %>
+</body>
+</html>
