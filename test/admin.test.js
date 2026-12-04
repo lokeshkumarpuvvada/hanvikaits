@@ -673,6 +673,10 @@ test('Gmail API sends login email over HTTPS and reports delivery failures', asy
             }
             return { ok: true, status: 200 };
         };
+        await assert.rejects(
+            sendLoginCode(config, 'admin@example.test', '12<script>'),
+            /exactly six digits/i,
+        );
         await sendLoginCode(config, 'admin@example.test', '123456');
         assert.equal(requests.length, 2);
         assert.equal(requests[0].url, 'https://oauth2.googleapis.com/token');
@@ -686,7 +690,30 @@ test('Gmail API sends login email over HTTPS and reports delivery failures', asy
         ).toString('utf8');
         assert.match(rawMessage, /^From: admin@example\.test\r\n/m);
         assert.match(rawMessage, /^To: admin@example\.test\r\n/m);
-        assert.match(rawMessage, /Your Hanvika admin sign-in code is 123456/);
+        assert.match(rawMessage, /Content-Type: multipart\/alternative/);
+        const codeBoundary = rawMessage.match(/boundary="([^"]+)"/)[1];
+        const [codeTextPart, codeHtmlPart] = rawMessage.split(`--${codeBoundary}`).slice(1, 3);
+        const codeText = Buffer.from(
+            codeTextPart.split('\r\n\r\n').slice(1).join('\r\n\r\n').trim(),
+            'base64',
+        ).toString('utf8');
+        const codeHtml = Buffer.from(
+            codeHtmlPart.split('\r\n\r\n').slice(1).join('\r\n\r\n').trim(),
+            'base64',
+        ).toString('utf8');
+        assert.match(codeText, /Verify your Admin sign-in/);
+        assert.match(codeText, /123456/);
+        assert.match(codeText, /choose "Paste copied code" or paste it into the code field/i);
+        assert.match(codeText, /choose "Verify and sign in"/i);
+        assert.match(codeHtml, /<code[^>]*>123456<\/code>/);
+        assert.match(codeHtml, /user-select:all/);
+        assert.match(codeHtml, /HANVIKA/);
+        assert.match(codeHtml, /IT SOLUTIONS/);
+        assert.match(codeHtml, /Verify your Admin sign-in/);
+        assert.match(codeHtml, /select and copy the code above/i);
+        assert.match(codeHtml, /choose <strong>Paste copied code<\/strong> or paste it into the code field/i);
+        assert.match(codeHtml, /choose <strong>Verify and sign in<\/strong>/i);
+        assert.match(codeHtml, /expires in 10 minutes/);
 
         requests.length = 0;
         await sendPageClientLoginLink(config, 'client@example.test', 'https://example.test/client/verify#token=secret');

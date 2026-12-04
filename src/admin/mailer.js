@@ -152,11 +152,62 @@ async function sendEmail(config, email, subject, text, html) {
 }
 
 async function sendLoginCode(config, email, code) {
+    if (!/^\d{6}$/.test(code)) {
+        throw new Error('Admin sign-in codes must contain exactly six digits.');
+    }
+
+    const text = [
+        'HANVIKA IT SOLUTIONS',
+        '',
+        'Verify your Admin sign-in',
+        'Use the one-time code below to securely sign in to your Hanvika Admin Panel.',
+        '',
+        code,
+        '',
+        'Select and copy the code above. On the Admin sign-in page, choose "Paste copied code" or paste it into the code field, then choose "Verify and sign in".',
+        'This code expires in 10 minutes and can be used only once.',
+        'Never share this code. If you did not request it, you can ignore this email.',
+    ].join('\n');
+    const html = `<!doctype html>
+<html lang="en">
+  <body style="margin:0;padding:32px 12px;background:#f3f6fb;font-family:Arial,sans-serif;color:#17233a;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #e3e9f2;border-radius:12px;">
+      <tr>
+        <td style="padding:24px 28px 18px;">
+          <table role="presentation" cellspacing="0" cellpadding="0">
+            <tr>
+              <td width="42" height="42" align="center" valign="middle" style="background:#e8f3ff;border:1px solid #b8d7f8;border-radius:10px;color:#1768ad;font-size:22px;font-weight:bold;">H</td>
+              <td style="padding-left:12px;color:#15243a;font-size:17px;font-weight:bold;letter-spacing:1px;">HANVIKA<br><span style="color:#63738b;font-size:10px;font-weight:normal;letter-spacing:2px;">IT SOLUTIONS</span></td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:4px 28px 28px;">
+          <h1 style="margin:0 0 10px;font-size:23px;line-height:1.35;">Verify your Admin sign-in</h1>
+          <p style="margin:0 0 20px;color:#52627a;font-size:14px;line-height:1.6;">Use the one-time code below to securely sign in to your Hanvika Admin Panel.</p>
+          <table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 0 16px;">
+            <tr>
+              <td style="padding:12px 18px;border:1px solid #d6e3f2;border-radius:8px;background:#f7faff;">
+                <code style="color:#1768ad;font-family:Consolas,'Courier New',monospace;font-size:30px;font-weight:bold;letter-spacing:8px;user-select:all;-webkit-user-select:all;">${code}</code>
+              </td>
+            </tr>
+          </table>
+          <p style="margin:0 0 16px;color:#52627a;font-size:13px;line-height:1.6;">Select and copy the code above. On the Admin sign-in page, choose <strong>Paste copied code</strong> or paste it into the code field, then choose <strong>Verify and sign in</strong>.</p>
+          <p style="margin:0 0 10px;color:#52627a;font-size:13px;line-height:1.6;"><strong>This code expires in 10 minutes</strong> and can be used only once.</p>
+          <p style="margin:0;color:#7a8799;font-size:12px;line-height:1.6;">Never share this code. If you did not request it, you can ignore this email.</p>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+
     return sendEmail(
         config,
         email,
-        'Your Hanvika admin sign-in code',
-        `Your Hanvika admin sign-in code is ${code}. It expires in 10 minutes. If you did not request it, you can ignore this email.`,
+        'Your Hanvika Admin sign-in code',
+        text,
+        html,
     );
 }
 

@@ -11,7 +11,8 @@ Admin Panel మరియు Client Portalలో ఉన్న ముఖ్యమ�
 - Active Admin account email నమోదు చేసి "Email me a sign-in code" నొక్కండి.
 - Inbox మరియు spam folder చూడండి. సరైన emailకైనా, account లేని emailకైనా ఒకే
   సాధారణ సందేశం వస్తుంది; దీనివల్ల ఏ email Admin accountదో బయటపడదు.
-- Emailలో వచ్చిన 6 అంకెల codeను అదే Admin login pageలో నమోదు చేసి
+- Emailలోని 6 అంకెల codeను select చేసి copy చేయండి. Admin login pageలో
+  "Paste copied code" నొక్కండి లేదా code fieldలో నేరుగా paste చేసి
   "Verify and sign in" నొక్కండి. Code ఒక్కసారి మాత్రమే పనిచేస్తుంది మరియు
   10 నిమిషాల్లో expire అవుతుంది; కొత్త code కోరితే పాతది చెల్లదు.
 - Verification కోసం email link click చేయాల్సిన అవసరం లేదు; అందువల్ల కొత్త

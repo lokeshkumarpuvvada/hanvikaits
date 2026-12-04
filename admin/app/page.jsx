@@ -386,6 +386,25 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
         }
     }
 
+    async function pasteCode() {
+        setError('');
+        if (!navigator.clipboard?.readText) {
+            setError('Clipboard access is unavailable. Copy the code from your email, then paste it directly into the code field.');
+            return;
+        }
+
+        try {
+            const clipboardText = (await navigator.clipboard.readText()).trim();
+            if (!/^\d{6}$/.test(clipboardText)) {
+                setError('Copy only the six-digit code from your email, then try Paste copied code again.');
+                return;
+            }
+            setCode(clipboardText);
+        } catch {
+            setError('Clipboard access is unavailable. Copy the code from your email, then paste it directly into the code field.');
+        }
+    }
+
     async function submit(event) {
         event.preventDefault();
         if (!codeRequested) {
@@ -444,6 +463,9 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
                                 maxLength={6}
                                 disabled={submitting}
                             />
+                            <div className="login-code-actions">
+                                <button className="login-text-button" type="button" onClick={pasteCode} disabled={submitting}>Paste copied code</button>
+                            </div>
                             <p className="login-description">The code expires in 10 minutes.</p>
                         </>
                     )}

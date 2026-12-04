@@ -422,7 +422,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .login-methods button.active { border-color: rgba(93,168,255,.17); background: rgba(93,168,255,.1); color: #b7dbff; }
 .login-form { margin-top: 21px; }
 .login-form label { margin-top: 13px; }
-.login-code-actions { display: flex; justify-content: space-between; gap: 12px; margin-top: 9px; }
+.login-code-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-top: 9px; }
 .login-text-button { padding: 0; border: 0; background: transparent; color: #8fc5ff; font-size: 10px; cursor: pointer; }
 .login-text-button:disabled { cursor: wait; opacity: .6; }
 .login-form .button-primary { width: 100%; margin-top: 19px; }
