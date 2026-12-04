@@ -182,7 +182,7 @@ test('uptime admin API saves targets and intervals behind admin permissions', as
     async function fakeQuery(query, params = []) {
         const sql = query.replace(/\s+/g, ' ').trim().toLowerCase();
         if (['begin', 'commit', 'rollback'].includes(sql)) return { rows: [] };
-        if (sql.startsWith('select id, email, role, auth_version, email_verified_at, email_verification_required from admin_users')) {
+        if (sql.startsWith('select id, email, role, auth_version, email_verified_at, email_verification_required, password_hash is not null as password_set, totp_enabled_at from admin_users')) {
             return { rows: [{
                 id: adminId,
                 email: 'admin@example.test',
@@ -190,6 +190,8 @@ test('uptime admin API saves targets and intervals behind admin permissions', as
                 active: true,
                 auth_version: 0,
                 email_verified_at: new Date(0),
+                password_set: true,
+                totp_enabled_at: new Date(0),
             }] };
         }
         if (sql.startsWith('select label, description, permissions from admin_roles')) {
@@ -255,7 +257,7 @@ test('uptime admin API saves targets and intervals behind admin permissions', as
         }
     });
 
-    const token = jwt.sign({ sub: adminId, ver: 0 }, process.env.JWT_SECRET, {
+    const token = jwt.sign({ sub: adminId, ver: 0, mfa: true }, process.env.JWT_SECRET, {
         algorithm: 'HS256',
         expiresIn: '2h',
         issuer: 'hanvika-admin',

@@ -7,12 +7,13 @@ const test = require('node:test');
 const createApp = require('../src/app');
 const { closePool } = require('../src/admin/database');
 const { BUILTIN_ROLES } = require('../src/admin/roles');
-const { COOKIE_NAME } = require('../src/admin/security');
+const { COOKIE_NAME, hashLoginCode } = require('../src/admin/security');
 
-test('new team members verify email before role-based client sign-in links', async (t) => {
+test('new team members verify an emailed code before role-based client sign-in links', async (t) => {
     const previousEnv = {
         ADMIN_EMAIL_PROVIDER: process.env.ADMIN_EMAIL_PROVIDER,
         ADMIN_ORIGIN: process.env.ADMIN_ORIGIN,
+        ADMIN_SUPER_ADMIN_EMAIL: process.env.ADMIN_SUPER_ADMIN_EMAIL,
         DATABASE_SSL: process.env.DATABASE_SSL,
         DATABASE_URL: process.env.DATABASE_URL,
         JWT_SECRET: process.env.JWT_SECRET,
@@ -40,6 +41,9 @@ test('new team members verify email before role-based client sign-in links', asy
             active: true,
             auth_version: 0,
             email_verified_at: new Date(0),
+            password_hash: 'test-password-hash',
+            password_set: true,
+            totp_enabled_at: new Date(0),
         }],
     ]);
     const roles = new Map(BUILTIN_ROLES.map((role) => [role.name, {
@@ -61,6 +65,7 @@ test('new team members verify email before role-based client sign-in links', asy
     let clientLinkId = 0;
 
     process.env.ADMIN_ORIGIN = 'http://localhost:3001';
+    process.env.ADMIN_SUPER_ADMIN_EMAIL = 'owner@example.test';
     process.env.DATABASE_SSL = 'false';
     process.env.DATABASE_URL = 'postgresql://test:test@localhost/admin';
     process.env.JWT_SECRET = 'test-secret-with-more-than-thirty-two-bytes';
@@ -75,9 +80,13 @@ test('new team members verify email before role-based client sign-in links', asy
     async function fakeQuery(query, params = []) {
         const sql = query.replace(/\s+/g, ' ').trim().toLowerCase();
         if (['begin', 'commit', 'rollback'].includes(sql)) return { rows: [] };
-        if (sql.startsWith('select id, email, role, auth_version, email_verified_at, email_verification_required from admin_users')) {
+        if (sql.startsWith('select id, email, role, auth_version, email_verified_at, email_verification_required, password_hash is not null as password_set, totp_enabled_at from admin_users')) {
             const user = users.get(params[0]);
-            return { rows: user?.active ? [{ ...user }] : [] };
+            return { rows: user?.active ? [{
+                ...user,
+                password_set: Boolean(user.password_hash),
+                totp_enabled_at: user.totp_enabled_at || null,
+            }] : [] };
         }
         if (sql.startsWith('select label, description, permissions from admin_roles')) {
             const role = roles.get(params[0]);
@@ -89,6 +98,10 @@ test('new team members verify email before role-based client sign-in links', asy
         }
         if (sql.startsWith('select name from admin_roles where name = $1')) {
             return { rows: roles.has(params[0]) ? [{ name: params[0] }] : [] };
+        }
+        if (sql.startsWith('select id, email, role, totp_enabled_at from admin_users where email = $1')) {
+            const user = [...users.values()].find((candidate) => candidate.email === params[0] && candidate.active);
+            return { rows: user ? [{ ...user }] : [] };
         }
         if (sql.startsWith('select id from admin_users where email = $1 for update')) {
             const user = [...users.values()].find((candidate) => candidate.email === params[0]);
@@ -103,11 +116,38 @@ test('new team members verify email before role-based client sign-in links', asy
                 email: params[0],
                 role: params[1],
                 invited_by: params[2],
-                token_hash: params[3],
+                code_hash: params[3],
+                attempts: 0,
                 consumed: false,
             };
             invitations.push(invite);
             return { rows: [{ id: invite.id }] };
+        }
+        if (sql.startsWith('select id, email, role, invited_by, code_hash from admin_user_invitations')) {
+            const invite = invitations.find((candidate) => (
+                candidate.email === params[0] && !candidate.consumed && candidate.attempts < params[1]
+            ));
+            return { rows: invite ? [{ ...invite }] : [] };
+        }
+        if (sql.startsWith('update admin_user_invitations set attempts = attempts + 1')) {
+            const invite = invitations.find((candidate) => candidate.id === params[0]);
+            if (invite) invite.attempts += 1;
+            return { rows: [] };
+        }
+        if (sql.startsWith('select id, email, role, invited_by from admin_user_invitations')) {
+            const invite = invitations.find((candidate) => (
+                candidate.id === params[0]
+                && candidate.email === params[1]
+                && candidate.code_hash === params[2]
+                && !candidate.consumed
+                && candidate.attempts < params[3]
+            ));
+            return { rows: invite ? [{
+                id: invite.id,
+                email: invite.email,
+                role: invite.role,
+                invited_by: invite.invited_by,
+            }] : [] };
         }
         if (sql.startsWith('select id, email, role, invited_by from admin_user_invitations')) {
             const invite = invitations.find((candidate) => candidate.token_hash === params[0] && !candidate.consumed);
@@ -185,10 +225,16 @@ test('new team members verify email before role-based client sign-in links', asy
             adminOtps.push(otp);
             return { rows: [{ id: otp.id }] };
         }
-        if (sql.startsWith('select otp.id, otp.code_hash, users.id as user_id from admin_login_otps as otp')) {
+        if (sql.startsWith('select otp.id, otp.code_hash, users.id as user_id, users.role, users.totp_enabled_at from admin_login_otps as otp')) {
             const user = [...users.values()].find((candidate) => candidate.email === params[0] && candidate.active);
             const otp = adminOtps.find((candidate) => candidate.user_id === user?.id && !candidate.consumed);
-            return { rows: otp ? [{ id: otp.id, code_hash: otp.code_hash, user_id: user.id }] : [] };
+            return { rows: otp ? [{
+                id: otp.id,
+                code_hash: otp.code_hash,
+                user_id: user.id,
+                role: user.role,
+                totp_enabled_at: user.totp_enabled_at,
+            }] : [] };
         }
         if (sql.startsWith('update admin_login_otps as otp set consumed_at = now()')) {
             const otp = adminOtps.find((candidate) => candidate.id === params[0] && !candidate.consumed);
@@ -445,7 +491,7 @@ test('new team members verify email before role-based client sign-in links', asy
         }
     });
 
-    const token = jwt.sign({ sub: actorId, ver: 0 }, process.env.JWT_SECRET, {
+    const token = jwt.sign({ sub: actorId, ver: 0, mfa: true }, process.env.JWT_SECRET, {
         algorithm: 'HS256',
         expiresIn: '2h',
         issuer: 'hanvika-admin',
@@ -461,14 +507,34 @@ test('new team members verify email before role-based client sign-in links', asy
         body: JSON.stringify(body),
     });
 
+    const superAdminCodeRequest = await request('/auth/request-code', { email: 'owner@example.test' });
+    assert.equal(superAdminCodeRequest.status, 202);
+    assert.equal(adminOtps.length, 0);
+    assert.equal(sentMessages.length, 0);
+    const legacyOtp = {
+        id: 'legacy-super-admin-otp',
+        user_id: actorId,
+        code_hash: hashLoginCode(actorId, '123456'),
+        consumed: false,
+    };
+    adminOtps.push(legacyOtp);
+    const superAdminEmailCodeLogin = await request('/auth/verify-code', {
+        email: 'owner@example.test',
+        code: '123456',
+    });
+    assert.equal(superAdminEmailCodeLogin.status, 403);
+    assert.equal(legacyOtp.consumed, false);
+
     const created = await request('/users', { email: 'member@example.test', role: 'custom_editor' });
     assert.equal(created.status, 202);
     assert.equal(users.has(memberId), false);
     assert.equal(pageClients.size, 0);
     assert.equal(sentMessages.length, 1);
+    assert.match(sentMessages[0].subject, /verification code/i);
     const createdResult = await created.json();
     assert.equal(createdResult.verificationEmailStatus, 'sent');
-    const verificationToken = new URL(sentMessages[0].text.match(/https?:\/\/\S+/)[0]).hash.slice('#token='.length);
+    const verificationCode = sentMessages[0].text.match(/one-time code:\s*\n\n(\d{6})/i)?.[1];
+    assert.ok(verificationCode);
     const unverifiedClientLink = await fetch(`${baseUrl}/client/auth/request-link`, {
         method: 'POST',
         headers: { Origin: process.env.ADMIN_ORIGIN, 'Content-Type': 'application/json' },
@@ -478,7 +544,20 @@ test('new team members verify email before role-based client sign-in links', asy
     assert.equal(sentMessages.length, 1);
     const genericLinkResponse = await unverifiedClientLink.json();
 
-    const verification = await request('/auth/verify-email-link', { token: verificationToken }, '');
+    const invalidVerification = await request(
+        '/auth/verify-invitation-code',
+        { email: 'member@example.test', code: verificationCode === '000000' ? '000001' : '000000' },
+        '',
+    );
+    assert.equal(invalidVerification.status, 401);
+    assert.equal(invitations[0].attempts, 1);
+    assert.equal(users.has(memberId), false);
+
+    const verification = await request(
+        '/auth/verify-invitation-code',
+        { email: 'member@example.test', code: verificationCode },
+        '',
+    );
     assert.equal(verification.status, 200, await verification.clone().text());
     assert.ok(users.get(memberId).email_verified_at);
     assert.equal(users.get(memberId).email_verification_required, false);

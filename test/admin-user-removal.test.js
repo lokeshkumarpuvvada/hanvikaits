@@ -7,9 +7,10 @@ const createApp = require('../src/app');
 const { closePool } = require('../src/admin/database');
 const { COOKIE_NAME } = require('../src/admin/security');
 
-test('team account deletion is audited, refuses self-removal, and protects other super admins', async (t) => {
+test('team account deletion is audited and Super Admin accounts cannot be changed or removed', async (t) => {
     const previousEnv = {
         ADMIN_ORIGIN: process.env.ADMIN_ORIGIN,
+        ADMIN_SUPER_ADMIN_EMAIL: process.env.ADMIN_SUPER_ADMIN_EMAIL,
         DATABASE_SSL: process.env.DATABASE_SSL,
         DATABASE_URL: process.env.DATABASE_URL,
         JWT_SECRET: process.env.JWT_SECRET,
@@ -23,13 +24,14 @@ test('team account deletion is audited, refuses self-removal, and protects other
     const regularId = 'c0a80101-0000-4000-8000-000000000002';
     const secondSuperAdminId = 'c0a80101-0000-4000-8000-000000000003';
     const users = new Map([
-        [actorId, { id: actorId, email: 'owner@example.test', role: 'super_admin', active: true, auth_version: 0, email_verified_at: new Date(0) }],
+        [actorId, { id: actorId, email: 'owner@example.test', role: 'super_admin', active: true, auth_version: 0, email_verified_at: new Date(0), password_set: true, totp_enabled_at: new Date(0) }],
         [regularId, { id: regularId, email: 'member@example.test', role: 'editor', active: true, auth_version: 0, email_verified_at: new Date(0) }],
         [secondSuperAdminId, { id: secondSuperAdminId, email: 'admin@example.test', role: 'super_admin', active: true, auth_version: 0, email_verified_at: new Date(0) }],
     ]);
     const auditEvents = [];
 
     process.env.ADMIN_ORIGIN = 'http://localhost:3001';
+    process.env.ADMIN_SUPER_ADMIN_EMAIL = 'owner@example.test';
     process.env.DATABASE_SSL = 'false';
     process.env.DATABASE_URL = 'postgresql://test:test@localhost/admin';
     process.env.JWT_SECRET = 'test-secret-with-more-than-thirty-two-bytes';
@@ -37,9 +39,13 @@ test('team account deletion is audited, refuses self-removal, and protects other
     async function fakeQuery(query, params = []) {
         const sql = query.replace(/\s+/g, ' ').trim().toLowerCase();
         if (['begin', 'commit', 'rollback'].includes(sql)) return { rows: [] };
-        if (sql.startsWith('select id, email, role, auth_version, email_verified_at, email_verification_required from admin_users')) {
+        if (sql.startsWith('select id, email, role, auth_version, email_verified_at, email_verification_required, password_hash is not null as password_set, totp_enabled_at from admin_users')) {
             const user = users.get(params[0]);
-            return { rows: user?.active ? [{ ...user }] : [] };
+            return { rows: user?.active ? [{
+                ...user,
+                password_set: Boolean(user.password_hash || user.password_set),
+                totp_enabled_at: user.totp_enabled_at || null,
+            }] : [] };
         }
         if (sql.startsWith('select label, description, permissions from admin_roles')) {
             const role = params[0] === 'super_admin'
@@ -47,12 +53,14 @@ test('team account deletion is audited, refuses self-removal, and protects other
                 : { label: 'Editor', description: 'Edit content.', permissions: [] };
             return { rows: [role] };
         }
-        if (sql.startsWith("select id from admin_users where role = 'super_admin' and active = true")) {
-            return { rows: [...users.values()]
-                .filter((user) => user.role === 'super_admin' && user.active)
-                .map((user) => ({ id: user.id })) };
+        if (sql.startsWith('select name from admin_roles where name = $1')) {
+            return { rows: [{ name: params[0] }] };
         }
         if (sql.startsWith('select id, email, role, active from admin_users where id = $1 for update')) {
+            const user = users.get(params[0]);
+            return { rows: user ? [{ ...user }] : [] };
+        }
+        if (sql.startsWith('select id, email, role, active, email_verified_at from admin_users where id = $1 for update')) {
             const user = users.get(params[0]);
             return { rows: user ? [{ ...user }] : [] };
         }
@@ -90,18 +98,44 @@ test('team account deletion is audited, refuses self-removal, and protects other
         }
     });
 
-    const token = jwt.sign({ sub: actorId, ver: 0 }, process.env.JWT_SECRET, {
+    const token = jwt.sign({ sub: actorId, ver: 0, mfa: true }, process.env.JWT_SECRET, {
         algorithm: 'HS256',
         expiresIn: '2h',
         issuer: 'hanvika-admin',
     });
     const baseUrl = `http://127.0.0.1:${server.address().port}/api/admin/users`;
-    const request = (id) => fetch(`${baseUrl}/${id}`, {
-        method: 'DELETE',
+    const legacyToken = jwt.sign({ sub: actorId, ver: 0 }, process.env.JWT_SECRET, {
+        algorithm: 'HS256',
+        expiresIn: '2h',
+        issuer: 'hanvika-admin',
+    });
+    const legacySession = await fetch(`${baseUrl.replace('/users', '')}/auth/me`, {
+        headers: {
+            Origin: process.env.ADMIN_ORIGIN,
+            Cookie: `${COOKIE_NAME}=${legacyToken}`,
+        },
+    });
+    assert.equal(legacySession.status, 403);
+
+    const forbiddenAssignment = await fetch(baseUrl, {
+        method: 'POST',
         headers: {
             Origin: process.env.ADMIN_ORIGIN,
             Cookie: `${COOKIE_NAME}=${token}`,
+            'Content-Type': 'application/json',
         },
+        body: JSON.stringify({ email: 'other@example.test', role: 'super_admin' }),
+    });
+    assert.equal(forbiddenAssignment.status, 403);
+
+    const request = (id, method = 'DELETE', body) => fetch(`${baseUrl}/${id}`, {
+        method,
+        headers: {
+            Origin: process.env.ADMIN_ORIGIN,
+            Cookie: `${COOKIE_NAME}=${token}`,
+            ...(body ? { 'Content-Type': 'application/json' } : {}),
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
     });
 
     const removedMember = await request(regularId);
@@ -114,9 +148,12 @@ test('team account deletion is audited, refuses self-removal, and protects other
     });
 
     const removedSuperAdmin = await request(secondSuperAdminId);
-    assert.equal(removedSuperAdmin.status, 204);
-    assert.equal(users.has(secondSuperAdminId), false);
-    assert.equal([...users.values()].filter((user) => user.role === 'super_admin' && user.active).length, 1);
+    assert.equal(removedSuperAdmin.status, 409);
+    assert.equal(users.has(secondSuperAdminId), true);
+
+    const demotedSuperAdmin = await request(secondSuperAdminId, 'PATCH', { role: 'admin' });
+    assert.equal(demotedSuperAdmin.status, 409);
+    assert.equal(users.get(secondSuperAdminId).role, 'super_admin');
 
     const selfRemoval = await request(actorId);
     assert.equal(selfRemoval.status, 400);

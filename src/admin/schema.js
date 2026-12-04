@@ -1,4 +1,6 @@
 const protectedTables = new Set([
+    'admin_security_settings',
+    'admin_user_invitations',
     'admin_login_links',
     'admin_login_otps',
     'admin_users',

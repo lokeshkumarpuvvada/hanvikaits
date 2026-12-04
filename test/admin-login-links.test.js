@@ -35,7 +35,7 @@ test('Admin sign-in links are generic, single-use, and do not alter stored passw
     const account = {
         id: adminId,
         email: 'admin@example.test',
-        role: 'super_admin',
+        role: 'admin',
         active: true,
         auth_version: 0,
         email_verified_at: null,
@@ -64,10 +64,10 @@ test('Admin sign-in links are generic, single-use, and do not alter stored passw
     async function fakeQuery(query, params = []) {
         const sql = query.replace(/\s+/g, ' ').trim().toLowerCase();
         if (['begin', 'commit', 'rollback'].includes(sql)) return { rows: [] };
-        if (sql.startsWith('select id, email from admin_users where email = $1 and active = true')) {
+        if (sql.startsWith('select id, email, role from admin_users where email = $1 and active = true')) {
             return {
                 rows: account.active && account.email === params[0]
-                    ? [{ id: account.id, email: account.email }]
+                    ? [{ id: account.id, email: account.email, role: account.role }]
                     : [],
             };
         }
@@ -102,7 +102,7 @@ test('Admin sign-in links are generic, single-use, and do not alter stored passw
                 candidate.token_hash === params[0] && !candidate.consumed
             ));
             return {
-                rows: link && account.active
+                rows: link && account.active && account.role !== 'super_admin'
                     ? [{ id: link.id, user_id: link.user_id }]
                     : [],
             };
@@ -233,4 +233,19 @@ test('Admin sign-in links are generic, single-use, and do not alter stored passw
     assert.equal(jwt.verify(sessionToken, process.env.JWT_SECRET).sub, account.id);
     const reusedLink = await request('/auth/verify-link', { token });
     assert.equal(reusedLink.status, 401);
+
+    account.role = 'super_admin';
+    const sentCount = sentMessages.length;
+    const superAdminLinkRequest = await request('/auth/request-link', { email: account.email });
+    assert.equal(superAdminLinkRequest.status, 202);
+    assert.equal(sentMessages.length, sentCount);
+    const legacyLinkToken = 'b'.repeat(40);
+    loginLinks.push({
+        id: 'legacy-super-admin-link',
+        user_id: account.id,
+        token_hash: hashAdminLoginToken(legacyLinkToken),
+        consumed: false,
+    });
+    const superAdminLinkLogin = await request('/auth/verify-link', { token: legacyLinkToken });
+    assert.equal(superAdminLinkLogin.status, 401);
 });

@@ -452,6 +452,15 @@ tbody tr:last-child td { border-bottom: 0; }
 .login-text-button { padding: 0; border: 0; background: transparent; color: #8fc5ff; font-size: 10px; cursor: pointer; }
 .login-text-button:disabled { cursor: wait; opacity: .6; }
 .login-form .button-primary { width: 100%; margin-top: 19px; }
+.mfa-setup-card { width: min(100%, 500px); }
+.mfa-setup-instructions { margin: 0 0 12px; color: #909db0; font-size: 11px; line-height: 1.65; }
+.mfa-secret-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 6px; padding: 11px; border: 1px solid var(--border-strong); border-radius: 7px; background: #0c121c; }
+.mfa-secret-row code, .mfa-recovery-codes code { overflow-wrap: anywhere; color: #cce4ff; font-size: 11px; letter-spacing: .08em; }
+.mfa-recovery-panel { margin-top: 21px; }
+.mfa-recovery-panel h2 { margin: 0 0 7px; color: #e2eaf5; font-size: 15px; }
+.mfa-recovery-panel p { margin: 0; color: #909db0; font-size: 11px; line-height: 1.65; }
+.mfa-recovery-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 15px 0; padding: 0; list-style: none; }
+.mfa-recovery-codes li { padding: 9px; border: 1px solid var(--border); border-radius: 6px; background: #0c121c; text-align: center; }
 .login-foot { display: flex; align-items: center; justify-content: center; gap: 7px; margin-top: 24px; padding-top: 15px; border-top: 1px solid var(--border); color: #77869a; font-size: 9px; }
 .login-foot span { color: var(--mint); }
 .login-caption { position: absolute; bottom: 20px; color: #66748a; font-size: 8px; font-weight: 700; letter-spacing: .15em; }

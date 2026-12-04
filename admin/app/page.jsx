@@ -306,6 +306,17 @@ export default function AdminPage() {
         );
     }
 
+    if (user.mfaSetupRequired) {
+        return (
+            <AuthenticatorSetup
+                user={user}
+                error={error}
+                setError={setError}
+                onAuthenticated={refreshUser}
+            />
+        );
+    }
+
     return (
         <main className="app-shell">
             <aside className="sidebar">
@@ -379,8 +390,13 @@ export default function AdminPage() {
 
 function LoginScreen({ notice, error, setError, onAuthenticated }) {
     const [email, setEmail] = useState('');
+    const [method, setMethod] = useState('email');
     const [codeRequested, setCodeRequested] = useState(false);
     const [code, setCode] = useState('');
+    const [password, setPassword] = useState('');
+    const [authenticatorCode, setAuthenticatorCode] = useState('');
+    const [recoveryCode, setRecoveryCode] = useState('');
+    const [useRecoveryCode, setUseRecoveryCode] = useState(false);
     const [message, setMessage] = useState('');
     const [submitting, setSubmitting] = useState(false);
 
@@ -423,6 +439,27 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
 
     async function submit(event) {
         event.preventDefault();
+        if (method === 'authenticator') {
+            setSubmitting(true);
+            setError('');
+            try {
+                await apiRequest('/auth/password', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        email,
+                        password,
+                        ...(useRecoveryCode ? { recoveryCode } : { totpCode: authenticatorCode }),
+                    }),
+                });
+                await onAuthenticated();
+            } catch (requestError) {
+                setError(requestError.message);
+            } finally {
+                setSubmitting(false);
+            }
+            return;
+        }
+
         if (!codeRequested) {
             await requestCode();
             return;
@@ -451,6 +488,16 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
         setError('');
     }
 
+    function switchMethod(nextMethod) {
+        setMethod(nextMethod);
+        setCodeRequested(false);
+        setCode('');
+        setAuthenticatorCode('');
+        setRecoveryCode('');
+        setMessage('');
+        setError('');
+    }
+
     return (
         <main className="login-shell">
             <div className="login-orbit orbit-a" /><div className="login-orbit orbit-b" />
@@ -458,13 +505,38 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
                 <a className="brand login-brand" href="#"><span className="brand-mark">H</span><span><strong>HANVIKA</strong><small>CONTROL CENTER</small></span></a>
                 <div className="login-eyebrow"><span className="status-indicator" /> PRIVATE ADMINISTRATOR ACCESS</div>
                 <h1>Welcome back<span>.</span></h1>
-                <p className="login-description">Enter your work email and we’ll send a sign-in code. Verify it here without opening another page.</p>
+                <p className="login-description">
+                    {method === 'email'
+                        ? 'Team members can sign in with a one-time email code. Super Admins must use their password and phone authenticator code.'
+                        : 'Sign in to the protected Super Admin account with your password and authenticator app.'}
+                </p>
+                <div className="login-methods" role="group" aria-label="Sign-in method">
+                    <button className={method === 'email' ? 'active' : ''} type="button" onClick={() => switchMethod('email')}>Email code</button>
+                    <button className={method === 'authenticator' ? 'active' : ''} type="button" onClick={() => switchMethod('authenticator')}>Super Admin MFA</button>
+                </div>
                 {(message || notice) && <div className="form-message success" role="status">{message || notice}</div>}
                 {error && <div className="form-message error" role="alert">{error}</div>}
                 <form className="login-form" onSubmit={submit}>
                     <label htmlFor="email">Email address</label>
                     <input id="email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={254} disabled={submitting || codeRequested} />
-                    {codeRequested && (
+                    {method === 'authenticator' ? (
+                        <>
+                            <label htmlFor="super-admin-password">Password</label>
+                            <input id="super-admin-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required maxLength={128} disabled={submitting} />
+                            <label htmlFor="super-admin-authenticator">{useRecoveryCode ? 'One-time recovery code' : 'Authenticator app code'}</label>
+                            {useRecoveryCode ? (
+                                <input id="super-admin-authenticator" type="text" autoComplete="off" value={recoveryCode} onChange={(event) => setRecoveryCode(event.target.value.trim())} required maxLength={64} disabled={submitting} />
+                            ) : (
+                                <input id="super-admin-authenticator" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" value={authenticatorCode} onChange={(event) => setAuthenticatorCode(event.target.value.replace(/\D/g, '').slice(0, 6))} required maxLength={6} disabled={submitting} />
+                            )}
+                            <button className="login-text-button" type="button" onClick={() => setUseRecoveryCode((current) => !current)} disabled={submitting}>
+                                {useRecoveryCode ? 'Use authenticator app instead' : 'Use a recovery code'}
+                            </button>
+                            <button className="button-primary" type="submit" disabled={submitting || (useRecoveryCode ? !recoveryCode : authenticatorCode.length !== 6)}>
+                                {submitting ? 'Verifying…' : 'Sign in securely'} <span aria-hidden="true">→</span>
+                            </button>
+                        </>
+                    ) : codeRequested && (
                         <>
                             <label htmlFor="sign-in-code">Six-digit email code</label>
                             <input
@@ -485,13 +557,15 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
                             <p className="login-description">The code expires in 10 minutes.</p>
                         </>
                     )}
-                    <button className="button-primary" type="submit" disabled={submitting || (codeRequested && code.length !== 6)}>
-                        {submitting
-                            ? (codeRequested ? 'Verifying code…' : 'Sending code…')
-                            : (codeRequested ? 'Verify and sign in' : 'Email me a sign-in code')}
-                        <span aria-hidden="true">→</span>
-                    </button>
-                    {codeRequested && (
+                    {method === 'email' && (
+                        <button className="button-primary" type="submit" disabled={submitting || (codeRequested && code.length !== 6)}>
+                            {submitting
+                                ? (codeRequested ? 'Verifying code…' : 'Sending code…')
+                                : (codeRequested ? 'Verify and sign in' : 'Email me a sign-in code')}
+                            <span aria-hidden="true">→</span>
+                        </button>
+                    )}
+                    {method === 'email' && codeRequested && (
                         <div className="login-code-actions">
                             <button className="login-text-button" type="button" onClick={requestCode} disabled={submitting}>{submitting ? 'Sending…' : 'Send another code'}</button>
                             <button className="login-text-button" type="button" onClick={useAnotherEmail} disabled={submitting}>Use another email</button>
@@ -499,6 +573,129 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
                     )}
                 </form>
                 <div className="login-foot"><span>◈</span> Access is monitored and protected.</div>
+            </section>
+            <div className="login-caption">HANVIKA IT SOLUTIONS <span>·</span> OPERATIONS PORTAL</div>
+        </main>
+    );
+}
+
+function AuthenticatorSetup({ user, error, setError, onAuthenticated }) {
+    const [password, setPassword] = useState('');
+    const [confirmPassword, setConfirmPassword] = useState('');
+    const [setupInfo, setSetupInfo] = useState(null);
+    const [code, setCode] = useState('');
+    const [recoveryCodes, setRecoveryCodes] = useState(null);
+    const [busy, setBusy] = useState(false);
+    const [message, setMessage] = useState('');
+
+    async function savePassword(event) {
+        event.preventDefault();
+        setBusy(true);
+        setError('');
+        try {
+            await apiRequest('/profile/password', {
+                method: 'POST',
+                body: JSON.stringify({
+                    currentPassword: '',
+                    newPassword: password,
+                    confirmPassword,
+                }),
+            });
+            setPassword('');
+            setConfirmPassword('');
+            await onAuthenticated();
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function startSetup() {
+        setBusy(true);
+        setError('');
+        try {
+            const result = await apiRequest('/auth/totp/setup', { method: 'POST' });
+            setSetupInfo(result);
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function verifySetup(event) {
+        event.preventDefault();
+        setBusy(true);
+        setError('');
+        try {
+            const result = await apiRequest('/auth/totp/verify-setup', {
+                method: 'POST',
+                body: JSON.stringify({ code }),
+            });
+            setRecoveryCodes(result.recoveryCodes);
+            setSetupInfo(null);
+            setCode('');
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function copySecret() {
+        try {
+            await navigator.clipboard.writeText(setupInfo.secret);
+            setMessage('Authenticator setup key copied.');
+        } catch {
+            setError('Could not copy the setup key. Select and copy it manually.');
+        }
+    }
+
+    return (
+        <main className="login-shell">
+            <div className="login-orbit orbit-a" /><div className="login-orbit orbit-b" />
+            <section className="login-card mfa-setup-card">
+                <a className="brand login-brand" href="#"><span className="brand-mark">H</span><span><strong>HANVIKA</strong><small>CONTROL CENTER</small></span></a>
+                <div className="login-eyebrow"><span className="status-indicator" /> SUPER ADMIN SECURITY SETUP</div>
+                <h1>Protect your account<span>.</span></h1>
+                <p className="login-description">Set up the phone authenticator app before entering the admin panel as {user.email}.</p>
+                {error && <div className="form-message error" role="alert">{error}</div>}
+                {message && <div className="form-message success" role="status">{message}</div>}
+
+                {!user.passwordSet ? (
+                    <form className="login-form" onSubmit={savePassword}>
+                        <p className="mfa-setup-instructions">First, create a password for this Super Admin account. Use 12–128 characters.</p>
+                        <label htmlFor="mfa-new-password">New password</label>
+                        <input id="mfa-new-password" type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={12} maxLength={128} required disabled={busy} />
+                        <label htmlFor="mfa-confirm-password">Confirm password</label>
+                        <input id="mfa-confirm-password" type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} minLength={12} maxLength={128} required disabled={busy} />
+                        <button className="button-primary" type="submit" disabled={busy}>{busy ? 'Saving password…' : 'Save password'} <span>→</span></button>
+                    </form>
+                ) : recoveryCodes ? (
+                    <div className="mfa-recovery-panel">
+                        <h2>Save your recovery codes</h2>
+                        <p>Each code works once if your phone is unavailable. These codes are shown only now.</p>
+                        <ul className="mfa-recovery-codes">{recoveryCodes.map((recoveryCode) => <li key={recoveryCode}><code>{recoveryCode}</code></li>)}</ul>
+                        <button className="button-primary" type="button" onClick={onAuthenticated}>I saved the codes — continue <span>→</span></button>
+                    </div>
+                ) : setupInfo ? (
+                    <form className="login-form" onSubmit={verifySetup}>
+                        <p className="mfa-setup-instructions">On your phone, open Google Authenticator, Microsoft Authenticator, or another TOTP app. Add an account manually with this key.</p>
+                        <label htmlFor="mfa-setup-key">Authenticator setup key</label>
+                        <div className="mfa-secret-row"><code id="mfa-setup-key">{setupInfo.secret}</code><button className="login-text-button" type="button" onClick={copySecret} disabled={busy}>Copy</button></div>
+                        <p className="mfa-setup-instructions">Account: {user.email} · Issuer: Hanvika Admin · Time-based · 6 digits</p>
+                        <label htmlFor="mfa-verification-code">Six-digit code from the app</label>
+                        <input id="mfa-verification-code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} maxLength={6} required disabled={busy} />
+                        <button className="button-primary" type="submit" disabled={busy || code.length !== 6}>{busy ? 'Verifying…' : 'Enable authenticator'} <span>→</span></button>
+                    </form>
+                ) : (
+                    <div className="login-form">
+                        <p className="mfa-setup-instructions">Admin access stays locked until a code from your phone authenticator app is verified.</p>
+                        <button className="button-primary" type="button" onClick={startSetup} disabled={busy}>{busy ? 'Preparing setup…' : 'Set up phone authenticator'} <span>→</span></button>
+                    </div>
+                )}
+                <div className="login-foot"><span>◈</span> Keep your authenticator and recovery codes private.</div>
             </section>
             <div className="login-caption">HANVIKA IT SOLUTIONS <span>·</span> OPERATIONS PORTAL</div>
         </main>
@@ -2549,11 +2746,11 @@ function UserManager({ user, onUserRefresh, setError, setNotice }) {
             const result = await apiRequest('/users', { method: 'POST', body: JSON.stringify(form) });
             setForm({ email: '', role: 'editor' });
             if (result.verificationEmailStatus === 'sent') {
-                setNotice('Invitation sent. The team account will be created after email verification; Client Portal access also requires an approved built-in role.');
+                setNotice('A one-time verification code was sent. The team account will be created after the code is verified; Client Portal access also requires an approved built-in role.');
             } else if (result.verificationEmailStatus === 'rate_limited') {
-                setError('Invitation was not sent because the verification-link limit was reached. Wait 15 minutes before trying again.');
+                setError('Invitation was not sent because the verification-code limit was reached. Wait 15 minutes before trying again.');
             } else {
-                setError('The invitation could not be sent. Check the email provider settings and try again.');
+                setError('The verification code could not be sent. Check the email provider settings and try again.');
             }
             await loadUsers();
         } catch (requestError) {
@@ -2615,7 +2812,7 @@ function UserManager({ user, onUserRefresh, setError, setNotice }) {
         }
     }
 
-    const assignableRoles = roles.filter((role) => role.name !== 'super_admin' || user.role === 'super_admin');
+    const assignableRoles = roles.filter((role) => role.name !== 'super_admin');
     const selectedRole = assignableRoles.find((role) => role.name === form.role);
     useEffect(() => {
         if (assignableRoles.length && !assignableRoles.some((role) => role.name === form.role)) {
@@ -2649,45 +2846,48 @@ function UserManager({ user, onUserRefresh, setError, setNotice }) {
                             const currentAccess = account.active ? account.role : 'disabled';
                             const selectedAccess = accessDrafts[account.id] ?? currentAccess;
                             const canManageAccount = account.id !== user.id
-                                && (account.role !== 'super_admin' || user.role === 'super_admin');
+                                && account.role !== 'super_admin'
+                                && account.email.toLowerCase() !== user.email.toLowerCase();
                             return (
                                 <tr key={account.id}>
                                     <td><span className="table-avatar">{account.email.slice(0, 1).toUpperCase()}</span>{account.email}</td>
                                     <td><span className={`role-pill small ${account.role}`}>{roles.find((role) => role.name === account.role)?.label || formatRoleName(account.role)}</span></td>
                                     <td><span className={`account-status ${account.active && account.emailVerifiedAt ? '' : 'inactive'}`}><i />{!account.active ? 'Disabled' : (account.emailVerifiedAt ? 'Active' : 'Verify email')}</span></td>
                                     <td>
-                                        <div className="page-row-actions">
-                                            <select
-                                                aria-label={`Change role or status for ${account.email}`}
-                                                disabled={!canManageAccount || updatingUserId === account.id}
-                                                value={selectedAccess}
-                                                onChange={(event) => setAccessDrafts((current) => ({
-                                                    ...current,
-                                                    [account.id]: event.target.value,
-                                                }))}
-                                            >
-                                                <option value="disabled">Disable account</option>
-                                                {assignableRoles.map((role) => <option key={role.name} value={role.name}>{role.label}</option>)}
-                                            </select>
-                                            <button
-                                                className="resource-edit-button"
-                                                type="button"
-                                                disabled={!canManageAccount
-                                                    || updatingUserId === account.id
-                                                    || selectedAccess === currentAccess}
-                                                onClick={() => saveUserAccess(account)}
-                                            >
-                                                {updatingUserId === account.id ? 'Saving…' : 'Save'}
-                                            </button>
-                                            <button
-                                                className="resource-edit-button page-archive-button"
-                                                type="button"
-                                                disabled={!canManageAccount || updatingUserId === account.id}
-                                                onClick={() => removeUser(account)}
-                                            >
-                                                Remove permanently
-                                            </button>
-                                        </div>
+                                        {account.role === 'super_admin' || account.email.toLowerCase() === user.email.toLowerCase()
+                                            ? <span className="role-help">Protected Super Admin account</span>
+                                            : <div className="page-row-actions">
+                                                <select
+                                                    aria-label={`Change role or status for ${account.email}`}
+                                                    disabled={!canManageAccount || updatingUserId === account.id}
+                                                    value={selectedAccess}
+                                                    onChange={(event) => setAccessDrafts((current) => ({
+                                                        ...current,
+                                                        [account.id]: event.target.value,
+                                                    }))}
+                                                >
+                                                    <option value="disabled">Disable account</option>
+                                                    {assignableRoles.map((role) => <option key={role.name} value={role.name}>{role.label}</option>)}
+                                                </select>
+                                                <button
+                                                    className="resource-edit-button"
+                                                    type="button"
+                                                    disabled={!canManageAccount
+                                                        || updatingUserId === account.id
+                                                        || selectedAccess === currentAccess}
+                                                    onClick={() => saveUserAccess(account)}
+                                                >
+                                                    {updatingUserId === account.id ? 'Saving…' : 'Save'}
+                                                </button>
+                                                <button
+                                                    className="resource-edit-button page-archive-button"
+                                                    type="button"
+                                                    disabled={!canManageAccount || updatingUserId === account.id}
+                                                    onClick={() => removeUser(account)}
+                                                >
+                                                    Remove permanently
+                                                </button>
+                                            </div>}
                                     </td>
                                 </tr>
                             );

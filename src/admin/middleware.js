@@ -67,7 +67,10 @@ const authenticate = asyncHandler(async (req, res, next) => {
     }
 
     const result = await getPool().query(
-        'SELECT id, email, role, auth_version, email_verified_at, email_verification_required FROM admin_users WHERE id = $1 AND active = TRUE',
+        `SELECT id, email, role, auth_version, email_verified_at, email_verification_required,
+                password_hash IS NOT NULL AS password_set, totp_enabled_at
+         FROM admin_users
+         WHERE id = $1 AND active = TRUE`,
         [payload.sub],
     );
     const user = result.rows[0];
@@ -79,6 +82,20 @@ const authenticate = asyncHandler(async (req, res, next) => {
     }
     if ((Number.isSafeInteger(payload.ver) ? payload.ver : 0) !== user.auth_version) {
         return res.status(401).json({ error: 'Session is invalid or expired.' });
+    }
+
+    const isSuperAdmin = user.role === 'super_admin';
+    const mfaSetupRequired = isSuperAdmin && !user.totp_enabled_at;
+    const setupOnly = payload.mfaSetupOnly === true;
+    if (isSuperAdmin && user.totp_enabled_at && payload.mfa !== true) {
+        return res.status(403).json({ error: 'Sign in with your password and authenticator code.' });
+    }
+    if (isSuperAdmin && !user.totp_enabled_at && !setupOnly) {
+        return res.status(403).json({ error: 'Complete authenticator setup before using the admin panel.' });
+    }
+    if (setupOnly && (!mfaSetupRequired
+        || !['/auth/me', '/auth/totp/setup', '/auth/totp/verify-setup', '/profile/password', '/auth/logout'].includes(req.path))) {
+        return res.status(403).json({ error: 'Complete authenticator setup before using the admin panel.' });
     }
 
     const roleResult = await getPool().query(
@@ -98,6 +115,9 @@ const authenticate = asyncHandler(async (req, res, next) => {
         roleLabel: roleResult.rows[0].label,
         roleDescription: roleResult.rows[0].description,
         permissions: roleResult.rows[0].permissions,
+        passwordSet: user.password_set,
+        totpEnabled: Boolean(user.totp_enabled_at),
+        mfaSetupRequired,
     };
     return next();
 });

@@ -7,3 +7,8 @@ services:
     startCommand: npm run admin:migrate && npm start
     autoDeployTrigger: checksPass
     healthCheckPath: /healthz
+    envVars:
+      - key: ADMIN_SUPER_ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_TOTP_ENCRYPTION_KEY
+        generateValue: true

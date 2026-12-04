@@ -53,14 +53,14 @@ must remain available and keep its existing Render address.
   public-site reader that uses page titles/headings to create original content.
   Both flows ask whether a page belongs to the main website or is standalone.
   Standalone pages have independent header/footer templates. New team accounts
-  are created after email-link verification. Approved built-in roles receive
-  role-based client portal access; separately invited clients use per-page
-  grants.
-- **Sign-in:** Admin sign-in uses a one-time email code verified on the same
-  login page; Client Portal sign-in uses separate one-time email links. The
-  Admin login screen does not show a password field. Existing
-  password hashes and account data are preserved; password-like columns are
-  excluded from Admin database-resource displays.
+  are created after six-digit email-code verification. Approved built-in roles
+  receive role-based client portal access; separately invited clients use
+  per-page grants.
+- **Sign-in:** Team members can use a one-time email code. The sole protected
+  Super Admin must use a password and a six-digit code from a phone
+  authenticator app. Client Portal sign-in uses separate one-time email links.
+  Existing password hashes and account data are preserved; password-like
+  columns are excluded from Admin database-resource displays.
 - **Validation:** Run `npm test` and `npm run admin:build` before release, then
   confirm the CI result for the exact pushed commit. Real sign-in email
   delivery and production authentication have not been verified.
@@ -176,11 +176,30 @@ must remain available and keep its existing Render address.
   remove accounts; built-in roles grant that permission only to
   `super_admin`.
 - Administrators cannot change or remove their own account.
-- At least one active super administrator must always remain.
+- `ADMIN_SUPER_ADMIN_EMAIL` identifies the sole protected Super Admin account.
+  The migration promotes that account, demotes any other Super Admin accounts
+  to `admin`, and creates a database uniqueness constraint. The protected
+  account cannot be disabled, demoted, have its email changed, or be removed;
+  its account actions are omitted from the Team members UI and enforced by the
+  API and a PostgreSQL trigger.
+- The protected Super Admin must complete password and phone authenticator-app
+  setup before accessing the Admin panel. TOTP secrets are encrypted in
+  PostgreSQL; authenticator codes are one-time-use within their time window.
+  Ten one-time recovery codes are shown once after enrollment. Sign-in links
+  and email codes cannot replace the authenticator factor after enrollment.
+  `ADMIN_TOTP_ENCRYPTION_KEY` is a separate persistent secret used for
+  authenticator-secret encryption and recovery-code hashing. Render generates
+  it; local environments must configure a random value of at least 32 bytes.
+  Keep it stable and backed up securely: changing it makes existing TOTP and
+  recovery codes unusable.
+- New team invitations send a six-digit code that expires after 10 minutes.
+  Invitation codes are hashed in the database, limited to five attempts, and
+  rate-limited to three requests per email per 15 minutes.
 - Permanent account removal revokes future sign-in. Existing security log
   records are retained; references to a deleted actor are set to null.
-- The first super administrator is created through the protected local
-  bootstrap command, not a public registration page.
+- The protected Super Admin is created or reconciled by `npm run admin:migrate`
+  using the required `ADMIN_SUPER_ADMIN_EMAIL` configuration, not a public
+  registration page.
 - Each signed-in admin can update their own password and email from **My
   account**. Existing passwords must be confirmed before changing them;
   accounts that use email-code sign-in can set a password without an existing
@@ -218,14 +237,14 @@ must remain available and keep its existing Render address.
   addresses to prevent account enumeration. If no link arrives, the UI tells
   users to stop retrying and ask an administrator to verify their invitation,
   email verification, and role.
-- Newly invited Admin team members are created only after the invitation link
-  is verified. An Admin sign-in code also verifies an older account's email
-  when it has not yet been verified. After verification, only `super_admin`,
-  `admin`, `editor`, and `viewer` roles with no permissions beyond their
-  built-in role grants are added to the client portal whitelist. Custom roles
-  and roles with additional grants are excluded.
+- Newly invited Admin team members are created only after the six-digit
+  invitation code is verified. An Admin sign-in code also verifies an older
+  account's email when it has not yet been verified. After verification, only
+  `super_admin`, `admin`, `editor`, and `viewer` roles with no permissions
+  beyond their built-in role grants are added to the client portal whitelist.
+  Custom roles and roles with additional grants are excluded.
 - Saving an active team account with an unverified email requests a fresh
-  verification code. The Admin UI reports whether delivery succeeded, was
+  verification link. The Admin UI reports whether delivery succeeded, was
   rate-limited, or failed; the role save remains committed if email delivery
   fails.
 - Approved team roles see every non-archived page without per-page setup.
@@ -396,25 +415,31 @@ client permissions.
 
 ## Security rules
 
-- The Admin login screen uses a six-digit email code verified on the same page.
+- Team members can use a six-digit email code verified on the same page.
   Codes are single-use, expire after 10 minutes, are stored as HMAC hashes, and
   allow at most five verification attempts. The API returns a generic response
   for valid email addresses to prevent account enumeration.
-- Password sign-in is not shown in the Admin login UI. Existing password
-  hashes are not deleted or changed by this UI update, and password-like
-  database columns are never displayed as generic Admin resources. The
-  authenticated **My account** page may still be used to change a password;
-  inputs are masked and existing values are never displayed.
-- Legacy password and email-link login API endpoints remain for compatibility;
-  they are not offered by the Admin login screen.
+- The protected Super Admin signs in with a password and a six-digit
+  authenticator-app code. Email codes and sign-in links cannot create a
+  full-access Super Admin session after authenticator enrollment.
+- Password sign-in and authenticator sign-in are available in the Admin login
+  UI. Password-like database columns are never displayed as generic Admin
+  resources. Password inputs are masked and existing values are never shown.
+- Existing password hashes are preserved. An unconfigured protected account
+  can use its email code only to enter a restricted setup session; that session
+  can set a password and enroll the authenticator, but cannot access Admin
+  features.
 - Code requests and verification are rate-limited; only three codes per account
   may be sent within 15 minutes.
 - Passwords are stored as salted scrypt hashes and password sign-in attempts
   are rate-limited. Authenticated admins may change their password in **My
-  account** after confirming their current password. If no password has been
-  set, an authenticated email-code session may set one. Passwords must be
-  12–128 characters. Never store plaintext passwords in source control or
-  permanent production environment settings.
+  account** after confirming their current password. Passwords must be 12–128
+  characters. Never store plaintext passwords in source control or permanent
+  production environment settings.
+- The protected Super Admin's authenticator secret is encrypted with
+  `ADMIN_TOTP_ENCRYPTION_KEY`; recovery-code hashes use the same key. Keep it
+  stable and backed up securely. TOTP codes are replay-protected. Recovery codes
+  are random, single-use, and displayed only once during enrollment.
 - Email changes require a current-password check when the account has a
   password, plus a one-time confirmation code delivered to the proposed new
   email. Codes are HMAC-hashed, single-use, rate-limited, and expire after 10
@@ -437,8 +462,9 @@ client permissions.
 - Keep demo integrations disabled until explicitly enabled. Never accept
   browser-supplied API URLs or credentials for the fixed demo, and do not send
   page contents to external AI providers.
-- Permanent account removal must reject self-removal, protect active
-  super-administrator access, and retain audit history.
+- Permanent account removal must reject self-removal, block removal of any
+  Super Admin, and retain audit history. The configured sole Super Admin is
+  also protected by a database trigger and unique index.
 - Page file uploads are private server-side files, not public static assets.
   Admin access requires the `pages.files.manage` Team & roles permission; that
   permission also allows viewing basic page-list metadata to find files, while
@@ -471,10 +497,15 @@ client permissions.
 
 - `POST /api/admin/auth/request-code` — rate-limited email-code request.
 - `POST /api/admin/auth/verify-code` — rate-limited, single-use code check.
+- `POST /api/admin/auth/verify-invitation-code` — verify a new team member's
+  single-use invitation code.
 - `POST /api/admin/auth/request-link` and
   `POST /api/admin/auth/verify-link` — request and consume a single-use Admin
   sign-in link.
 - `POST /api/admin/auth/password` — rate-limited password sign-in.
+- `POST /api/admin/auth/totp/setup` and
+  `POST /api/admin/auth/totp/verify-setup` — restricted Super Admin
+  authenticator enrollment.
 - `POST /api/admin/auth/logout` — clear session cookie.
 - `GET /api/admin/auth/me` — current active user and role.
 - `POST /api/admin/profile/password` — update the signed-in user's password.
@@ -545,6 +576,9 @@ client permissions.
 Apply migrations before deploying code that depends on them; Render runs
 `npm run admin:migrate` before application startup. For manual environments,
 run it against the configured PostgreSQL database.
+Set `ADMIN_SUPER_ADMIN_EMAIL` to the protected account in local and deployment
+environment settings before running the migration. The migration reconciles
+the database account roles and must be run only against the intended database.
 Migrations `005-admin-email-change.sql` and
 `006-admin-session-version.sql` respectively create the email-change
 verification table and enable token revocation when credentials change.
@@ -559,6 +593,10 @@ Migration `013-admin-client-portal-role-auth.sql` adds Admin email verification
 and links eligible team accounts to role-based client portal access.
 Migration `016-page-client-login-links.sql` adds single-use client sign-in links.
 Migration `017-admin-login-links.sql` adds single-use Admin sign-in links.
+Migration `019-admin-invitation-otp-and-super-admin.sql` adds invitation-code
+storage and database-level protection for the configured Super Admin account.
+Migration `020-admin-totp-mfa.sql` adds encrypted authenticator storage and
+single-use recovery-code records.
 
 ## Environment variables
 
@@ -573,6 +611,8 @@ Migration `017-admin-login-links.sql` adds single-use Admin sign-in links.
 | `NEXT_PUBLIC_API_URL` | Next.js build/runtime | Public website/API origin; use `http://localhost:3000` locally |
 | `NEXT_BASE_PATH` | Next.js build/runtime | `/admin` in production; leave empty for local port 3001 |
 | `ADMIN_EMAIL` | Bootstrap script | Initial admin email |
+| `ADMIN_SUPER_ADMIN_EMAIL` | Express/API and migration | Required email for the protected sole Super Admin |
+| `ADMIN_TOTP_ENCRYPTION_KEY` | Express/API | Persistent random secret (at least 32 bytes) for TOTP and recovery-code protection |
 | `ADMIN_PASSWORD` | Password setup script | Temporary password for `admin:set-password`; remove after use |
 | `ADMIN_EMAIL_PROVIDER` | Express/API | `smtp` (default) or `gmail-api` |
 | `GOOGLE_OAUTH_CLIENT_ID` | Express/API | Google OAuth client ID |
@@ -587,11 +627,14 @@ Migration `017-admin-login-links.sql` adds single-use Admin sign-in links.
 | `SMTP_FROM` | Express/API | Authorized sender name and email address when using SMTP |
 | `UPTIME_URL` | GitHub Actions repository variable | Optional public HTTPS `/healthz` endpoint to ping; defaults to the Render website |
 
-Generate a signing secret locally with:
+Generate independent signing and authenticator-encryption secrets locally with:
 
 ```sh
 node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"
 ```
+
+Use the command twice and keep `JWT_SECRET` and
+`ADMIN_TOTP_ENCRYPTION_KEY` different.
 
 ## Local setup
 
@@ -604,7 +647,9 @@ install PostgreSQL 18 or set `PG_DUMP_PATH` to its absolute `pg_dump.exe` path.
    service and admin setup scripts load `.env.local` first, then `.env`;
    existing process environment variables take precedence.
 2. Set `DATABASE_URL`, `DATABASE_SSL` as needed, `JWT_SECRET`,
-   `ADMIN_ORIGIN=http://localhost:3001`, and `ADMIN_EMAIL` in `.env.local`.
+   `ADMIN_TOTP_ENCRYPTION_KEY` to a separate random secret,
+   `ADMIN_ORIGIN=http://localhost:3001`, `ADMIN_EMAIL`, and
+   `ADMIN_SUPER_ADMIN_EMAIL` to the same protected account in `.env.local`.
 3. For Gmail delivery, enable two-step verification, then create an App
    Password in the Google Account's **Security → App passwords** settings.
    Copy the generated value privately; do not use your regular Gmail password.
@@ -643,12 +688,12 @@ install PostgreSQL 18 or set `PG_DUMP_PATH` to its absolute `pg_dump.exe` path.
    website content.
 6. Run `npm run admin:create-user` to create the initial admin account if it
    does not already exist. The email must be able to receive sign-in codes.
-7. If a password is needed for account maintenance or a legacy API client,
+7. If a password is needed for account maintenance or initial Super Admin MFA
+   enrollment,
    temporarily set
    `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the ignored repository-root
    `.env.local`, then run `npm run admin:set-password`. Choose a new password
-   of 12–128 characters. The Admin login screen uses email codes and does not
-   display this password. Remove `ADMIN_PASSWORD` from `.env.local` afterward.
+   of 12–128 characters. Remove `ADMIN_PASSWORD` from `.env.local` afterward.
    The command hashes the password before saving it. Passwords removed by an
    older migration cannot be restored; choose a new one.
 8. In another terminal, enter `admin/`, install its dependencies, copy
@@ -688,9 +733,11 @@ for those commands on Render.
    whose current plan meets the project's needs (for example
    `https://neon.tech/`), verify the email, create a project, and copy its
    private connection string. Never add that string to GitHub.
-3. **Initialize the database first:** set its connection string and required
-   TLS options in local `.env.local`, run `npm run admin:migrate`, set
-   `ADMIN_EMAIL`, then run `npm run admin:create-user`.
+3. **Initialize the database first:** set its connection string, required TLS
+   options, `ADMIN_EMAIL`, and `ADMIN_SUPER_ADMIN_EMAIL` (the protected
+   account's email) in local `.env.local`, then run `npm run admin:migrate`.
+   `npm run admin:create-user` can be used afterward to ensure that protected
+   account exists.
 4. **Create the Next.js service in Render:** select this repository and branch,
    set **Root Directory** to `admin`, **Build Command** to
    `npm ci && npm run build`, and **Start Command** to `node server.js`. Use a
@@ -698,11 +745,14 @@ for those commands on Render.
    `NEXT_PUBLIC_API_URL=https://hanvikaits.onrender.com` and
    `NEXT_BASE_PATH=/admin`; deploy and copy the new service's HTTPS origin.
 5. **Configure the existing website/API service:** set `DATABASE_URL`,
-   `DATABASE_SSL=true` when needed, a newly generated `JWT_SECRET`,
+   `DATABASE_SSL=true` when needed, a newly generated `JWT_SECRET` and
+   persistent `ADMIN_TOTP_ENCRYPTION_KEY` (the repository blueprint generates
+   this key),
    `ADMIN_ORIGIN=https://hanvikaits.onrender.com`, `ADMIN_APP_URL`
-   to the new admin service's HTTPS origin, and the Gmail API OAuth variables
-   listed above. These email settings belong on the website/API service, not
-   only the Next.js service.
+   to the new admin service's HTTPS origin, `ADMIN_SUPER_ADMIN_EMAIL` to the
+   protected account's email, and the Gmail API OAuth variables listed above.
+   These email settings belong on the website/API service, not only the
+   Next.js service.
 6. Save and redeploy both services. Open
    `https://hanvikaits.onrender.com/admin`. The domain remains the
    existing Render subdomain; no purchased custom domain is required.

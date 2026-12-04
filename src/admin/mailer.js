@@ -220,6 +220,28 @@ async function sendAdminVerificationLink(config, email, verificationUrl) {
     );
 }
 
+async function sendAdminInvitationCode(config, email, code, verificationUrl) {
+    if (!/^\d{6}$/.test(code)) {
+        throw new Error('Admin invitation codes must contain exactly six digits.');
+    }
+
+    return sendEmail(
+        config,
+        email,
+        'Your Hanvika Admin account verification code',
+        [
+            'A Hanvika Admin account was created for this email address.',
+            '',
+            `Open ${verificationUrl} and enter this one-time code:`,
+            '',
+            code,
+            '',
+            'This code expires in 10 minutes and can be used only once.',
+            'If you did not expect this invitation, you can ignore this email.',
+        ].join('\n'),
+    );
+}
+
 async function sendAdminLoginLink(config, email, loginUrl) {
     const text = [
         'A secure sign-in link was requested for the Hanvika Admin Panel.',
@@ -324,6 +346,7 @@ async function sendEmailChangeCode(config, email, code) {
 module.exports = {
     getMailConfig,
     sendAdminLoginLink,
+    sendAdminInvitationCode,
     sendAdminVerificationLink,
     sendEmailChangeCode,
     sendLoginCode,

@@ -13,6 +13,7 @@ test('authenticated admins can securely update their password and verified email
     const previousEnv = {
         ADMIN_EMAIL_PROVIDER: process.env.ADMIN_EMAIL_PROVIDER,
         ADMIN_ORIGIN: process.env.ADMIN_ORIGIN,
+        ADMIN_SUPER_ADMIN_EMAIL: process.env.ADMIN_SUPER_ADMIN_EMAIL,
         DATABASE_SSL: process.env.DATABASE_SSL,
         DATABASE_URL: process.env.DATABASE_URL,
         JWT_SECRET: process.env.JWT_SECRET,
@@ -33,7 +34,7 @@ test('authenticated admins can securely update their password and verified email
     const account = {
         id: adminId,
         email: 'admin@example.com',
-        role: 'super_admin',
+        role: 'admin',
         active: true,
         auth_version: 0,
         email_verified_at: new Date(0),
@@ -44,6 +45,7 @@ test('authenticated admins can securely update their password and verified email
     const auditEvents = [];
 
     process.env.ADMIN_ORIGIN = 'http://localhost:3001';
+    process.env.ADMIN_SUPER_ADMIN_EMAIL = 'owner@example.test';
     process.env.DATABASE_SSL = 'false';
     process.env.DATABASE_URL = 'postgresql://test:test@localhost/admin';
     process.env.JWT_SECRET = 'test-secret-with-more-than-thirty-two-bytes';
@@ -71,13 +73,15 @@ test('authenticated admins can securely update their password and verified email
                 auth_version: account.auth_version,
             } : null].filter(Boolean) };
         }
-        if (sql.startsWith('select id, email, role, auth_version, email_verified_at, email_verification_required from admin_users')) {
+        if (sql.startsWith('select id, email, role, auth_version, email_verified_at, email_verification_required, password_hash is not null as password_set, totp_enabled_at from admin_users')) {
             return { rows: [account.active ? {
                 id: account.id,
                 email: account.email,
                 role: account.role,
                 auth_version: account.auth_version,
                 email_verified_at: account.email_verified_at,
+                password_set: Boolean(account.password_hash),
+                totp_enabled_at: account.totp_enabled_at || null,
             } : null].filter(Boolean) };
         }
         if (sql.startsWith('select label, description, permissions from admin_roles')) {

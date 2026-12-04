@@ -131,8 +131,8 @@ test('role endpoints provide custom CRUD and enforce role permissions and assign
     async function fakeQuery(query, params = []) {
         const sql = query.replace(/\s+/g, ' ').trim().toLowerCase();
         if (['begin', 'commit', 'rollback'].includes(sql)) return { rows: [] };
-        if (sql.startsWith('select id, email, role, auth_version, email_verified_at, email_verification_required from admin_users')) {
-            return { rows: [{ ...account }] };
+        if (sql.startsWith('select id, email, role, auth_version, email_verified_at, email_verification_required, password_hash is not null as password_set, totp_enabled_at from admin_users')) {
+            return { rows: [{ ...account, password_set: false, totp_enabled_at: null }] };
         }
         if (sql.startsWith('select label, description, permissions from admin_roles')) {
             const role = roles.get(params[0]);
