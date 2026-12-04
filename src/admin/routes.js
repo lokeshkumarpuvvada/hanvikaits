@@ -58,6 +58,8 @@ const {
     workflowError,
 } = require('./workflows');
 const {
+    COOKIE_NAME,
+    PAGE_CLIENT_COOKIE_NAME,
     clearAuthCookie,
     generateAdminLoginToken,
     generateEmailVerificationToken,
@@ -1139,7 +1141,12 @@ router.post('/auth/logout', (req, res) => {
     res.status(204).end();
 });
 
-router.get('/auth/me', authenticate, (req, res) => {
+router.get('/auth/me', (req, res, next) => {
+    if (!req.cookies || (!req.cookies[COOKIE_NAME] && !req.cookies[PAGE_CLIENT_COOKIE_NAME])) {
+        return res.json({ user: null });
+    }
+    return authenticate(req, res, next);
+}, (req, res) => {
     res.json({ user: req.adminUser });
 });
 

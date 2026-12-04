@@ -443,9 +443,6 @@ tbody tr:last-child td { border-bottom: 0; }
 .login-card h1 { margin: 12px 0 7px; color: #eff4fb; font: 700 31px Manrope, sans-serif; letter-spacing: -.04em; }
 .login-card h1 span { color: var(--blue); }
 .login-description { margin: 0; color: #909db0; font-size: 11px; line-height: 1.7; }
-.login-methods { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 20px; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: #0c111a; }
-.login-methods button { min-height: 33px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: #8996aa; font-size: 10px; cursor: pointer; }
-.login-methods button.active { border-color: rgba(93,168,255,.17); background: rgba(93,168,255,.1); color: #b7dbff; }
 .login-form { margin-top: 21px; }
 .login-form label { margin-top: 13px; }
 .login-code-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-top: 9px; }
@@ -647,8 +644,6 @@ html[data-admin-theme="light"] .login-card { border-color: var(--border); backgr
 html[data-admin-theme="light"] .login-card h1 { color: #192536; }
 html[data-admin-theme="light"] .login-description,
 html[data-admin-theme="light"] .login-eyebrow { color: #526179; }
-html[data-admin-theme="light"] .login-methods { background: #edf2f8; }
-
 html[data-admin-theme="gradient"] .main-area { background: var(--custom-gradient, linear-gradient(135deg, #101520, #234f7c)); }
 
 .role-tabs { display: flex; gap: 5px; margin: 0 0 15px; padding: 5px; border: 1px solid var(--border); border-radius: 9px; background: var(--panel-soft); }

@@ -209,6 +209,12 @@ test('protected Super Admin details are hidden from other Admin API responses', 
         },
     });
 
+    const anonymousSessionResponse = await fetch(`${baseUrl}/auth/me`, {
+        headers: { Origin: process.env.ADMIN_ORIGIN },
+    });
+    assert.equal(anonymousSessionResponse.status, 200);
+    assert.deepEqual(await anonymousSessionResponse.json(), { user: null });
+
     const hiddenUsersResponse = await request(managerId, '/users');
     assert.equal(hiddenUsersResponse.status, 200);
     const hiddenUsers = await hiddenUsersResponse.json();

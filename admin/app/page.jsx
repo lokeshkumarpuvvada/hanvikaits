@@ -544,13 +544,13 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
                 <h1>Welcome back<span>.</span></h1>
                 <p className="login-description">
                     {method === 'email'
-                        ? 'Team members can sign in with a one-time email code. The protected Super Admin uses an email code followed by an authenticator app code.'
-                        : 'Verify the email code sent to the protected Super Admin account, then enter a code from its authenticator app.'}
+                        ? 'Team members can sign in with a one-time email code.'
+                        : superAdminStep === 'request'
+                            ? 'Super Admin sign-in requires email verification first, followed by an authenticator app code.'
+                            : superAdminStep === 'email-code'
+                                ? 'Step 1 of 2: Enter the email code sent to the protected Super Admin account.'
+                                : 'Step 2 of 2: Email verified. Now enter a code from the authenticator app.'}
                 </p>
-                <div className="login-methods" role="group" aria-label="Sign-in method">
-                    <button className={method === 'email' ? 'active' : ''} type="button" onClick={() => switchMethod('email')}>Email code</button>
-                    <button className={method === 'authenticator' ? 'active' : ''} type="button" onClick={() => switchMethod('authenticator')}>Super Admin MFA</button>
-                </div>
                 {(message || notice) && <div className="form-message success" role="status">{message || notice}</div>}
                 {error && <div className="form-message error" role="alert">{error}</div>}
                 <form className="login-form" onSubmit={submit}>
@@ -634,6 +634,16 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
                         </div>
                     )}
                 </form>
+                <div className="login-code-actions">
+                    <button
+                        className="login-text-button"
+                        type="button"
+                        onClick={() => switchMethod(method === 'email' ? 'authenticator' : 'email')}
+                        disabled={submitting}
+                    >
+                        {method === 'email' ? 'Super Admin sign-in' : 'Back to team sign-in'}
+                    </button>
+                </div>
                 <div className="login-foot"><span>◈</span> Access is monitored and protected.</div>
             </section>
             <div className="login-caption">HANVIKA IT SOLUTIONS <span>·</span> OPERATIONS PORTAL</div>
