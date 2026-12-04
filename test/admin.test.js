@@ -558,6 +558,7 @@ test('custom theme validates colors and supported font presets', () => {
         text: '#f3f2ff',
         accent: '#4de3e5',
         fontPreset: 'modern',
+        autoMatch: false,
     });
     assert.throws(() => sanitizeTheme({
         background: 'red;}</style>',
@@ -579,6 +580,13 @@ test('custom theme validates colors and supported font presets', () => {
         accent: '#4de3e5',
         fontPreset: 'url(javascript:alert(1))',
     }), /supported website font preset/i);
+    assert.throws(() => sanitizeTheme({
+        background: '#090718',
+        surface: '#11102a',
+        text: '#f3f2ff',
+        accent: '#4de3e5',
+        autoMatch: 'yes',
+    }), /automatic theme matching/i);
 });
 
 test('website theme recommendations match the site content and fall back safely', async () => {

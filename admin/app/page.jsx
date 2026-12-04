@@ -955,7 +955,10 @@ function ContentManager({ user, setError, setNotice }) {
     const [loading, setLoading] = useState(true);
     const [activeContentTab, setActiveContentTab] = useState('site');
     const canEdit = hasPermission(user, 'content.edit');
-    const themeRecommendation = useMemo(() => recommendWebsiteTheme(content), [content]);
+    const themeRecommendation = useMemo(
+        () => recommendWebsiteTheme(content),
+        [content?.site, content?.services],
+    );
     const tabs = [
         { id: 'site', label: 'Site details' },
         { id: 'overview', label: 'Quick links' },
@@ -973,6 +976,19 @@ function ContentManager({ user, setError, setNotice }) {
             .catch((requestError) => setError(requestError.message))
             .finally(() => setLoading(false));
     }, [setError]);
+
+    useEffect(() => {
+        if (!content?.theme?.autoMatch) return;
+        setContent((current) => {
+            if (!current) return current;
+            const recommendedTheme = recommendWebsiteTheme(current).theme;
+            const currentTheme = current.theme || {};
+            const hasChanges = Object.entries(recommendedTheme).some(([key, value]) => currentTheme[key] !== value);
+            return hasChanges
+                ? { ...current, theme: { ...currentTheme, ...recommendedTheme, autoMatch: true } }
+                : current;
+        });
+    }, [content?.site, content?.services, content?.theme?.autoMatch]);
 
     function updateSite(key, value) {
         setContent((current) => ({ ...current, site: { ...current.site, [key]: value } }));
@@ -1041,6 +1057,20 @@ function ContentManager({ user, setError, setNotice }) {
             theme: { ...current.theme, ...recommendWebsiteTheme(current).theme },
         }));
         setNotice(`${themeRecommendation.name} theme preview applied. Save & publish to make it live.`);
+    }
+
+    function setAutomaticThemeMatching(enabled) {
+        setContent((current) => ({
+            ...current,
+            theme: {
+                ...current.theme,
+                ...(enabled ? recommendWebsiteTheme(current).theme : {}),
+                autoMatch: enabled,
+            },
+        }));
+        setNotice(enabled
+            ? 'Automatic theme matching is on. Save & publish to make it live.'
+            : 'Automatic theme matching is off. You can customize the theme manually.');
     }
 
     function updateHomeSectionVisibility(section, visible) {
@@ -1323,8 +1353,17 @@ function ContentManager({ user, setError, setNotice }) {
                                 <strong>{themeRecommendation.name}</strong>
                                 <p>{themeRecommendation.reason}</p>
                             </div>
-                            <button className="resource-edit-button" type="button" disabled={!canEdit} onClick={applyRecommendedTheme}>Apply recommendation</button>
+                            {!content.theme?.autoMatch && <button className="resource-edit-button" type="button" disabled={!canEdit} onClick={applyRecommendedTheme}>Apply recommendation</button>}
                         </div>
+                        <label className="theme-auto-toggle">
+                            <input
+                                type="checkbox"
+                                checked={Boolean(content.theme?.autoMatch)}
+                                disabled={!canEdit}
+                                onChange={(event) => setAutomaticThemeMatching(event.target.checked)}
+                            />
+                            <span><strong>Keep theme matched to my content</strong><small>Optional. When enabled, changing your site details or services updates the theme preview automatically.</small></span>
+                        </label>
                         <div className="theme-editor-grid">
                             {[
                                 ['background', 'Background'],
@@ -1334,7 +1373,12 @@ function ContentManager({ user, setError, setNotice }) {
                             ].map(([key, label]) => (
                                 <label className="theme-color-field" key={key}>
                                     <span>{label}</span>
-                                    <input type="color" value={content.theme?.[key] || '#090718'} disabled={!canEdit} onChange={(event) => updateTheme(key, event.target.value)} />
+                                    <input
+                                        type="color"
+                                        value={content.theme?.[key] || '#090718'}
+                                        disabled={!canEdit || Boolean(content.theme?.autoMatch)}
+                                        onChange={(event) => updateTheme(key, event.target.value)}
+                                    />
                                     <code>{content.theme?.[key] || '#090718'}</code>
                                 </label>
                             ))}
@@ -1342,7 +1386,7 @@ function ContentManager({ user, setError, setNotice }) {
                                 <span>Typography style</span>
                                 <select
                                     value={content.theme?.fontPreset || 'modern'}
-                                    disabled={!canEdit}
+                                    disabled={!canEdit || Boolean(content.theme?.autoMatch)}
                                     onChange={(event) => updateTheme('fontPreset', event.target.value)}
                                 >
                                     <option value="modern">Modern sans-serif</option>

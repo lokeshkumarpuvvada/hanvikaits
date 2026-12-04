@@ -15,6 +15,7 @@ const theme = {
     text: '#f3f2ff',
     accent: '#4de3e5',
     fontPreset: 'modern',
+    autoMatch: false,
 };
 
 const overview = [

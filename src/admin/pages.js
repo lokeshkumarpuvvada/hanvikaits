@@ -236,7 +236,11 @@ function sanitizeTheme(input) {
         || !Object.prototype.hasOwnProperty.call(themeFontPresets, fontPreset)) {
         throw invalid('Choose a supported website font preset.');
     }
-    return { ...theme, fontPreset };
+    const autoMatch = input.autoMatch === undefined ? false : input.autoMatch;
+    if (typeof autoMatch !== 'boolean') {
+        throw invalid('Automatic theme matching must be enabled or disabled.');
+    }
+    return { ...theme, fontPreset, autoMatch };
 }
 
 module.exports = {
