@@ -69,10 +69,12 @@ Dependabot configuration.
 - `views` — EJS pages and shared website layout
 - `public` — CSS, JavaScript, images, and site metadata
 
-## Mobile home-screen shortcut
+## Desktop and mobile app shortcut
 
-On a supported mobile browser, open the HTTPS website and choose **Add to Home
-Screen** or **Install app** from the browser menu. The shortcut uses the site
-manifest and Hanvika icon; the service worker keeps the public home page and
-site assets available when offline. This does not create a separately signed
-Android application.
+On a supported desktop or mobile browser, open the HTTPS website and choose
+**Install app** or **Add to Home Screen** from the browser menu. In desktop
+Chrome or Edge, use the install icon in the address bar or choose **Install
+page as app** from the browser menu. The shortcut uses the site manifest and
+Hanvika icon; the service worker keeps the public home page and site assets
+available when offline. This does not create a separately signed Android
+application.
