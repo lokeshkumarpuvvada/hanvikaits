@@ -8,17 +8,19 @@ Admin Panel మరియు Client Portalలో ఉన్న ముఖ్యమ�
 
 1. ADMIN LOGIN
 - Admin Panel తెరవండి: productionలో /admin; localలో http://localhost:3001.
-- Active Admin account email నమోదు చేసి "Email me a sign-in link" నొక్కండి.
+- Active Admin account email నమోదు చేసి "Email me a sign-in code" నొక్కండి.
 - Inbox మరియు spam folder చూడండి. సరైన emailకైనా, account లేని emailకైనా ఒకే
   సాధారణ సందేశం వస్తుంది; దీనివల్ల ఏ email Admin accountదో బయటపడదు.
-- Emailలోని link తెరిచి, confirmation pageలో "Continue" నొక్కండి. Link ఒక్కసారి
-  మాత్రమే పనిచేస్తుంది, 10 నిమిషాల్లో expire అవుతుంది. Email scanner linkను
-  ఆటోమేటిక్‌గా తెరిచినా sign-in లేదా link consumption జరగదు.
-- Admin login screenలో password field ఉండదు; email link మాత్రమే ఉంటుంది.
+- Emailలో వచ్చిన 6 అంకెల codeను అదే Admin login pageలో నమోదు చేసి
+  "Verify and sign in" నొక్కండి. Code ఒక్కసారి మాత్రమే పనిచేస్తుంది మరియు
+  10 నిమిషాల్లో expire అవుతుంది; కొత్త code కోరితే పాతది చెల్లదు.
+- Verification కోసం email link click చేయాల్సిన అవసరం లేదు; అందువల్ల కొత్త
+  browser tab తెరవకుండా అదే login pageలో sign-in పూర్తవుతుంది.
+- Admin login screenలో password field ఉండదు; email code మాత్రమే ఉంటుంది.
   ఇప్పటికే ఉన్న password data తొలగించబడదు లేదా మార్చబడదు. Signed-in user
   "My Account"లో password మార్చవచ్చు; పాత password ఎక్కడా చూపబడదు. Database
   resource displayలో password పేరున్న columns కనిపించవు.
-- పాత password/code API routes compatibility కోసం serverలో ఉంచబడ్డాయి; login
+- పాత password/link API routes compatibility కోసం serverలో ఉంచబడ్డాయి; login
   screenలో మాత్రం అవి చూపబడవు.
 
 2. ADMIN TEAM ACCOUNTS
@@ -68,9 +70,9 @@ Admin Panel మరియు Client Portalలో ఉన్న ముఖ్యమ�
 6. DATA మరియు SECURITY
 - Login UI మార్పు వల్ల ఉన్న passwordలు, website content, client assignments,
   page data తొలగవు లేదా మార్చబడవు.
-- Sign-in linkలు randomగా తయారవుతాయి; databaseలో HMAC hash మాత్రమే నిల్వ
-  అవుతుంది. కొత్త link కోరినప్పుడు పాత link invalidate అవుతుంది.
-- Valid Admin sign-in link వాడినప్పుడు మాత్రమే email verification status
+- Sign-in codes databaseలో HMAC hash రూపంలో మాత్రమే నిల్వ అవుతాయి. కొత్త code
+  కోరినప్పుడు పాత code invalidate అవుతుంది.
+- Valid Admin sign-in code వాడినప్పుడు మాత్రమే email verification status
   అవసరమైతే update అవుతుంది.
 - Admin మరియు Client Portalకు వేర్వేరు HttpOnly session cookies ఉంటాయి.
 - Database URL, email provider credentials, signing key, password, one-time

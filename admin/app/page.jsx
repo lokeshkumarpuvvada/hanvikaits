@@ -285,6 +285,7 @@ export default function AdminPage() {
                 notice={notice}
                 error={error}
                 setError={setError}
+                onAuthenticated={refreshUser}
             />
         );
     }
@@ -360,23 +361,46 @@ export default function AdminPage() {
     );
 }
 
-function LoginScreen({ notice, error, setError }) {
+function LoginScreen({ notice, error, setError, onAuthenticated }) {
     const [email, setEmail] = useState('');
-    const [linkRequested, setLinkRequested] = useState(false);
+    const [codeRequested, setCodeRequested] = useState(false);
+    const [code, setCode] = useState('');
     const [message, setMessage] = useState('');
     const [submitting, setSubmitting] = useState(false);
 
-    async function submit(event) {
-        event.preventDefault();
+    async function requestCode() {
         setSubmitting(true);
         setError('');
+        setMessage('');
         try {
-            const result = await apiRequest('/auth/request-link', {
+            const result = await apiRequest('/auth/request-code', {
                 method: 'POST',
                 body: JSON.stringify({ email }),
             });
-            setLinkRequested(true);
+            setCodeRequested(true);
             setMessage(result.message);
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            setSubmitting(false);
+        }
+    }
+
+    async function submit(event) {
+        event.preventDefault();
+        if (!codeRequested) {
+            await requestCode();
+            return;
+        }
+
+        setSubmitting(true);
+        setError('');
+        try {
+            await apiRequest('/auth/verify-code', {
+                method: 'POST',
+                body: JSON.stringify({ email, code }),
+            });
+            await onAuthenticated();
         } catch (requestError) {
             setError(requestError.message);
         } finally {
@@ -385,27 +409,11 @@ function LoginScreen({ notice, error, setError }) {
     }
 
     function useAnotherEmail() {
-        setLinkRequested(false);
+        setCodeRequested(false);
         setEmail('');
+        setCode('');
         setMessage('');
         setError('');
-    }
-
-    async function resendLink() {
-        setSubmitting(true);
-        setError('');
-        setMessage('');
-        try {
-            const result = await apiRequest('/auth/request-link', {
-                method: 'POST',
-                body: JSON.stringify({ email }),
-            });
-            setMessage(result.message);
-        } catch (requestError) {
-            setError(requestError.message);
-        } finally {
-            setSubmitting(false);
-        }
     }
 
     return (
@@ -415,16 +423,39 @@ function LoginScreen({ notice, error, setError }) {
                 <a className="brand login-brand" href="#"><span className="brand-mark">H</span><span><strong>HANVIKA</strong><small>CONTROL CENTER</small></span></a>
                 <div className="login-eyebrow"><span className="status-indicator" /> PRIVATE ADMINISTRATOR ACCESS</div>
                 <h1>Welcome back<span>.</span></h1>
-                <p className="login-description">Enter your work email and we’ll send you a secure sign-in link.</p>
+                <p className="login-description">Enter your work email and we’ll send a sign-in code. Verify it here without opening another page.</p>
                 {(message || notice) && <div className="form-message success" role="status">{message || notice}</div>}
                 {error && <div className="form-message error" role="alert">{error}</div>}
                 <form className="login-form" onSubmit={submit}>
                     <label htmlFor="email">Email address</label>
-                    <input id="email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={254} disabled={submitting || linkRequested} />
-                    {!linkRequested && <button className="button-primary" type="submit" disabled={submitting}>{submitting ? 'Sending link…' : 'Email me a sign-in link'} <span aria-hidden="true">→</span></button>}
-                    {linkRequested && (
+                    <input id="email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={254} disabled={submitting || codeRequested} />
+                    {codeRequested && (
+                        <>
+                            <label htmlFor="sign-in-code">Six-digit email code</label>
+                            <input
+                                id="sign-in-code"
+                                type="text"
+                                inputMode="numeric"
+                                autoComplete="one-time-code"
+                                pattern="[0-9]{6}"
+                                value={code}
+                                onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                                required
+                                maxLength={6}
+                                disabled={submitting}
+                            />
+                            <p className="login-description">The code expires in 10 minutes.</p>
+                        </>
+                    )}
+                    <button className="button-primary" type="submit" disabled={submitting || (codeRequested && code.length !== 6)}>
+                        {submitting
+                            ? (codeRequested ? 'Verifying code…' : 'Sending code…')
+                            : (codeRequested ? 'Verify and sign in' : 'Email me a sign-in code')}
+                        <span aria-hidden="true">→</span>
+                    </button>
+                    {codeRequested && (
                         <div className="login-code-actions">
-                            <button className="login-text-button" type="button" onClick={resendLink} disabled={submitting}>{submitting ? 'Sending…' : 'Send another link'}</button>
+                            <button className="login-text-button" type="button" onClick={requestCode} disabled={submitting}>{submitting ? 'Sending…' : 'Send another code'}</button>
                             <button className="login-text-button" type="button" onClick={useAnotherEmail} disabled={submitting}>Use another email</button>
                         </div>
                     )}
