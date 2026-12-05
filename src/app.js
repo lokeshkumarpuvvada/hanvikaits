@@ -89,6 +89,9 @@ function createApp() {
         res.removeHeader('Content-Security-Policy');
         return adminProxy(req, res, next);
     });
+    app.get('/favicon.ico', (req, res) => {
+        res.sendFile(path.join(publicDirectory, 'images', 'Logo.gif'));
+    });
     app.use(express.static(publicDirectory, {
         maxAge: process.env.NODE_ENV === 'production' ? '1h' : 0,
         etag: true,

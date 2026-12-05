@@ -202,6 +202,7 @@ test('renders the website, serves public assets, and exposes health and 404 rout
     assert.doesNotMatch(html, /<script[^>]+src="https?:\/\//);
 
     const assets = [
+        '/favicon.ico',
         '/css/site.css',
         '/js/site.js',
         '/images/Logo.gif',
@@ -219,6 +220,7 @@ test('renders the website, serves public assets, and exposes health and 404 rout
     assetResponses.forEach((response, index) => {
         assert.equal(response.status, 200, `Expected ${assets[index]} to be served`);
     });
+    assert.match(assetResponses[0].headers.get('content-type'), /image\/gif/);
 
     const manifestResponse = await fetch(`${baseUrl}/manifest.webmanifest`);
     const manifest = await manifestResponse.json();

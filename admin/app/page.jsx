@@ -355,6 +355,7 @@ export default function AdminPage() {
                     <div className="breadcrumbs"><span>Hanvika</span><i>/</i><strong>{allowedNavigation.find((item) => item.id === activeSection)?.label || 'Overview'}</strong></div>
                     <div className="topbar-right">
                         <ThemeSwitcher theme={theme} onChange={setTheme} />
+                        <button className="mobile-signout-button" type="button" onClick={signOut}>Sign out</button>
                         <span className="secure-label"><span className="status-indicator" /> SECURE ADMIN</span>
                         <span className="topbar-divider" />
                         <span className="today-label">{new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
