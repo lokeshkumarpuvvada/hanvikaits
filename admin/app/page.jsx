@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import adminPackage from '../package.json';
 import { apiDownload, apiRequest } from './lib/api';
 import { applyAdminTheme, DEFAULT_ADMIN_THEME, normalizeAdminTheme } from './theme.mjs';
 import { recommendWebsiteTheme } from './theme-recommendation.mjs';
@@ -22,6 +23,7 @@ const navigation = [
 ];
 
 const numberFormat = new Intl.NumberFormat('en-IN');
+const adminVersion = `v${adminPackage.version}`;
 const websiteFontPresets = {
     modern: {
         body: 'Inter, ui-sans-serif, system-ui, sans-serif',
@@ -339,7 +341,7 @@ export default function AdminPage() {
             <aside className="sidebar">
                 <a className="brand" href="#" aria-label="Hanvika admin home">
                     <span className="brand-mark">H</span>
-                    <span><strong>HANVIKA</strong><small>CONTROL CENTER</small></span>
+                    <span><strong>HANVIKA</strong><small>2FA ADMIN PAGE · {adminVersion}</small></span>
                 </a>
                 <div className="workspace-label">WORKSPACE</div>
                 <nav className="primary-nav" aria-label="Admin sections">
@@ -644,7 +646,7 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
         <main className="login-shell">
             <div className="login-orbit orbit-a" /><div className="login-orbit orbit-b" />
             <section className="login-card">
-                <a className="brand login-brand" href="#"><span className="brand-mark">H</span><span><strong>HANVIKA</strong><small>CONTROL CENTER</small></span></a>
+                <a className="brand login-brand" href="#"><span className="brand-mark">H</span><span><strong>HANVIKA</strong><small>2FA ADMIN PAGE · {adminVersion}</small></span></a>
                 <div className="login-eyebrow"><span className="status-indicator" /> PRIVATE ADMINISTRATOR ACCESS</div>
                 <h1>Welcome back<span>.</span></h1>
                 <p className="login-description">
@@ -876,7 +878,7 @@ function AuthenticatorSetup({ error, setError, onAuthenticated }) {
         <main className="login-shell">
             <div className="login-orbit orbit-a" /><div className="login-orbit orbit-b" />
             <section className="login-card mfa-setup-card">
-                <a className="brand login-brand" href="#"><span className="brand-mark">H</span><span><strong>HANVIKA</strong><small>CONTROL CENTER</small></span></a>
+                <a className="brand login-brand" href="#"><span className="brand-mark">H</span><span><strong>HANVIKA</strong><small>2FA ADMIN PAGE · {adminVersion}</small></span></a>
                 <div className="login-eyebrow"><span className="status-indicator" /> SUPER ADMIN SECURITY SETUP</div>
                 <h1>Protect your account<span>.</span></h1>
                 <p className="login-description">Set up the phone authenticator app before entering the admin panel.</p>
