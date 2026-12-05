@@ -640,6 +640,9 @@ Migration `022-admin-push-device-metadata.sql` records the IP address and
 browser/device user agent used when each trusted phone is registered and when it
 approves a sign-in. Super Admins can remove phones, but at least one trusted
 phone must remain registered.
+Migration `023-super-admin-only-permissions.sql` removes Super Admin-only
+permissions from other roles; the API also filters and rejects those
+permissions so custom roles cannot regain them.
 
 ## Environment variables
 

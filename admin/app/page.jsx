@@ -151,6 +151,17 @@ function hasPermission(user, permission) {
     return Boolean(user?.permissions?.includes(permission));
 }
 
+function registerAdminPushServiceWorker() {
+    const basePath = window.location.pathname === '/admin'
+        || window.location.pathname.startsWith('/admin/')
+        ? '/admin'
+        : '';
+    return navigator.serviceWorker.register(
+        `${basePath}/admin-push-sw.js`,
+        { scope: `${basePath}/`, updateViaCache: 'none' },
+    );
+}
+
 function formatRoleName(role) {
     return String(role || '').replaceAll('_', ' ');
 }
@@ -182,6 +193,13 @@ export default function AdminPage() {
     useEffect(() => {
         refreshUser();
     }, [refreshUser]);
+
+    useEffect(() => {
+        if (!('serviceWorker' in navigator)) return;
+        registerAdminPushServiceWorker().catch((requestError) => {
+            setError(`Admin notification worker update failed: ${requestError.message}`);
+        });
+    }, [setError]);
 
     useEffect(() => {
         if (!user?.id) {
@@ -2922,14 +2940,7 @@ function SuperAdminPushSettings({ setError, setNotice }) {
             }
 
             const { publicKey } = await apiRequest('/auth/super-admin/push/public-key');
-            const basePath = window.location.pathname === '/admin'
-                || window.location.pathname.startsWith('/admin/')
-                ? '/admin'
-                : '';
-            const registration = await navigator.serviceWorker.register(
-                `${basePath}/admin-push-sw.js`,
-                { scope: `${basePath}/` },
-            );
+            const registration = await registerAdminPushServiceWorker();
             if (!registration.active) {
                 const installingWorker = registration.installing || registration.waiting;
                 if (!installingWorker) {

@@ -8,7 +8,11 @@ const createApp = require('../src/app');
 const { closePool } = require('../src/admin/database');
 const { requirePermissions } = require('../src/admin/middleware');
 const { COOKIE_NAME } = require('../src/admin/security');
-const { BUILTIN_ROLES, normalizeRoleData } = require('../src/admin/roles');
+const {
+    BUILTIN_ROLES,
+    normalizeRoleData,
+    SUPER_ADMIN_ONLY_PERMISSIONS,
+} = require('../src/admin/roles');
 
 test('role definitions accept custom names and permissions while rejecting invalid grants', () => {
     const role = normalizeRoleData({
@@ -24,13 +28,13 @@ test('role definitions accept custom names and permissions while rejecting inval
         description: 'Can review published pages.',
         permissions: ['dashboard.view', 'pages.view'],
     });
-    const fileManager = normalizeRoleData({
-        name: 'page_file_manager',
-        label: 'Page file manager',
-        description: '',
-        permissions: ['pages.view', 'pages.files.manage'],
-    });
-    assert.ok(fileManager.permissions.includes('pages.files.manage'));
+    for (const permission of SUPER_ADMIN_ONLY_PERMISSIONS) {
+        assert.throws(() => normalizeRoleData({
+            name: 'restricted_role',
+            label: 'Restricted role',
+            permissions: [permission],
+        }), /reserved for the protected Super Admin/i);
+    }
     assert.throws(() => normalizeRoleData({
         name: 'unsafe role',
         label: 'Invalid role',
@@ -54,6 +58,12 @@ test('built-in roles retain distinct default access', () => {
     assert.ok(!roles.admin.includes('users.manage'));
     assert.ok(!roles.admin.includes('pages.files.manage'));
     assert.ok(!roles.editor.includes('integrations.manage'));
+    for (const permission of SUPER_ADMIN_ONLY_PERMISSIONS) {
+        assert.ok(roles.super_admin.includes(permission));
+        assert.ok(!roles.admin.includes(permission));
+        assert.ok(!roles.editor.includes(permission));
+        assert.ok(!roles.viewer.includes(permission));
+    }
 });
 
 test('permission middleware authorizes custom grants and denies missing permissions', () => {
@@ -79,7 +89,16 @@ test('permission middleware authorizes custom grants and denies missing permissi
 
     nextCalled = false;
     requirePermissions('pages.view', 'pages.files.manage')(
-        { adminUser: { permissions: ['pages.files.manage'] } },
+        { adminUser: { role: 'editor', permissions: ['pages.files.manage'] } },
+        response,
+        () => { nextCalled = true; },
+    );
+    assert.equal(nextCalled, false);
+    assert.equal(responseStatus, 403);
+
+    nextCalled = false;
+    requirePermissions('pages.files.manage')(
+        { adminUser: { role: 'super_admin', permissions: ['pages.files.manage'] } },
         response,
         () => { nextCalled = true; },
     );
@@ -112,13 +131,13 @@ test('role endpoints provide custom CRUD and enforce role permissions and assign
     const account = {
         id: adminId,
         email: 'roles@example.test',
-        role: 'reviewer',
+        role: 'super_admin',
         active: true,
         auth_version: 0,
         email_verified_at: new Date(0),
     };
     const roles = new Map([
-        ['super_admin', { name: 'super_admin', label: 'Super administrator', description: 'Full access.', permissions: [], built_in: true }],
+        ['super_admin', { name: 'super_admin', label: 'Super administrator', description: 'Full access.', permissions: ['roles.manage', 'users.manage'], built_in: true }],
         ['admin', { name: 'admin', label: 'Administrator', description: 'Manage content.', permissions: [], built_in: true }],
         ['reviewer', { name: 'reviewer', label: 'Reviewer', description: 'Review access.', permissions: ['roles.manage', 'users.manage'], built_in: false }],
     ]);
@@ -132,7 +151,7 @@ test('role endpoints provide custom CRUD and enforce role permissions and assign
         const sql = query.replace(/\s+/g, ' ').trim().toLowerCase();
         if (['begin', 'commit', 'rollback'].includes(sql)) return { rows: [] };
         if (sql.startsWith('select id, email, role, auth_version, email_verified_at, email_verification_required, password_hash is not null as password_set, totp_enabled_at from admin_users')) {
-            return { rows: [{ ...account, password_set: false, totp_enabled_at: null }] };
+            return { rows: [{ ...account, password_set: false, totp_enabled_at: new Date() }] };
         }
         if (sql.startsWith('select label, description, permissions from admin_roles')) {
             const role = roles.get(params[0]);
@@ -195,7 +214,7 @@ test('role endpoints provide custom CRUD and enforce role permissions and assign
             return { rows: role ? [{ name: role.name, built_in: role.built_in }] : [] };
         }
         if (sql.startsWith('select 1 from admin_users where role = $1 limit 1')) {
-            return { rows: account.role === params[0] ? [{ '?column?': 1 }] : [] };
+            return { rows: params[0] === 'reviewer' ? [{ '?column?': 1 }] : [] };
         }
         if (sql.startsWith('delete from admin_roles')) {
             roles.delete(params[0]);
@@ -226,7 +245,7 @@ test('role endpoints provide custom CRUD and enforce role permissions and assign
         }
     });
 
-    const token = jwt.sign({ sub: adminId, ver: 0 }, process.env.JWT_SECRET, {
+    const token = jwt.sign({ sub: adminId, ver: 0, mfa: true }, process.env.JWT_SECRET, {
         algorithm: 'HS256',
         expiresIn: '2h',
         issuer: 'hanvika-admin',
@@ -242,9 +261,18 @@ test('role endpoints provide custom CRUD and enforce role permissions and assign
         ...(body ? { body: JSON.stringify(body) } : {}),
     });
 
+    account.role = 'reviewer';
+    const ordinaryUser = await request('GET', '/auth/me');
+    assert.deepEqual((await ordinaryUser.json()).user.permissions, []);
+    account.role = 'super_admin';
+
     const listing = await request('GET', '/roles');
     assert.equal(listing.status, 200);
-    assert.ok((await listing.json()).permissionCatalog.some((permission) => permission.id === 'pages.edit'));
+    const listingBody = await listing.json();
+    assert.ok(listingBody.permissionCatalog.some((permission) => permission.id === 'pages.edit'));
+    assert.ok(!listingBody.permissionCatalog.some((permission) => (
+        SUPER_ADMIN_ONLY_PERMISSIONS.includes(permission.id)
+    )));
 
     const forbiddenLogs = await request('GET', '/logs');
     assert.equal(forbiddenLogs.status, 403);
@@ -256,6 +284,15 @@ test('role endpoints provide custom CRUD and enforce role permissions and assign
         permissions: ['pages.view'],
     });
     assert.equal(createdResponse.status, 201);
+
+    const restrictedRole = await request('POST', '/roles', {
+        name: 'privileged_role',
+        label: 'Privileged role',
+        description: 'Should not be assignable.',
+        permissions: ['backups.manage'],
+    });
+    assert.equal(restrictedRole.status, 400);
+    assert.match((await restrictedRole.json()).error, /reserved for the protected Super Admin/i);
 
     const updatedResponse = await request('PATCH', '/roles/content_reviewer', {
         name: 'page_auditor',

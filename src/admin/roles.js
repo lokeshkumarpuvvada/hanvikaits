@@ -15,6 +15,14 @@ const PERMISSION_CATALOG = [
     { id: 'integrations.manage', label: 'Manage demo workflows' },
 ];
 
+const SUPER_ADMIN_ONLY_PERMISSIONS = Object.freeze([
+    'pages.files.manage',
+    'backups.manage',
+    'users.manage',
+    'roles.manage',
+    'integrations.manage',
+]);
+const superAdminOnlyPermissionIds = new Set(SUPER_ADMIN_ONLY_PERMISSIONS);
 const permissionIds = new Set(PERMISSION_CATALOG.map((permission) => permission.id));
 const allPermissions = PERMISSION_CATALOG.map((permission) => permission.id);
 const BUILTIN_ROLES = [
@@ -115,6 +123,9 @@ function normalizeRoleData(value, { partial = false } = {}) {
             || new Set(value.permissions).size !== value.permissions.length) {
             throw roleError('Choose valid, unique permissions for this role.');
         }
+        if (value.permissions.some((permission) => superAdminOnlyPermissionIds.has(permission))) {
+            throw roleError('These permissions are reserved for the protected Super Admin account.');
+        }
         role.permissions = value.permissions;
     } else if (!partial) {
         throw roleError('Role permissions are required.');
@@ -129,6 +140,7 @@ function normalizeRoleData(value, { partial = false } = {}) {
 module.exports = {
     BUILTIN_ROLES,
     PERMISSION_CATALOG,
+    SUPER_ADMIN_ONLY_PERMISSIONS,
     isClientPortalRole,
     normalizeRoleData,
 };

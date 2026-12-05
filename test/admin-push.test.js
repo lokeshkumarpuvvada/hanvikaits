@@ -82,6 +82,9 @@ test('Super Admin push approval uses one-time challenge capabilities and creates
         email: 'owner@example.test',
         role: 'super_admin',
         active: true,
+        email_verified_at: new Date(0),
+        email_verification_required: false,
+        totp_enabled_at: new Date(0),
     };
     const subscription = {
         endpoint: 'https://fcm.googleapis.com/fcm/send/test-endpoint',
@@ -107,6 +110,12 @@ test('Super Admin push approval uses one-time challenge capabilities and creates
     async function fakeQuery(query, params = []) {
         const sql = query.replace(/\s+/g, ' ').trim().toLowerCase();
         if (['begin', 'commit', 'rollback'].includes(sql)) return { rows: [] };
+        if (sql.startsWith('select id, email, role, auth_version, email_verified_at, email_verification_required, password_hash is not null as password_set, totp_enabled_at from admin_users')) {
+            return { rows: params[0] === adminId ? [{ ...account, password_set: true }] : [] };
+        }
+        if (sql.startsWith('select label, description, permissions from admin_roles')) {
+            return { rows: [{ label: 'Super Admin', description: '', permissions: [] }] };
+        }
         if (sql.startsWith('select id, auth_version from admin_users')) {
             return { rows: params[0] === account.email ? [{ id: adminId, auth_version: account.auth_version }] : [] };
         }
@@ -251,10 +260,28 @@ test('Super Admin push approval uses one-time challenge capabilities and creates
     assert.equal(claims.sub, adminId);
     assert.equal(claims.ver, account.auth_version);
     assert.equal(claims.mfa, true);
+    const authenticatedSession = await fetch(`${baseUrl}/auth/me`, {
+        headers: {
+            Origin: process.env.ADMIN_ORIGIN,
+            Cookie: cookie,
+        },
+    });
+    assert.equal(authenticatedSession.status, 200);
+    assert.equal((await authenticatedSession.json()).user.email, account.email);
 
     const replay = await request('/auth/super-admin/push/status', challengeResponse);
     assert.deepEqual(await replay.json(), { status: 'expired' });
     assert.deepEqual(auditEvents, ['auth.super_admin_push_approved', 'auth.super_admin_push_login_succeeded']);
+
+    const legacyRequested = await request('/auth/super-admin/push/request', { email: 'attacker@example.test' });
+    const legacyChallenge = await legacyRequested.json();
+    const legacyApproved = await request('/auth/super-admin/push/decision', {
+        challengeId: legacyChallenge.challengeId,
+        approvalToken: deliveredPayloads[1].approvalToken,
+        approved: true,
+    });
+    assert.deepEqual(await legacyApproved.json(), { status: 'approved' });
+    assert.equal(approvedDeviceUpdates.length, 1);
 });
 
 test('trusted phone management reports registration details and prevents removing the last phone', async (t) => {

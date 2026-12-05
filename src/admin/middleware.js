@@ -6,7 +6,8 @@ const {
     verifyToken,
 } = require('./security');
 const { getPool } = require('./database');
-const { isClientPortalRole } = require('./roles');
+const { isClientPortalRole, SUPER_ADMIN_ONLY_PERMISSIONS } = require('./roles');
+const superAdminOnlyPermissionIds = new Set(SUPER_ADMIN_ONLY_PERMISSIONS);
 
 function asyncHandler(handler) {
     return (req, res, next) => {
@@ -113,6 +114,10 @@ const authenticate = asyncHandler(async (req, res, next) => {
         error.status = 503;
         throw error;
     }
+    const rolePermissions = roleResult.rows[0].permissions;
+    const permissions = isSuperAdmin
+        ? rolePermissions
+        : rolePermissions.filter((permission) => !superAdminOnlyPermissionIds.has(permission));
 
     req.adminUser = {
         id: user.id,
@@ -121,7 +126,7 @@ const authenticate = asyncHandler(async (req, res, next) => {
         authVersion: user.auth_version,
         roleLabel: roleResult.rows[0].label,
         roleDescription: roleResult.rows[0].description,
-        permissions: roleResult.rows[0].permissions,
+        permissions,
         passwordSet: user.password_set,
         totpEnabled: Boolean(user.totp_enabled_at),
         mfaSetupRequired,
@@ -183,7 +188,9 @@ const authenticatePageClient = asyncHandler(async (req, res, next) => {
 function requirePermissions(...permissions) {
     return (req, res, next) => {
         const granted = req.adminUser?.permissions || [];
-        if (!permissions.some((permission) => granted.includes(permission))) {
+        const isSuperAdmin = req.adminUser?.role === 'super_admin';
+        if (!permissions.some((permission) => granted.includes(permission)
+            && (isSuperAdmin || !superAdminOnlyPermissionIds.has(permission)))) {
             return res.status(403).json({ error: 'Your role is not permitted to perform this action.' });
         }
         return next();

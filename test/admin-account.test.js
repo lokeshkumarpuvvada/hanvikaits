@@ -152,7 +152,8 @@ test('authenticated admins can securely update their password and verified email
         if (sql.startsWith('update admin_login_otps set consumed_at = now()')) return { rows: [] };
         if (sql.startsWith('update admin_login_links set consumed_at = now()')) return { rows: [] };
         if (sql.startsWith('insert into security_logs')) {
-            auditEvents.push({ event: params[1], details: params[2] || '{}' });
+            const event = params[1] || sql.match(/values \(\$1, '([^']+)'/)?.[1];
+            auditEvents.push({ event, details: params[2] || '{}' });
             return { rows: [] };
         }
         throw new Error(`Unexpected test SQL: ${sql}`);
@@ -261,11 +262,28 @@ test('authenticated admins can securely update their password and verified email
         },
     });
     assert.equal(revokedEmailSession.status, 401);
+    const invalidPasswordLogin = await request('/auth/password', {
+        email: account.email,
+        password: 'wrong-password',
+    });
+    assert.equal(invalidPasswordLogin.status, 401);
+    const passwordLogin = await request('/auth/password', {
+        email: account.email,
+        password: 'replacement-admin-password',
+    });
+    assert.equal(passwordLogin.status, 200);
+    assert.deepEqual(await passwordLogin.json(), {
+        user: { id: adminId, email: account.email, role: 'admin' },
+    });
+    const passwordLoginCookie = passwordLogin.headers.get('set-cookie').split(';', 1)[0];
+    assert.equal(jwt.verify(passwordLoginCookie.slice(`${COOKIE_NAME}=`.length), process.env.JWT_SECRET).ver, 2);
     assert.deepEqual(auditEvents.map((entry) => entry.event), [
         'auth.password_changed',
         'user.email_change_requested',
         'auth.email_change_code_failed',
         'user.email_changed',
+        'auth.password_login_failed',
+        'auth.password_login_succeeded',
     ]);
     assert.equal(auditEvents.some((entry) => /replacement-admin-password|new-admin@example.com/.test(entry.details)), false);
     assert.notEqual(

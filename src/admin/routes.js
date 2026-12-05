@@ -55,6 +55,7 @@ const {
     isClientPortalRole,
     normalizeRoleData,
     PERMISSION_CATALOG,
+    SUPER_ADMIN_ONLY_PERMISSIONS,
 } = require('./roles');
 const {
     normalizeWorkflowInput,
@@ -828,9 +829,10 @@ router.post('/auth/super-admin/push/decision', pushDecisionLimiter, asyncHandler
     const challengeId = typeof req.body.challengeId === 'string' ? req.body.challengeId : '';
     const approvalToken = typeof req.body.approvalToken === 'string' ? req.body.approvalToken : '';
     const deviceId = typeof req.body.deviceId === 'string' ? req.body.deviceId : '';
+    const hasDeviceId = Boolean(deviceId);
     const approved = req.body.approved === true;
     if (!isUuid(challengeId)
-        || !isUuid(deviceId)
+        || (hasDeviceId && !isUuid(deviceId))
         || !/^[A-Za-z0-9_-]{43}$/.test(approvalToken)
         || typeof req.body.approved !== 'boolean') {
         return res.json({ status: 'expired' });
@@ -847,15 +849,17 @@ router.post('/auth/super-admin/push/decision', pushDecisionLimiter, asyncHandler
             [challengeId, hashAdminPushToken('approval', challengeId, approvalToken)],
         );
         if (!challenge.rows[0]) return false;
-        const approvingDevice = await client.query(
-            `SELECT id
-             FROM admin_push_subscriptions
-             WHERE id = $1 AND user_id = $2
-             FOR UPDATE`,
-            [deviceId, challenge.rows[0].user_id],
-        );
-        if (!approvingDevice.rows[0]) return false;
-        if (approved) {
+        if (hasDeviceId) {
+            const approvingDevice = await client.query(
+                `SELECT id
+                 FROM admin_push_subscriptions
+                 WHERE id = $1 AND user_id = $2
+                 FOR UPDATE`,
+                [deviceId, challenge.rows[0].user_id],
+            );
+            if (!approvingDevice.rows[0]) return false;
+        }
+        if (approved && hasDeviceId) {
             await client.query(
                 `UPDATE admin_push_subscriptions
                  SET last_approved_at = NOW(), last_approved_ip = $3,
@@ -879,7 +883,7 @@ router.post('/auth/super-admin/push/decision', pushDecisionLimiter, asyncHandler
             client,
             challenge.rows[0].user_id,
             approved ? 'auth.super_admin_push_approved' : 'auth.super_admin_push_rejected',
-            { deviceId, ip: req.ip || null },
+            { ...(hasDeviceId ? { deviceId } : {}), ip: req.ip || null },
         );
         return true;
     });
@@ -3467,7 +3471,11 @@ router.get('/roles', authenticate, requirePermissions('users.manage', 'roles.man
          FROM admin_roles
          ORDER BY built_in DESC, label ASC`,
     );
-    res.json({ roles: result.rows, permissionCatalog: PERMISSION_CATALOG });
+    const restrictedPermissions = new Set(SUPER_ADMIN_ONLY_PERMISSIONS);
+    res.json({
+        roles: result.rows,
+        permissionCatalog: PERMISSION_CATALOG.filter((permission) => !restrictedPermissions.has(permission.id)),
+    });
 }));
 
 router.post('/roles', authenticate, requirePermissions('roles.manage'), asyncHandler(async (req, res) => {

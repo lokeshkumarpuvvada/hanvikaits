@@ -216,16 +216,10 @@ test('protected Super Admin details are hidden from other Admin API responses', 
     assert.deepEqual(await anonymousSessionResponse.json(), { user: null });
 
     const hiddenUsersResponse = await request(managerId, '/users');
-    assert.equal(hiddenUsersResponse.status, 200);
-    const hiddenUsers = await hiddenUsersResponse.json();
-    assert.equal(hiddenUsers.users.some((user) => user.role === 'super_admin'), false);
-    assert.equal(JSON.stringify(hiddenUsers).includes(protectedEmail), false);
+    assert.equal(hiddenUsersResponse.status, 403);
 
     const hiddenClientsResponse = await request(managerId, '/page-clients');
-    assert.equal(hiddenClientsResponse.status, 200);
-    const hiddenClients = await hiddenClientsResponse.json();
-    assert.equal(JSON.stringify(hiddenClients).includes(protectedEmail), false);
-    assert.equal(JSON.stringify(hiddenClients).includes('legacy-super-admin@example.test'), false);
+    assert.equal(hiddenClientsResponse.status, 403);
 
     const hiddenLogsResponse = await request(managerId, '/logs');
     assert.equal(hiddenLogsResponse.status, 200);
