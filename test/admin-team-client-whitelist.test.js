@@ -463,6 +463,9 @@ test('new team members verify an emailed code before role-based client sign-in l
                 pendingReview: false,
             }] };
         }
+        if (sql.startsWith('select exists (select 1 from admin_push_subscriptions')) {
+            return { rows: [{ registered: false }] };
+        }
         throw new Error(`Unexpected test SQL: ${sql}`);
     }
 

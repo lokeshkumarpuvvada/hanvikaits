@@ -189,21 +189,24 @@ function getTotpEncryptionKey() {
         .digest();
 }
 
-function encryptTotpSecret(secret) {
+function encryptAdminSecret(secret) {
+    if (typeof secret !== 'string' || secret.length === 0) {
+        throw new Error('An admin secret must be a non-empty string.');
+    }
     const iv = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv('aes-256-gcm', getTotpEncryptionKey(), iv);
     const encrypted = Buffer.concat([cipher.update(secret, 'utf8'), cipher.final()]);
     return `v1:${iv.toString('base64url')}:${cipher.getAuthTag().toString('base64url')}:${encrypted.toString('base64url')}`;
 }
 
-function decryptTotpSecret(encryptedSecret) {
+function decryptAdminSecret(encryptedSecret) {
     const parts = typeof encryptedSecret === 'string' ? encryptedSecret.split(':') : [];
     if (parts.length !== 4 || parts[0] !== 'v1') {
-        throw new Error('Stored authenticator secret is invalid.');
+        throw new Error('Stored admin secret is invalid.');
     }
     const [, encodedIv, encodedTag, encodedCiphertext] = parts;
     if (!encodedIv || !encodedTag || !encodedCiphertext) {
-        throw new Error('Stored authenticator secret is invalid.');
+        throw new Error('Stored admin secret is invalid.');
     }
     const decipher = crypto.createDecipheriv(
         'aes-256-gcm',
@@ -215,6 +218,24 @@ function decryptTotpSecret(encryptedSecret) {
         decipher.update(Buffer.from(encodedCiphertext, 'base64url')),
         decipher.final(),
     ]).toString('utf8');
+}
+
+function encryptTotpSecret(secret) {
+    return encryptAdminSecret(secret);
+}
+
+function decryptTotpSecret(encryptedSecret) {
+    return decryptAdminSecret(encryptedSecret);
+}
+
+function generateAdminPushToken() {
+    return crypto.randomBytes(32).toString('base64url');
+}
+
+function hashAdminPushToken(purpose, challengeId, token) {
+    return crypto.createHmac('sha256', getJwtSecret())
+        .update(`admin-super-admin-push:${purpose}:${challengeId}:${token}`)
+        .digest('hex');
 }
 
 function generateTotpRecoveryCodes(count = 10) {
@@ -335,10 +356,14 @@ module.exports = {
     hashEmailVerificationToken,
     hashTotpRecoveryCode,
     decryptTotpSecret,
+    decryptAdminSecret,
+    encryptAdminSecret,
     encryptTotpSecret,
+    generateAdminPushToken,
     getAdminOrigin,
     getJwtSecret,
     getProtectedSuperAdminEmail,
+    hashAdminPushToken,
     hashLoginCode,
     hashPageClientLoginToken,
     hashPassword,

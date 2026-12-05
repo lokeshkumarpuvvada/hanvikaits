@@ -57,8 +57,9 @@ must remain available and keep its existing Render address.
   receive role-based client portal access; separately invited clients use
   per-page grants.
 - **Sign-in:** Team members can use a one-time email code. The sole protected
-  Super Admin uses a one-time email code followed by a six-digit code from a
-  phone authenticator app. The Super Admin email is read by the API from
+  Super Admin uses Android push approval on enrolled devices after initial
+  setup with email and an authenticator app. One-time recovery codes are the
+  emergency fallback. The Super Admin email is read by the API from
   `ADMIN_SUPER_ADMIN_EMAIL`, not embedded in the client bundle. Other Admin
   users cannot see the protected account in team or page-client listings, or
   see its email in security logs. Client Portal sign-in uses separate
@@ -187,19 +188,24 @@ must remain available and keep its existing Render address.
   its account actions are omitted from the Team members UI and enforced by the
   API and a PostgreSQL trigger.
 - The protected Super Admin must complete phone authenticator-app setup before
-  accessing the Admin panel. Each sign-in verifies a one-time email code and
-  then an authenticator-app code; no password is required for Super Admin
-  sign-in. The API resolves the Super Admin email from
-  `ADMIN_SUPER_ADMIN_EMAIL`; the email is not hardcoded in the Admin client.
-  TOTP secrets are encrypted in PostgreSQL; authenticator codes are one-time-use
-  within their time window. Ten one-time recovery codes are shown once after
-  enrollment. Single-factor email codes and sign-in links cannot create a
-  full-access Super Admin session.
+  accessing the Admin panel. The first sign-in verifies a one-time email code
+  and then an authenticator-app code; no password is required for Super Admin
+  sign-in. Afterward, register up to five Android browsers from **My account**
+  and allow notifications. Later sign-ins send an approval request to all
+  enrolled devices; any one can approve. The API resolves the Super Admin email
+  from `ADMIN_SUPER_ADMIN_EMAIL`; the email is not hardcoded in the Admin
+  client. TOTP secrets and push subscriptions are encrypted in PostgreSQL;
+  authenticator codes are one-time-use within their time window. Ten one-time
+  recovery codes are shown once after enrollment and can be replaced in **My
+  account**. Save them offline: each can bypass push once if every enrolled
+  phone is unavailable. Single-factor email codes and sign-in links cannot
+  create a full-access Super Admin session.
   `ADMIN_TOTP_ENCRYPTION_KEY` is a separate persistent secret used for
-  authenticator-secret encryption and recovery-code hashing. Render generates
-  it; local environments must configure a random value of at least 32 bytes.
-  Keep it stable and backed up securely: changing it makes existing TOTP and
-  recovery codes unusable.
+  authenticator-secret and push-subscription encryption, recovery-code hashing,
+  and deterministic VAPID key derivation. Render generates it; local
+  environments must configure a random value of at least 32 bytes. Keep it
+  stable and backed up securely: changing it makes existing TOTP/recovery data
+  unusable and requires re-registering push devices.
 - New team invitations send a six-digit code that expires after 10 minutes.
   Invitation codes are hashed in the database, limited to five attempts, and
   rate-limited to three requests per email per 15 minutes.
@@ -427,11 +433,13 @@ client permissions.
   Codes are single-use, expire after 10 minutes, are stored as HMAC hashes, and
   allow at most five verification attempts. The API returns a generic response
   for valid email addresses to prevent account enumeration.
-- The protected Super Admin signs in with a one-time email code followed by a
-  six-digit authenticator-app code. The API sends the email code to the address
-  configured in `ADMIN_SUPER_ADMIN_EMAIL`; the Super Admin login form does not
-  accept or contain that address. An email-code-only or authenticator-only
-  step cannot create a full-access session.
+- The first protected Super Admin sign-in uses a one-time email code followed
+  by a six-digit authenticator-app code. The API sends the email code to the
+  address configured in `ADMIN_SUPER_ADMIN_EMAIL`; the Super Admin login form
+  does not accept or contain that address. After enrolling Android browser
+  notifications in **My account**, later sign-ins require approval on one of
+  the registered devices. Email-code-only or authenticator-only steps cannot
+  create a full-access session.
 - Password sign-in is disabled for the protected Super Admin. Password-like
   database columns are never displayed as generic Admin resources.
 - Existing password hashes are preserved but are not used for protected
@@ -446,9 +454,10 @@ client permissions.
   characters. Never store plaintext passwords in source control or permanent
   production environment settings.
 - The protected Super Admin's authenticator secret is encrypted with
-  `ADMIN_TOTP_ENCRYPTION_KEY`; recovery-code hashes use the same key. Keep it
-  stable and backed up securely. TOTP codes are replay-protected. Recovery codes
-  are random, single-use, and displayed only once during enrollment.
+  `ADMIN_TOTP_ENCRYPTION_KEY`; recovery-code hashes and encrypted push
+  subscriptions use the same persistent key. Keep it stable and backed up
+  securely. TOTP codes are replay-protected. Recovery codes are random,
+  single-use, and displayed only once during enrollment or replacement.
 - Email changes require a current-password check when the account has a
   password, plus a one-time confirmation code delivered to the proposed new
   email. Codes are HMAC-hashed, single-use, rate-limited, and expire after 10
@@ -521,6 +530,17 @@ client permissions.
   Super Admin sign-in factor and create a short-lived restricted challenge.
 - `POST /api/admin/auth/super-admin/verify-totp` — complete sign-in with the
   authenticator code or an unused recovery code.
+- `POST /api/admin/auth/super-admin/push/request`,
+  `/status`, and `/decision` — create, poll, and approve/reject a short-lived
+  push sign-in challenge without sending an email address in the request.
+- `GET` and `POST /api/admin/auth/super-admin/push/devices`, plus
+  `GET /api/admin/auth/super-admin/push/public-key` — read the registered
+  device count, enroll a browser push subscription, and obtain the public
+  VAPID key.
+- `POST /api/admin/auth/super-admin/push/recovery` — consume a single-use
+  recovery code when push approval is unavailable.
+- `POST /api/admin/auth/totp/recovery-codes` — replace and display the
+  protected account's one-time recovery codes.
 - `POST /api/admin/auth/totp/setup` and
   `POST /api/admin/auth/totp/verify-setup` — restricted Super Admin
   authenticator enrollment.
@@ -614,7 +634,8 @@ Migration `017-admin-login-links.sql` adds single-use Admin sign-in links.
 Migration `019-admin-invitation-otp-and-super-admin.sql` adds invitation-code
 storage and database-level protection for the configured Super Admin account.
 Migration `020-admin-totp-mfa.sql` adds encrypted authenticator storage and
-single-use recovery-code records.
+single-use recovery-code records. Migration `021-admin-push-approval.sql` adds
+encrypted trusted-device subscriptions and short-lived push login challenges.
 
 ## Environment variables
 
@@ -630,7 +651,7 @@ single-use recovery-code records.
 | `NEXT_BASE_PATH` | Next.js build/runtime | `/admin` in production; leave empty for local port 3001 |
 | `ADMIN_EMAIL` | Bootstrap script | Initial admin email |
 | `ADMIN_SUPER_ADMIN_EMAIL` | Express/API and migration | Required email for the protected sole Super Admin |
-| `ADMIN_TOTP_ENCRYPTION_KEY` | Express/API | Persistent random secret (at least 32 bytes) for TOTP and recovery-code protection |
+| `ADMIN_TOTP_ENCRYPTION_KEY` | Express/API | Persistent random secret (at least 32 bytes) for TOTP, recovery codes, encrypted push subscriptions, and derived VAPID keys |
 | `ADMIN_PASSWORD` | Password setup script | Temporary password for `admin:set-password`; remove after use |
 | `ADMIN_EMAIL_PROVIDER` | Express/API | `smtp` (default) or `gmail-api` |
 | `GOOGLE_OAUTH_CLIENT_ID` | Express/API | Google OAuth client ID |

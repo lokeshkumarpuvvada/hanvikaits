@@ -7,6 +7,12 @@ const { createBackupCipher, startPgDump, streamPgDump } = require('./backup');
 const { sanitizeContent, sanitizeHomeSectionVisibility } = require('./content');
 const { getPool } = require('./database');
 const {
+    getVapidKeys,
+    hashPushEndpoint,
+    normalizePushSubscription,
+    sendPushNotification,
+} = require('./push');
+const {
     getMailConfig,
     sendAdminLoginLink: sendAdminLoginLinkEmail,
     sendAdminInvitationCode: sendInvitationCodeEmail,
@@ -61,12 +67,16 @@ const {
     COOKIE_NAME,
     PAGE_CLIENT_COOKIE_NAME,
     clearAuthCookie,
+    decryptAdminSecret,
+    encryptAdminSecret,
     generateAdminLoginToken,
+    generateAdminPushToken,
     generateEmailVerificationToken,
     generateLoginCode,
     generateTotpRecoveryCodes,
     generateTotpSecret,
     hashAdminLoginToken,
+    hashAdminPushToken,
     hashEmailChangeCode,
     hashInvitationCode,
     hashEmailVerificationToken,
@@ -91,12 +101,51 @@ function canViewProtectedSuperAdminAccount(user, protectedEmail) {
     return user.role === 'super_admin' && user.email.toLowerCase() === protectedEmail;
 }
 
+async function hasRegisteredSuperAdminPushDevice(pool, userId) {
+    const result = await pool.query(
+        'SELECT EXISTS (SELECT 1 FROM admin_push_subscriptions WHERE user_id = $1) AS registered',
+        [userId],
+    );
+    return result.rows[0]?.registered === true;
+}
+
+function requireCompleteSuperAdmin(req, res) {
+    if (req.adminUser.role !== 'super_admin'
+        || req.adminUser.mfaSetupRequired
+        || req.adminUser.mfaEmailVerified) {
+        res.status(403).json({ error: 'A verified Super Admin session is required.' });
+        return false;
+    }
+    return true;
+}
+
 const otpRequestLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 5,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     message: { error: 'Too many code requests. Try again in 15 minutes.' },
+});
+const pushRequestLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 5,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'Too many approval requests. Try again in 15 minutes.' },
+});
+const pushDecisionLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 20,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'Too many approval attempts. Try again later.' },
+});
+const pushPollLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 45,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'Too many status checks. Try again shortly.' },
 });
 const otpVerifyLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -551,6 +600,256 @@ router.post('/auth/password', passwordLoginLimiter, asyncHandler(async (req, res
     });
 }));
 
+router.get('/auth/super-admin/push/public-key', authenticate, (req, res, next) => {
+    if (!requireCompleteSuperAdmin(req, res)) return;
+    try {
+        return res.json({ publicKey: getVapidKeys().publicKey });
+    } catch (error) {
+        return next(error);
+    }
+});
+
+router.get('/auth/super-admin/push/devices', authenticate, asyncHandler(async (req, res) => {
+    if (!requireCompleteSuperAdmin(req, res)) return;
+    const result = await getPool().query(
+        'SELECT COUNT(*)::integer AS count FROM admin_push_subscriptions WHERE user_id = $1',
+        [req.adminUser.id],
+    );
+    return res.json({ count: result.rows[0].count });
+}));
+
+router.post('/auth/super-admin/push/devices', authenticate, asyncHandler(async (req, res) => {
+    if (!requireCompleteSuperAdmin(req, res)) return;
+    const subscription = normalizePushSubscription(req.body.subscription);
+    const endpointHash = hashPushEndpoint(subscription.endpoint);
+    const pool = getPool();
+    const result = await withTransaction(pool, async (client) => {
+        const account = await client.query(
+            `SELECT id
+             FROM admin_users
+             WHERE id = $1 AND role = 'super_admin' AND active = TRUE
+             FOR UPDATE`,
+            [req.adminUser.id],
+        );
+        if (!account.rows[0]) return { status: 403 };
+
+        const existing = await client.query(
+            `SELECT id FROM admin_push_subscriptions
+             WHERE user_id = $1 AND endpoint_hash = $2`,
+            [req.adminUser.id, endpointHash],
+        );
+        if (!existing.rows[0]) {
+            const count = await client.query(
+                'SELECT COUNT(*)::integer AS count FROM admin_push_subscriptions WHERE user_id = $1',
+                [req.adminUser.id],
+            );
+            if (count.rows[0].count >= 5) return { status: 409 };
+        }
+
+        await client.query(
+            `INSERT INTO admin_push_subscriptions
+                (id, user_id, endpoint_hash, subscription_encrypted)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (user_id, endpoint_hash)
+             DO UPDATE SET subscription_encrypted = EXCLUDED.subscription_encrypted,
+                           updated_at = NOW()`,
+            [
+                crypto.randomUUID(),
+                req.adminUser.id,
+                endpointHash,
+                encryptAdminSecret(JSON.stringify(subscription)),
+            ],
+        );
+        await writeAuditLog(client, req.adminUser.id, 'auth.super_admin_push_device_registered');
+        const registered = await client.query(
+            'SELECT COUNT(*)::integer AS count FROM admin_push_subscriptions WHERE user_id = $1',
+            [req.adminUser.id],
+        );
+        return { status: 200, count: registered.rows[0].count };
+    });
+
+    if (result.status === 403) {
+        return res.status(403).json({ error: 'A verified Super Admin session is required.' });
+    }
+    if (result.status === 409) {
+        return res.status(409).json({ error: 'The maximum number of trusted phones is already registered.' });
+    }
+    return res.status(201).json({ count: result.count });
+}));
+
+router.post('/auth/super-admin/push/request', pushRequestLimiter, asyncHandler(async (req, res) => {
+    getJwtSecret();
+    const protectedEmail = getProtectedSuperAdminEmail();
+    const pool = getPool();
+    const accountResult = await pool.query(
+        `SELECT id, auth_version
+         FROM admin_users
+         WHERE lower(email) = $1 AND role = 'super_admin' AND active = TRUE`,
+        [protectedEmail],
+    );
+    const account = accountResult.rows[0];
+    if (!account) return res.json({ mode: 'bootstrap' });
+
+    const subscriptionsResult = await pool.query(
+        `SELECT id, subscription_encrypted
+         FROM admin_push_subscriptions
+         WHERE user_id = $1
+         ORDER BY created_at DESC
+         LIMIT 5`,
+        [account.id],
+    );
+    if (subscriptionsResult.rows.length === 0) return res.json({ mode: 'bootstrap' });
+
+    const challengeId = crypto.randomUUID();
+    const approvalToken = generateAdminPushToken();
+    const pollingToken = generateAdminPushToken();
+    await pool.query(
+        `DELETE FROM admin_push_login_challenges
+         WHERE expires_at < NOW() - INTERVAL '1 day'`,
+    );
+    await pool.query(
+        `INSERT INTO admin_push_login_challenges
+            (id, user_id, auth_version, approval_token_hash, polling_token_hash, status, expires_at)
+         VALUES ($1, $2, $3, $4, $5, 'pending', NOW() + INTERVAL '2 minutes')`,
+        [
+            challengeId,
+            account.id,
+            account.auth_version,
+            hashAdminPushToken('approval', challengeId, approvalToken),
+            hashAdminPushToken('polling', challengeId, pollingToken),
+        ],
+    );
+
+    let delivered = 0;
+    const expiredSubscriptions = [];
+    for (const row of subscriptionsResult.rows) {
+        const subscription = JSON.parse(decryptAdminSecret(row.subscription_encrypted));
+        try {
+            await sendPushNotification(subscription, {
+                type: 'super-admin-login',
+                challengeId,
+                approvalToken,
+            });
+            delivered += 1;
+        } catch (error) {
+            if (error.statusCode === 404 || error.statusCode === 410) {
+                expiredSubscriptions.push(row.id);
+            } else {
+                console.error('Admin push delivery failed:', {
+                    statusCode: Number.isInteger(error.statusCode) ? error.statusCode : null,
+                });
+            }
+        }
+    }
+
+    if (expiredSubscriptions.length) {
+        await pool.query(
+            'DELETE FROM admin_push_subscriptions WHERE id = ANY($1::uuid[])',
+            [expiredSubscriptions],
+        );
+    }
+    if (delivered === 0) {
+        await pool.query('DELETE FROM admin_push_login_challenges WHERE id = $1', [challengeId]);
+        const error = new Error('Registered phone approval is unavailable. Try again shortly.');
+        error.status = 503;
+        throw error;
+    }
+
+    return res.json({
+        mode: 'push',
+        challengeId,
+        pollingToken,
+        expiresInSeconds: 120,
+    });
+}));
+
+router.post('/auth/super-admin/push/decision', pushDecisionLimiter, asyncHandler(async (req, res) => {
+    const challengeId = typeof req.body.challengeId === 'string' ? req.body.challengeId : '';
+    const approvalToken = typeof req.body.approvalToken === 'string' ? req.body.approvalToken : '';
+    const approved = req.body.approved === true;
+    if (!isUuid(challengeId)
+        || !/^[A-Za-z0-9_-]{43}$/.test(approvalToken)
+        || typeof req.body.approved !== 'boolean') {
+        return res.json({ status: 'expired' });
+    }
+
+    const result = await withTransaction(getPool(), async (client) => {
+        const challenge = await client.query(
+            `SELECT id, user_id
+             FROM admin_push_login_challenges
+             WHERE id = $1 AND approval_token_hash = $2
+               AND status = 'pending' AND expires_at > NOW()
+               AND consumed_at IS NULL
+             FOR UPDATE`,
+            [challengeId, hashAdminPushToken('approval', challengeId, approvalToken)],
+        );
+        if (!challenge.rows[0]) return false;
+        await client.query(
+            `UPDATE admin_push_login_challenges
+             SET status = $1, responded_at = NOW()
+             WHERE id = $2`,
+            [approved ? 'approved' : 'rejected', challengeId],
+        );
+        await writeAuditLog(
+            client,
+            challenge.rows[0].user_id,
+            approved ? 'auth.super_admin_push_approved' : 'auth.super_admin_push_rejected',
+        );
+        return true;
+    });
+    return res.json({ status: result ? (approved ? 'approved' : 'rejected') : 'expired' });
+}));
+
+router.post('/auth/super-admin/push/status', pushPollLimiter, asyncHandler(async (req, res) => {
+    const challengeId = typeof req.body.challengeId === 'string' ? req.body.challengeId : '';
+    const pollingToken = typeof req.body.pollingToken === 'string' ? req.body.pollingToken : '';
+    if (!isUuid(challengeId)
+        || !/^[A-Za-z0-9_-]{43}$/.test(pollingToken)) {
+        return res.json({ status: 'expired' });
+    }
+
+    const protectedEmail = getProtectedSuperAdminEmail();
+    const result = await withTransaction(getPool(), async (client) => {
+        const challenge = await client.query(
+            `SELECT challenges.user_id, challenges.auth_version, challenges.status,
+                    users.email, users.role, users.active, users.auth_version AS current_auth_version
+             FROM admin_push_login_challenges AS challenges
+             JOIN admin_users AS users ON users.id = challenges.user_id
+             WHERE challenges.id = $1
+               AND challenges.polling_token_hash = $2
+               AND challenges.expires_at > NOW()
+               AND challenges.consumed_at IS NULL
+             FOR UPDATE OF challenges, users`,
+            [challengeId, hashAdminPushToken('polling', challengeId, pollingToken)],
+        );
+        const row = challenge.rows[0];
+        if (!row) return { status: 'expired' };
+        if (row.status === 'pending') return { status: 'pending' };
+        if (row.status === 'rejected') return { status: 'rejected' };
+        if (!row.active
+            || row.role !== 'super_admin'
+            || row.email.toLowerCase() !== protectedEmail
+            || row.auth_version !== row.current_auth_version) {
+            await client.query(
+                'UPDATE admin_push_login_challenges SET consumed_at = NOW() WHERE id = $1',
+                [challengeId],
+            );
+            return { status: 'expired' };
+        }
+
+        await client.query(
+            'UPDATE admin_push_login_challenges SET consumed_at = NOW() WHERE id = $1',
+            [challengeId],
+        );
+        await writeAuditLog(client, row.user_id, 'auth.super_admin_push_login_succeeded');
+        return { status: 'approved', userId: row.user_id, authVersion: row.current_auth_version };
+    });
+    if (result.status === 'approved') {
+        setAuthCookie(res, result.userId, result.authVersion, { mfa: true });
+    }
+    return res.json({ status: result.status });
+}));
+
 router.post('/auth/super-admin/request-code', otpRequestLimiter, asyncHandler(async (req, res) => {
     getJwtSecret();
     const protectedEmail = getProtectedSuperAdminEmail();
@@ -562,6 +861,9 @@ router.post('/auth/super-admin/request-code', otpRequestLimiter, asyncHandler(as
         [protectedEmail],
     );
     if (result.rows[0]) {
+        if (await hasRegisteredSuperAdminPushDevice(pool, result.rows[0].id)) {
+            return res.status(409).json({ error: 'Approve sign-in from a registered Android phone.' });
+        }
         await sendAdminLoginCode(pool, result.rows[0], protectedEmail);
     }
 
@@ -573,11 +875,21 @@ router.post('/auth/super-admin/request-code', otpRequestLimiter, asyncHandler(as
 router.post('/auth/super-admin/verify-email-code', otpVerifyLimiter, asyncHandler(async (req, res) => {
     getJwtSecret();
     const protectedEmail = getProtectedSuperAdminEmail();
+    const pool = getPool();
+    const protectedAccount = await pool.query(
+        `SELECT id FROM admin_users
+         WHERE email = $1 AND role = 'super_admin' AND active = TRUE`,
+        [protectedEmail],
+    );
+    if (protectedAccount.rows[0]
+        && await hasRegisteredSuperAdminPushDevice(pool, protectedAccount.rows[0].id)) {
+        return res.status(403).json({ error: 'Approve sign-in from a registered Android phone.' });
+    }
+
     const code = typeof req.body.code === 'string' ? req.body.code.trim() : '';
     const invalidCode = () => res.status(401).json({ error: 'Invalid or expired sign-in code.' });
     if (!/^\d{6}$/.test(code)) return invalidCode();
 
-    const pool = getPool();
     const result = await pool.query(
         `SELECT otp.id, otp.code_hash, users.id AS user_id, users.role
          FROM admin_login_otps AS otp
@@ -810,6 +1122,10 @@ router.post('/auth/request-code', otpRequestLimiter, asyncHandler(async (req, re
         return res.status(202).json({
             message: 'If this email belongs to an active admin, a sign-in code has been sent.',
         });
+    }
+
+    if (user.role === 'super_admin' && await hasRegisteredSuperAdminPushDevice(pool, user.id)) {
+        return res.status(403).json({ error: 'Approve sign-in from a registered Android phone.' });
     }
 
     if (user.role !== 'super_admin') {
@@ -1150,6 +1466,48 @@ router.get('/auth/me', (req, res, next) => {
     res.json({ user: req.adminUser });
 });
 
+router.post('/auth/totp/recovery-codes', authenticate, accountSecurityLimiter, asyncHandler(async (req, res) => {
+    if (req.adminUser.role !== 'super_admin'
+        || req.adminUser.mfaSetupRequired
+        || !req.adminUser.totpEnabled) {
+        return res.status(403).json({ error: 'A verified Super Admin session is required.' });
+    }
+
+    const recoveryCodes = generateTotpRecoveryCodes();
+    const result = await withTransaction(getPool(), async (client) => {
+        const account = await client.query(
+            `SELECT id, role, auth_version, totp_enabled_at
+             FROM admin_users
+             WHERE id = $1 AND active = TRUE
+             FOR UPDATE`,
+            [req.adminUser.id],
+        );
+        const current = account.rows[0];
+        if (!current
+            || current.role !== 'super_admin'
+            || current.auth_version !== req.adminUser.authVersion
+            || !current.totp_enabled_at) {
+            return false;
+        }
+
+        await client.query('DELETE FROM admin_totp_recovery_codes WHERE user_id = $1', [current.id]);
+        for (const recoveryCode of recoveryCodes) {
+            await client.query(
+                `INSERT INTO admin_totp_recovery_codes (user_id, code_hash)
+                 VALUES ($1, $2)`,
+                [current.id, hashTotpRecoveryCode(current.id, recoveryCode)],
+            );
+        }
+        await writeAuditLog(client, current.id, 'auth.super_admin_recovery_codes_rotated');
+        return true;
+    });
+
+    if (!result) {
+        return res.status(409).json({ error: 'Recovery codes are not available for this account.' });
+    }
+    return res.json({ recoveryCodes });
+}));
+
 router.post('/auth/totp/setup', authenticate, accountSecurityLimiter, asyncHandler(async (req, res) => {
     if (req.adminUser.role !== 'super_admin'
         || !req.adminUser.mfaSetupRequired) {
@@ -1234,6 +1592,55 @@ router.post('/auth/totp/verify-setup', authenticate, accountSecurityLimiter, asy
     return res.json({ recoveryCodes });
 }));
 
+router.post('/auth/super-admin/push/recovery', totpLoginLimiter, asyncHandler(async (req, res) => {
+    const recoveryCode = typeof req.body.recoveryCode === 'string'
+        ? req.body.recoveryCode.trim()
+        : '';
+    const invalidCode = () => res.status(401).json({ error: 'Invalid or already used recovery code.' });
+    if (!/^[a-f0-9]{24}$/i.test(recoveryCode)) return invalidCode();
+
+    const protectedEmail = getProtectedSuperAdminEmail();
+    const pool = getPool();
+    const accountResult = await pool.query(
+        `SELECT id
+         FROM admin_users
+         WHERE email = $1 AND role = 'super_admin' AND active = TRUE AND totp_enabled_at IS NOT NULL`,
+        [protectedEmail],
+    );
+    if (!accountResult.rows[0]) return invalidCode();
+
+    const authenticated = await withTransaction(pool, async (client) => {
+        const account = await client.query(
+            `SELECT id, role, auth_version
+             FROM admin_users
+             WHERE id = $1 AND active = TRUE AND role = 'super_admin'
+             FOR UPDATE`,
+            [accountResult.rows[0].id],
+        );
+        if (!account.rows[0]) return null;
+        const pushDevices = await client.query(
+            'SELECT EXISTS (SELECT 1 FROM admin_push_subscriptions WHERE user_id = $1) AS registered',
+            [account.rows[0].id],
+        );
+        if (pushDevices.rows[0]?.registered !== true) return null;
+
+        const consumed = await client.query(
+            `UPDATE admin_totp_recovery_codes
+             SET consumed_at = NOW()
+             WHERE user_id = $1 AND code_hash = $2 AND consumed_at IS NULL
+             RETURNING id`,
+            [account.rows[0].id, hashTotpRecoveryCode(account.rows[0].id, recoveryCode)],
+        );
+        if (!consumed.rows[0]) return null;
+        await writeAuditLog(client, account.rows[0].id, 'auth.super_admin_push_recovery_succeeded');
+        return account.rows[0];
+    });
+
+    if (!authenticated) return invalidCode();
+    setAuthCookie(res, authenticated.id, authenticated.auth_version, { mfa: true });
+    return res.json({ authenticated: true });
+}));
+
 router.post('/auth/super-admin/verify-totp', totpLoginLimiter, authenticate, asyncHandler(async (req, res) => {
     const totpCode = typeof req.body.totpCode === 'string' ? req.body.totpCode.trim() : '';
     const recoveryCode = typeof req.body.recoveryCode === 'string' ? req.body.recoveryCode.trim() : '';
@@ -1261,6 +1668,12 @@ router.post('/auth/super-admin/verify-totp', totpLoginLimiter, authenticate, asy
             || !current.totp_enabled_at) {
             return false;
         }
+
+        const pushDevices = await client.query(
+            'SELECT EXISTS (SELECT 1 FROM admin_push_subscriptions WHERE user_id = $1) AS registered',
+            [current.id],
+        );
+        if (pushDevices.rows[0]?.registered === true) return { pushRequired: true };
 
         if (totpCode) {
             const step = verifyTotpCode(
@@ -1290,10 +1703,13 @@ router.post('/auth/super-admin/verify-totp', totpLoginLimiter, authenticate, asy
         await writeAuditLog(client, current.id, 'auth.super_admin_login_succeeded', {
             recoveryCodeUsed: Boolean(recoveryCode),
         });
-        return true;
+        return { authenticated: true };
     });
 
-    if (!authenticated) {
+    if (authenticated?.pushRequired) {
+        return res.status(403).json({ error: 'Approve sign-in from a registered Android phone.' });
+    }
+    if (!authenticated?.authenticated) {
         await getPool().query(
             `INSERT INTO security_logs (actor_id, event, details)
              VALUES ($1, 'auth.super_admin_mfa_failed', '{}'::jsonb)`,

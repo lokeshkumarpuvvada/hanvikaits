@@ -119,6 +119,9 @@ test('Super Admin sign-in verifies a server-addressed email code before TOTP or 
         if (sql.startsWith('select id, email, role, totp_enabled_at from admin_users where email = $1')) {
             return { rows: account.active && params[0] === account.email ? [{ ...account }] : [] };
         }
+        if (sql.startsWith('select id from admin_users where email = $1 and role = \'super_admin\'')) {
+            return { rows: account.active && params[0] === account.email ? [{ id: account.id }] : [] };
+        }
         if (sql.startsWith('select id from admin_users where id = $1 and active = true for update')) {
             return { rows: account.active && params[0] === account.id ? [{ id: account.id }] : [] };
         }
@@ -190,6 +193,9 @@ test('Super Admin sign-in verifies a server-addressed email code before TOTP or 
         }
         if (sql.startsWith('select permissions from admin_roles where name = $1')) {
             return { rows: [{ permissions: ['pages.view'] }] };
+        }
+        if (sql.startsWith('select exists (select 1 from admin_push_subscriptions')) {
+            return { rows: [{ registered: false }] };
         }
         if (sql.startsWith('insert into page_clients')) {
             return { rows: [] };

@@ -1,0 +1,238 @@
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const Module = require('node:module');
+const { once } = require('node:events');
+const jwt = require('jsonwebtoken');
+const { Pool } = require('pg');
+const test = require('node:test');
+const { closePool } = require('../src/admin/database');
+const { COOKIE_NAME, encryptAdminSecret } = require('../src/admin/security');
+
+const webPush = {
+    setVapidDetails() {},
+    async sendNotification() {
+        return { statusCode: 201 };
+    },
+};
+const originalModuleLoad = Module._load;
+Module._load = function loadWithFakeWebPush(request, parent, isMain) {
+    if (request === 'web-push') return webPush;
+    return originalModuleLoad.call(this, request, parent, isMain);
+};
+const createApp = require('../src/app');
+Module._load = originalModuleLoad;
+const { getVapidKeys, normalizePushSubscription } = require('../src/admin/push');
+
+test('push subscriptions require valid Android FCM endpoints and P-256 keys', () => {
+    const previousKey = process.env.ADMIN_TOTP_ENCRYPTION_KEY;
+    process.env.ADMIN_TOTP_ENCRYPTION_KEY = 'test-totp-encryption-key-with-at-least-32-bytes';
+    try {
+        const keys = getVapidKeys();
+        assert.deepEqual(getVapidKeys(), keys);
+        assert.equal(Buffer.from(keys.publicKey, 'base64url').length, 65);
+
+        const ecdh = crypto.createECDH('prime256v1');
+        ecdh.generateKeys();
+        const subscription = {
+            endpoint: 'https://fcm.googleapis.com/fcm/send/test-endpoint',
+            keys: {
+                p256dh: ecdh.getPublicKey('base64url'),
+                auth: Buffer.alloc(16, 2).toString('base64url'),
+            },
+        };
+        assert.deepEqual(normalizePushSubscription(subscription).endpoint, subscription.endpoint);
+        assert.throws(
+            () => normalizePushSubscription({ ...subscription, endpoint: 'https://example.test/push' }),
+            (error) => error.status === 400,
+        );
+        assert.throws(
+            () => normalizePushSubscription({
+                ...subscription,
+                keys: { ...subscription.keys, p256dh: Buffer.alloc(65, 1).toString('base64url') },
+            }),
+            (error) => error.status === 400,
+        );
+    } finally {
+        if (previousKey === undefined) delete process.env.ADMIN_TOTP_ENCRYPTION_KEY;
+        else process.env.ADMIN_TOTP_ENCRYPTION_KEY = previousKey;
+    }
+});
+
+test('Super Admin push approval uses one-time challenge capabilities and creates a single-use session', async (t) => {
+    const envKeys = [
+        'ADMIN_ORIGIN',
+        'ADMIN_SUPER_ADMIN_EMAIL',
+        'ADMIN_TOTP_ENCRYPTION_KEY',
+        'DATABASE_SSL',
+        'DATABASE_URL',
+        'JWT_SECRET',
+    ];
+    const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
+    const previousMethods = {
+        connect: Pool.prototype.connect,
+        end: Pool.prototype.end,
+        query: Pool.prototype.query,
+        sendNotification: webPush.sendNotification,
+    };
+    const adminId = 'c0a80101-0000-4000-8000-000000000001';
+    const account = {
+        id: adminId,
+        auth_version: 4,
+        email: 'owner@example.test',
+        role: 'super_admin',
+        active: true,
+    };
+    const subscription = {
+        endpoint: 'https://fcm.googleapis.com/fcm/send/test-endpoint',
+        expirationTime: null,
+        keys: {
+            p256dh: Buffer.alloc(65, 1).toString('base64url'),
+            auth: Buffer.alloc(16, 2).toString('base64url'),
+        },
+    };
+    const deliveredPayloads = [];
+    const auditEvents = [];
+    let challenge = null;
+
+    process.env.ADMIN_ORIGIN = 'http://localhost:3001';
+    process.env.ADMIN_SUPER_ADMIN_EMAIL = account.email;
+    process.env.ADMIN_TOTP_ENCRYPTION_KEY = 'test-totp-encryption-key-with-at-least-32-bytes';
+    process.env.DATABASE_SSL = 'false';
+    process.env.DATABASE_URL = 'postgresql://test:test@localhost/admin';
+    process.env.JWT_SECRET = 'test-secret-with-more-than-thirty-two-bytes';
+    const encryptedSubscription = encryptAdminSecret(JSON.stringify(subscription));
+
+    async function fakeQuery(query, params = []) {
+        const sql = query.replace(/\s+/g, ' ').trim().toLowerCase();
+        if (['begin', 'commit', 'rollback'].includes(sql)) return { rows: [] };
+        if (sql.startsWith('select id, auth_version from admin_users')) {
+            return { rows: params[0] === account.email ? [{ id: adminId, auth_version: account.auth_version }] : [] };
+        }
+        if (sql.startsWith('select id, subscription_encrypted from admin_push_subscriptions')) {
+            return { rows: params[0] === adminId ? [{ id: 'device-1', subscription_encrypted: encryptedSubscription }] : [] };
+        }
+        if (sql.startsWith('delete from admin_push_login_challenges')) return { rows: [] };
+        if (sql.startsWith('insert into admin_push_login_challenges')) {
+            challenge = {
+                id: params[0],
+                user_id: params[1],
+                auth_version: params[2],
+                approval_token_hash: params[3],
+                polling_token_hash: params[4],
+                status: 'pending',
+                consumed_at: false,
+            };
+            return { rows: [] };
+        }
+        if (sql.startsWith('select id, user_id from admin_push_login_challenges')) {
+            return {
+                rows: challenge
+                    && challenge.id === params[0]
+                    && challenge.approval_token_hash === params[1]
+                    && challenge.status === 'pending'
+                    && !challenge.consumed_at
+                    ? [{ id: challenge.id, user_id: challenge.user_id }]
+                    : [],
+            };
+        }
+        if (sql.startsWith('update admin_push_login_challenges set status = $1')) {
+            if (challenge && challenge.id === params[1]) challenge.status = params[0];
+            return { rows: [] };
+        }
+        if (sql.startsWith('select challenges.user_id, challenges.auth_version, challenges.status')) {
+            return {
+                rows: challenge
+                    && challenge.id === params[0]
+                    && challenge.polling_token_hash === params[1]
+                    && !challenge.consumed_at
+                    ? [{
+                        user_id: account.id,
+                        auth_version: challenge.auth_version,
+                        status: challenge.status,
+                        email: account.email,
+                        role: account.role,
+                        active: account.active,
+                        current_auth_version: account.auth_version,
+                    }]
+                    : [],
+            };
+        }
+        if (sql.startsWith('update admin_push_login_challenges set consumed_at = now()')) {
+            if (challenge && challenge.id === params[0]) challenge.consumed_at = true;
+            return { rows: [] };
+        }
+        if (sql.startsWith('insert into security_logs')) {
+            auditEvents.push(params[1]);
+            return { rows: [] };
+        }
+        throw new Error(`Unexpected test SQL: ${sql}`);
+    }
+
+    Pool.prototype.query = fakeQuery;
+    Pool.prototype.connect = async () => ({ query: fakeQuery, release() {} });
+    Pool.prototype.end = async () => {};
+    webPush.sendNotification = async (_subscription, payload) => {
+        deliveredPayloads.push(JSON.parse(payload));
+        return { statusCode: 201 };
+    };
+    const server = createApp().listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    t.after(async () => {
+        await new Promise((resolve, reject) => {
+            server.close((error) => error ? reject(error) : resolve());
+            server.closeAllConnections();
+        });
+        await closePool();
+        Pool.prototype.connect = previousMethods.connect;
+        Pool.prototype.end = previousMethods.end;
+        Pool.prototype.query = previousMethods.query;
+        webPush.sendNotification = previousMethods.sendNotification;
+        for (const [key, value] of Object.entries(previousEnv)) {
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+        }
+    });
+
+    const baseUrl = `http://127.0.0.1:${server.address().port}/api/admin`;
+    const request = (path, body = {}) => fetch(`${baseUrl}${path}`, {
+        method: 'POST',
+        headers: {
+            Origin: process.env.ADMIN_ORIGIN,
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+    });
+
+    const requested = await request('/auth/super-admin/push/request', { email: 'attacker@example.test' });
+    assert.equal(requested.status, 200);
+    const challengeResponse = await requested.json();
+    assert.equal(challengeResponse.mode, 'push');
+    assert.equal(deliveredPayloads.length, 1);
+    assert.equal(deliveredPayloads[0].type, 'super-admin-login');
+    assert.equal(Object.hasOwn(deliveredPayloads[0], 'email'), false);
+
+    const badPollingToken = await request('/auth/super-admin/push/status', {
+        challengeId: challengeResponse.challengeId,
+        pollingToken: 'invalid',
+    });
+    assert.deepEqual(await badPollingToken.json(), { status: 'expired' });
+
+    const approved = await request('/auth/super-admin/push/decision', {
+        challengeId: challengeResponse.challengeId,
+        approvalToken: deliveredPayloads[0].approvalToken,
+        approved: true,
+    });
+    assert.deepEqual(await approved.json(), { status: 'approved' });
+
+    const status = await request('/auth/super-admin/push/status', challengeResponse);
+    assert.deepEqual(await status.json(), { status: 'approved' });
+    const cookie = status.headers.get('set-cookie').split(';', 1)[0];
+    const claims = jwt.verify(cookie.slice(`${COOKIE_NAME}=`.length), process.env.JWT_SECRET);
+    assert.equal(claims.sub, adminId);
+    assert.equal(claims.ver, account.auth_version);
+    assert.equal(claims.mfa, true);
+
+    const replay = await request('/auth/super-admin/push/status', challengeResponse);
+    assert.deepEqual(await replay.json(), { status: 'expired' });
+    assert.deepEqual(auditEvents, ['auth.super_admin_push_approved', 'auth.super_admin_push_login_succeeded']);
+});

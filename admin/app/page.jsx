@@ -394,11 +394,54 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
     const [codeRequested, setCodeRequested] = useState(false);
     const [code, setCode] = useState('');
     const [superAdminStep, setSuperAdminStep] = useState('request');
+    const [pushChallenge, setPushChallenge] = useState(null);
     const [authenticatorCode, setAuthenticatorCode] = useState('');
     const [recoveryCode, setRecoveryCode] = useState('');
     const [useRecoveryCode, setUseRecoveryCode] = useState(false);
     const [message, setMessage] = useState('');
     const [submitting, setSubmitting] = useState(false);
+
+    useEffect(() => {
+        if (!pushChallenge) return undefined;
+
+        let active = true;
+        let timer;
+        async function pollApproval() {
+            try {
+                const result = await apiRequest('/auth/super-admin/push/status', {
+                    method: 'POST',
+                    body: JSON.stringify(pushChallenge),
+                });
+                if (!active) return;
+                if (result.status === 'approved') {
+                    setPushChallenge(null);
+                    setSuperAdminStep('request');
+                    await onAuthenticated();
+                    return;
+                }
+                if (result.status === 'rejected' || result.status === 'expired') {
+                    setPushChallenge(null);
+                    setSuperAdminStep('request');
+                    setMessage(result.status === 'rejected'
+                        ? 'The phone rejected this sign-in request.'
+                        : 'The phone approval request expired. Try again.');
+                    return;
+                }
+                timer = setTimeout(pollApproval, 2500);
+            } catch (requestError) {
+                if (!active) return;
+                setPushChallenge(null);
+                setSuperAdminStep('request');
+                setError(requestError.message);
+            }
+        }
+
+        pollApproval();
+        return () => {
+            active = false;
+            clearTimeout(timer);
+        };
+    }, [onAuthenticated, pushChallenge, setError]);
 
     async function requestCode() {
         setSubmitting(true);
@@ -456,17 +499,59 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
         }
     }
 
+    async function startSuperAdminSignIn() {
+        setSubmitting(true);
+        setError('');
+        setMessage('');
+        try {
+            const result = await apiRequest('/auth/super-admin/push/request', {
+                method: 'POST',
+                body: JSON.stringify({}),
+            });
+            if (result.mode === 'push') {
+                setPushChallenge({
+                    challengeId: result.challengeId,
+                    pollingToken: result.pollingToken,
+                });
+                setSuperAdminStep('push');
+                setMessage('A sign-in approval request was sent to your registered Android phone.');
+            } else {
+                const codeResult = await apiRequest('/auth/super-admin/request-code', {
+                    method: 'POST',
+                    body: JSON.stringify({}),
+                });
+                setSuperAdminStep('email-code');
+                setMessage(codeResult.message);
+            }
+        } catch (requestError) {
+            setSuperAdminStep('push-unavailable');
+            setMessage('Phone approval could not be started. Use a saved recovery code or try again.');
+            setError(requestError.message);
+        } finally {
+            setSubmitting(false);
+        }
+    }
+
     async function submit(event) {
         event.preventDefault();
         if (method === 'authenticator') {
             if (superAdminStep === 'request') {
-                await requestSuperAdminCode();
+                await startSuperAdminSignIn();
                 return;
             }
 
             setSubmitting(true);
             setError('');
             try {
+                if (superAdminStep === 'push-recovery' || superAdminStep === 'push-unavailable') {
+                    await apiRequest('/auth/super-admin/push/recovery', {
+                        method: 'POST',
+                        body: JSON.stringify({ recoveryCode }),
+                    });
+                    setPushChallenge(null);
+                    await onAuthenticated();
+                    return;
+                }
                 if (superAdminStep === 'email-code') {
                     const result = await apiRequest('/auth/super-admin/verify-email-code', {
                         method: 'POST',
@@ -525,6 +610,7 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
     }
 
     function switchMethod(nextMethod) {
+        setPushChallenge(null);
         setMethod(nextMethod);
         setCodeRequested(false);
         setSuperAdminStep('request');
@@ -547,10 +633,16 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
                     {method === 'email'
                         ? 'Team members can sign in with a one-time email code.'
                         : superAdminStep === 'request'
-                            ? 'Super Admin sign-in requires email verification first, followed by an authenticator app code.'
+                            ? 'Super Admin sign-in uses a registered Android approval. First-time setup uses an email code and authenticator.'
                             : superAdminStep === 'email-code'
                                 ? 'Step 1 of 2: Enter the email code sent to the protected Super Admin account.'
-                                : 'Step 2 of 2: Email verified. Now enter a code from the authenticator app.'}
+                                : superAdminStep === 'authenticator'
+                                    ? 'Step 2 of 2: Email verified. Now enter a code from the authenticator app.'
+                                    : superAdminStep === 'push-recovery'
+                                        ? 'Use one saved, single-use recovery code only if your registered phone is unavailable.'
+                                            : superAdminStep === 'push-unavailable'
+                                                ? 'Phone approval is unavailable. Use a saved, single-use recovery code or try again.'
+                                        : 'Approve this sign-in request on a registered Android phone.'}
                 </p>
                 {(message || notice) && <div className="form-message success" role="status">{message || notice}</div>}
                 {error && <div className="form-message error" role="alert">{error}</div>}
@@ -584,6 +676,27 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
                             </button>
                         </>
                     )}
+                    {method === 'authenticator' && superAdminStep === 'push' && (
+                        <div className="form-message success" role="status">
+                            Waiting for approval on your registered Android phone. This request expires in two minutes.
+                        </div>
+                    )}
+                    {method === 'authenticator'
+                        && ['push-recovery', 'push-unavailable'].includes(superAdminStep) && (
+                            <>
+                                <label htmlFor="super-admin-push-recovery">One-time recovery code</label>
+                                <input
+                                    id="super-admin-push-recovery"
+                                    type="text"
+                                    autoComplete="off"
+                                    value={recoveryCode}
+                                    onChange={(event) => setRecoveryCode(event.target.value.trim())}
+                                    required
+                                    maxLength={24}
+                                    disabled={submitting}
+                                />
+                            </>
+                        )}
                     {method === 'email' && codeRequested && (
                         <>
                             <label htmlFor="sign-in-code">Six-digit email code</label>
@@ -607,7 +720,7 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
                     )}
                     {method === 'authenticator' && superAdminStep === 'request' && (
                         <button className="button-primary" type="submit" disabled={submitting}>
-                            {submitting ? 'Sending code…' : 'Email me a Super Admin code'} <span aria-hidden="true">→</span>
+                            {submitting ? 'Checking secure sign-in…' : 'Continue as Super Admin'} <span aria-hidden="true">→</span>
                         </button>
                     )}
                     {method === 'authenticator' && superAdminStep === 'email-code' && (
@@ -618,6 +731,12 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
                     {method === 'authenticator' && superAdminStep === 'authenticator' && (
                         <button className="button-primary" type="submit" disabled={submitting || (useRecoveryCode ? !recoveryCode : authenticatorCode.length !== 6)}>
                             {submitting ? 'Verifying…' : 'Sign in securely'} <span aria-hidden="true">→</span>
+                        </button>
+                    )}
+                    {method === 'authenticator'
+                        && ['push-recovery', 'push-unavailable'].includes(superAdminStep) && (
+                        <button className="button-primary" type="submit" disabled={submitting || recoveryCode.length !== 24}>
+                            {submitting ? 'Verifying…' : 'Use recovery code'} <span aria-hidden="true">→</span>
                         </button>
                     )}
                     {method === 'email' && (
@@ -635,6 +754,41 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
                         </div>
                     )}
                 </form>
+                {method === 'authenticator' && superAdminStep === 'push' && (
+                    <div className="login-code-actions">
+                        <button
+                            className="login-text-button"
+                            type="button"
+                            onClick={() => {
+                                setPushChallenge(null);
+                                setSuperAdminStep('push-recovery');
+                                setRecoveryCode('');
+                                setMessage('');
+                                setError('');
+                            }}
+                            disabled={submitting}
+                        >
+                            Use a recovery code
+                        </button>
+                        <button className="login-text-button" type="button" onClick={startSuperAdminSignIn} disabled={submitting}>
+                            Send approval again
+                        </button>
+                    </div>
+                )}
+                {method === 'authenticator' && superAdminStep === 'push-recovery' && (
+                    <div className="login-code-actions">
+                        <button className="login-text-button" type="button" onClick={() => { setSuperAdminStep('request'); setRecoveryCode(''); setError(''); }} disabled={submitting}>
+                            Back to phone approval
+                        </button>
+                    </div>
+                )}
+                {method === 'authenticator' && superAdminStep === 'push-unavailable' && (
+                    <div className="login-code-actions">
+                        <button className="login-text-button" type="button" onClick={startSuperAdminSignIn} disabled={submitting}>
+                            Try phone approval again
+                        </button>
+                    </div>
+                )}
                 <div className="login-code-actions">
                     <button
                         className="login-text-button"
@@ -2729,7 +2883,141 @@ function AccountSettings({ user, onAccountUpdated, setError, setNotice }) {
                     </form>
                 </section>
             </div>
+            {user.role === 'super_admin' && (
+                <SuperAdminPushSettings setError={setError} setNotice={setNotice} />
+            )}
         </>
+    );
+}
+
+function SuperAdminPushSettings({ setError, setNotice }) {
+    const [deviceCount, setDeviceCount] = useState(null);
+    const [recoveryCodes, setRecoveryCodes] = useState(null);
+    const [busy, setBusy] = useState(false);
+
+    const refreshDevices = useCallback(async () => {
+        const result = await apiRequest('/auth/super-admin/push/devices');
+        setDeviceCount(result.count);
+    }, []);
+
+    useEffect(() => {
+        refreshDevices().catch((requestError) => setError(requestError.message));
+    }, [refreshDevices, setError]);
+
+    async function registerPhone() {
+        setBusy(true);
+        setError('');
+        setNotice('');
+        try {
+            if (!('serviceWorker' in navigator)
+                || !('PushManager' in window)
+                || !('Notification' in window)) {
+                throw new Error('This browser does not support Android push approval. Use Chrome on Android.');
+            }
+
+            const permission = await Notification.requestPermission();
+            if (permission !== 'granted') {
+                throw new Error('Allow notifications in Chrome to register this phone.');
+            }
+
+            const { publicKey } = await apiRequest('/auth/super-admin/push/public-key');
+            const basePath = window.location.pathname === '/admin'
+                || window.location.pathname.startsWith('/admin/')
+                ? '/admin'
+                : '';
+            const registration = await navigator.serviceWorker.register(
+                `${basePath}/admin-push-sw.js`,
+                { scope: `${basePath}/` },
+            );
+            if (!registration.active) {
+                const installingWorker = registration.installing || registration.waiting;
+                if (!installingWorker) {
+                    throw new Error('The Admin notification worker could not start. Reload the page and try again.');
+                }
+                await new Promise((resolve, reject) => {
+                    const handleStateChange = () => {
+                        if (registration.active) {
+                            installingWorker.removeEventListener('statechange', handleStateChange);
+                            resolve();
+                        } else if (installingWorker.state === 'redundant') {
+                            installingWorker.removeEventListener('statechange', handleStateChange);
+                            reject(new Error('The Admin notification worker failed to install. Reload the page and try again.'));
+                        }
+                    };
+                    installingWorker.addEventListener('statechange', handleStateChange);
+                    handleStateChange();
+                });
+            }
+            let subscription = await registration.pushManager.getSubscription();
+            if (!subscription) {
+                const padding = '='.repeat((4 - (publicKey.length % 4)) % 4);
+                const bytes = window.atob(publicKey.replace(/-/g, '+').replace(/_/g, '/') + padding);
+                const applicationServerKey = Uint8Array.from(bytes, (character) => character.charCodeAt(0));
+                subscription = await registration.pushManager.subscribe({
+                    userVisibleOnly: true,
+                    applicationServerKey,
+                });
+            }
+
+            const result = await apiRequest('/auth/super-admin/push/devices', {
+                method: 'POST',
+                body: JSON.stringify({ subscription: subscription.toJSON() }),
+            });
+            setDeviceCount(result.count);
+            setNotice('This phone is registered. Future Super Admin sign-ins will ask for phone approval.');
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function generateRecoveryCodes() {
+        setBusy(true);
+        setError('');
+        setNotice('');
+        try {
+            const result = await apiRequest('/auth/totp/recovery-codes', { method: 'POST', body: '{}' });
+            setRecoveryCodes(result.recoveryCodes);
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    return (
+        <section className="card account-card push-security-card">
+            <div className="card-heading">
+                <div><span className="card-eyebrow">SUPER ADMIN MOBILE APPROVAL</span><h2>Trusted phones</h2></div>
+                <span className="mini-arrow" aria-hidden="true">⌁</span>
+            </div>
+            <p className="bilingual-help">
+                {deviceCount === null
+                    ? 'Checking registered phones…'
+                    : deviceCount === 0
+                        ? 'No phone is registered yet. Add your Android phone; the existing email-code and authenticator flow remains available until then.'
+                        : `${deviceCount} trusted phone${deviceCount === 1 ? '' : 's'} registered. Future Super Admin sign-ins require approval from one of them.`}
+            </p>
+            <div className="page-block-actions">
+                <button className="button-primary" type="button" onClick={registerPhone} disabled={busy || deviceCount === null}>
+                    {busy ? 'Working…' : 'Register this phone'} <span aria-hidden="true">→</span>
+                </button>
+                <button className="text-action" type="button" onClick={generateRecoveryCodes} disabled={busy}>
+                    Replace emergency recovery codes
+                </button>
+            </div>
+            {recoveryCodes && (
+                <div className="mfa-recovery-panel">
+                    <h3>Save these recovery codes</h3>
+                    <p>Each code works once if your trusted phones are unavailable. Replacing codes invalidates all previous codes. Store these offline.</p>
+                    <ul className="mfa-recovery-codes">
+                        {recoveryCodes.map((code) => <li key={code}><code>{code}</code></li>)}
+                    </ul>
+                    <button className="text-action" type="button" onClick={() => setRecoveryCodes(null)}>Hide codes</button>
+                </div>
+            )}
+        </section>
     );
 }
 
