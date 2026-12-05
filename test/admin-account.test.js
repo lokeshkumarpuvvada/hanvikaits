@@ -151,6 +151,13 @@ test('authenticated admins can securely update their password and verified email
         if (sql.startsWith('update page_client_login_links set consumed_at = now()')) return { rows: [] };
         if (sql.startsWith('update admin_login_otps set consumed_at = now()')) return { rows: [] };
         if (sql.startsWith('update admin_login_links set consumed_at = now()')) return { rows: [] };
+        if (sql.startsWith('update admin_users set auth_version = auth_version + 1')) {
+            if (account.active && account.id === params[0] && account.auth_version === params[1]) {
+                account.auth_version += 1;
+                return { rows: [{ id: account.id }] };
+            }
+            return { rows: [] };
+        }
         if (sql.startsWith('insert into security_logs')) {
             const event = params[1] || sql.match(/values \(\$1, '([^']+)'/)?.[1];
             auditEvents.push({ event, details: params[2] || '{}' });
@@ -276,7 +283,19 @@ test('authenticated admins can securely update their password and verified email
         user: { id: adminId, email: account.email, role: 'admin' },
     });
     const passwordLoginCookie = passwordLogin.headers.get('set-cookie').split(';', 1)[0];
-    assert.equal(jwt.verify(passwordLoginCookie.slice(`${COOKIE_NAME}=`.length), process.env.JWT_SECRET).ver, 2);
+    const passwordLoginToken = passwordLoginCookie.slice(`${COOKIE_NAME}=`.length);
+    assert.equal(jwt.verify(passwordLoginToken, process.env.JWT_SECRET).ver, 2);
+    const logoutResponse = await request('/auth/logout', {}, passwordLoginToken);
+    assert.equal(logoutResponse.status, 204);
+    assert.match(logoutResponse.headers.get('set-cookie'), /Expires=Thu, 01 Jan 1970/i);
+    assert.equal(account.auth_version, 3);
+    const loggedOutSession = await fetch(`${baseUrl}/auth/me`, {
+        headers: {
+            Origin: process.env.ADMIN_ORIGIN,
+            Cookie: passwordLoginCookie,
+        },
+    });
+    assert.equal(loggedOutSession.status, 401);
     assert.deepEqual(auditEvents.map((entry) => entry.event), [
         'auth.password_changed',
         'user.email_change_requested',

@@ -23,10 +23,12 @@ test('team account deletion is audited and Super Admin accounts cannot be change
     const actorId = 'c0a80101-0000-4000-8000-000000000001';
     const regularId = 'c0a80101-0000-4000-8000-000000000002';
     const secondSuperAdminId = 'c0a80101-0000-4000-8000-000000000003';
+    const sessionTestId = 'c0a80101-0000-4000-8000-000000000004';
     const users = new Map([
         [actorId, { id: actorId, email: 'owner@example.test', role: 'super_admin', active: true, auth_version: 0, email_verified_at: new Date(0), password_set: true, totp_enabled_at: new Date(0) }],
         [regularId, { id: regularId, email: 'member@example.test', role: 'editor', active: true, auth_version: 0, email_verified_at: new Date(0) }],
         [secondSuperAdminId, { id: secondSuperAdminId, email: 'admin@example.test', role: 'super_admin', active: true, auth_version: 0, email_verified_at: new Date(0) }],
+        [sessionTestId, { id: sessionTestId, email: 'session-test@example.test', role: 'editor', active: true, auth_version: 0, email_verified_at: new Date(0) }],
     ]);
     const auditEvents = [];
 
@@ -56,6 +58,9 @@ test('team account deletion is audited and Super Admin accounts cannot be change
         if (sql.startsWith('select name from admin_roles where name = $1')) {
             return { rows: [{ name: params[0] }] };
         }
+        if (sql.startsWith('select permissions from admin_roles where name = $1')) {
+            return { rows: [{ permissions: [] }] };
+        }
         if (sql.startsWith('select id, email, role, active from admin_users where id = $1 for update')) {
             const user = users.get(params[0]);
             return { rows: user ? [{ ...user }] : [] };
@@ -64,6 +69,16 @@ test('team account deletion is audited and Super Admin accounts cannot be change
             const user = users.get(params[0]);
             return { rows: user ? [{ ...user }] : [] };
         }
+        if (sql.startsWith('update admin_users set role = $1, active = $2')) {
+            const [role, active, id] = params;
+            const user = users.get(id);
+            if (!user) return { rows: [] };
+            if (user.role !== role || user.active !== active) user.auth_version += 1;
+            user.role = role;
+            user.active = active;
+            return { rows: [{ ...user, created_at: new Date(0) }] };
+        }
+        if (sql.startsWith('update page_clients set active = case when $2 then active else false end')) return { rows: [] };
         if (sql.startsWith('update page_client_login_otps set consumed_at = now()')) return { rows: [] };
         if (sql.startsWith('update page_client_login_links set consumed_at = now()')) return { rows: [] };
         if (sql.startsWith('update page_clients set active = false, admin_user_id = null')) return { rows: [] };
@@ -158,4 +173,31 @@ test('team account deletion is audited and Super Admin accounts cannot be change
     const selfRemoval = await request(actorId);
     assert.equal(selfRemoval.status, 400);
     assert.equal(users.has(actorId), true);
+
+    const sessionToken = jwt.sign({ sub: sessionTestId, ver: 0 }, process.env.JWT_SECRET, {
+        algorithm: 'HS256',
+        expiresIn: '2h',
+        issuer: 'hanvika-admin',
+    });
+    const adminBaseUrl = baseUrl.replace('/users', '');
+    const sessionBeforeDisable = await fetch(`${adminBaseUrl}/auth/me`, {
+        headers: {
+            Origin: process.env.ADMIN_ORIGIN,
+            Cookie: `${COOKIE_NAME}=${sessionToken}`,
+        },
+    });
+    assert.equal(sessionBeforeDisable.status, 200);
+
+    const disabled = await request(sessionTestId, 'PATCH', { active: false });
+    assert.equal(disabled.status, 200);
+    const reactivated = await request(sessionTestId, 'PATCH', { active: true });
+    assert.equal(reactivated.status, 200);
+    assert.equal(users.get(sessionTestId).auth_version, 2);
+    const staleSessionAfterReactivation = await fetch(`${adminBaseUrl}/auth/me`, {
+        headers: {
+            Origin: process.env.ADMIN_ORIGIN,
+            Cookie: `${COOKIE_NAME}=${sessionToken}`,
+        },
+    });
+    assert.equal(staleSessionAfterReactivation.status, 401);
 });

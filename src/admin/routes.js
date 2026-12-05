@@ -90,6 +90,7 @@ const {
     decryptTotpSecret,
     encryptTotpSecret,
     verifyPassword,
+    verifyToken,
     verifyTotpCode,
     setAuthCookie,
 } = require('./security');
@@ -1542,10 +1543,30 @@ router.post('/auth/verify-code', otpVerifyLimiter, asyncHandler(async (req, res)
     });
 }));
 
-router.post('/auth/logout', (req, res) => {
+router.post('/auth/logout', asyncHandler(async (req, res) => {
+    const token = req.cookies && req.cookies[COOKIE_NAME];
+    if (token) {
+        let payload;
+        try {
+            payload = verifyToken(token);
+        } catch (error) {
+            if (!['JsonWebTokenError', 'NotBeforeError', 'TokenExpiredError'].includes(error.name)) {
+                throw error;
+            }
+        }
+        if (payload) {
+            const authVersion = Number.isSafeInteger(payload.ver) ? payload.ver : 0;
+            await getPool().query(
+                `UPDATE admin_users
+                 SET auth_version = auth_version + 1, updated_at = NOW()
+                 WHERE id = $1 AND active = TRUE AND auth_version = $2`,
+                [payload.sub, authVersion],
+            );
+        }
+    }
     clearAuthCookie(res);
-    res.status(204).end();
-});
+    return res.status(204).end();
+}));
 
 router.get('/auth/me', (req, res, next) => {
     if (!req.cookies || (!req.cookies[COOKIE_NAME] && !req.cookies[PAGE_CLIENT_COOKIE_NAME])) {
@@ -3060,9 +3081,14 @@ router.patch('/users/:id', authenticate, requirePermissions('users.manage'), asy
         }
         const result = await client.query(
             `UPDATE admin_users
-             SET role = $1, active = $2, updated_at = NOW()
+             SET role = $1, active = $2,
+                 auth_version = auth_version + CASE
+                     WHEN role IS DISTINCT FROM $1 OR active IS DISTINCT FROM $2 THEN 1
+                     ELSE 0
+                 END,
+                 updated_at = NOW()
              WHERE id = $3
-             RETURNING id, email, role, active, email_verified_at, created_at`,
+             RETURNING id, email, role, active, auth_version, email_verified_at, created_at`,
             [nextRole, nextActive, req.params.id],
         );
         await client.query(
