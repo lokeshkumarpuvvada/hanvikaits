@@ -8,7 +8,8 @@ self.addEventListener('push', (event) => {
 
     if (payload.type !== 'super-admin-login'
         || typeof payload.challengeId !== 'string'
-        || typeof payload.approvalToken !== 'string') {
+        || typeof payload.approvalToken !== 'string'
+        || typeof payload.deviceId !== 'string') {
         return;
     }
 
@@ -23,6 +24,7 @@ self.addEventListener('push', (event) => {
         data: {
             challengeId: payload.challengeId,
             approvalToken: payload.approvalToken,
+            deviceId: payload.deviceId,
         },
     }));
 });
@@ -45,6 +47,7 @@ self.addEventListener('notificationclick', (event) => {
                 body: JSON.stringify({
                     challengeId: data.challengeId,
                     approvalToken: data.approvalToken,
+                    deviceId: data.deviceId,
                     approved: event.action === 'approve',
                 }),
             });

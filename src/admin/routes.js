@@ -612,10 +612,16 @@ router.get('/auth/super-admin/push/public-key', authenticate, (req, res, next) =
 router.get('/auth/super-admin/push/devices', authenticate, asyncHandler(async (req, res) => {
     if (!requireCompleteSuperAdmin(req, res)) return;
     const result = await getPool().query(
-        'SELECT COUNT(*)::integer AS count FROM admin_push_subscriptions WHERE user_id = $1',
+        `SELECT id, created_at AS "createdAt", updated_at AS "registeredAt",
+                registered_ip AS "registeredIp", registered_user_agent AS "registeredUserAgent",
+                last_approved_at AS "lastApprovedAt", last_approved_ip AS "lastApprovedIp",
+                last_approved_user_agent AS "lastApprovedUserAgent"
+         FROM admin_push_subscriptions
+         WHERE user_id = $1
+         ORDER BY updated_at DESC, created_at DESC`,
         [req.adminUser.id],
     );
-    return res.json({ count: result.rows[0].count });
+    return res.json({ devices: result.rows });
 }));
 
 router.post('/auth/super-admin/push/devices', authenticate, asyncHandler(async (req, res) => {
@@ -648,16 +654,21 @@ router.post('/auth/super-admin/push/devices', authenticate, asyncHandler(async (
 
         await client.query(
             `INSERT INTO admin_push_subscriptions
-                (id, user_id, endpoint_hash, subscription_encrypted)
-             VALUES ($1, $2, $3, $4)
+                (id, user_id, endpoint_hash, subscription_encrypted,
+                    registered_ip, registered_user_agent)
+                VALUES ($1, $2, $3, $4, $5, $6)
              ON CONFLICT (user_id, endpoint_hash)
              DO UPDATE SET subscription_encrypted = EXCLUDED.subscription_encrypted,
+                           registered_ip = EXCLUDED.registered_ip,
+                           registered_user_agent = EXCLUDED.registered_user_agent,
                            updated_at = NOW()`,
             [
                 crypto.randomUUID(),
                 req.adminUser.id,
                 endpointHash,
                 encryptAdminSecret(JSON.stringify(subscription)),
+                req.ip || null,
+                (req.get('user-agent') || '').slice(0, 512) || null,
             ],
         );
         await writeAuditLog(client, req.adminUser.id, 'auth.super_admin_push_device_registered');
@@ -675,6 +686,55 @@ router.post('/auth/super-admin/push/devices', authenticate, asyncHandler(async (
         return res.status(409).json({ error: 'The maximum number of trusted phones is already registered.' });
     }
     return res.status(201).json({ count: result.count });
+}));
+
+router.delete('/auth/super-admin/push/devices/:deviceId', authenticate, asyncHandler(async (req, res) => {
+    if (!requireCompleteSuperAdmin(req, res)) return;
+    if (!isUuid(req.params.deviceId)) {
+        return res.status(400).json({ error: 'Trusted phone ID is invalid.' });
+    }
+
+    const result = await withTransaction(getPool(), async (client) => {
+        const account = await client.query(
+            `SELECT id
+             FROM admin_users
+             WHERE id = $1 AND role = 'super_admin' AND active = TRUE
+             FOR UPDATE`,
+            [req.adminUser.id],
+        );
+        if (!account.rows[0]) return { status: 403 };
+
+        const devices = await client.query(
+            `SELECT id
+             FROM admin_push_subscriptions
+             WHERE user_id = $1
+             ORDER BY created_at
+             FOR UPDATE`,
+            [req.adminUser.id],
+        );
+        if (!devices.rows.some((device) => device.id === req.params.deviceId)) {
+            return { status: 404 };
+        }
+        if (devices.rows.length <= 1) return { status: 409 };
+
+        await client.query(
+            'DELETE FROM admin_push_subscriptions WHERE id = $1 AND user_id = $2',
+            [req.params.deviceId, req.adminUser.id],
+        );
+        await writeAuditLog(client, req.adminUser.id, 'auth.super_admin_push_device_removed');
+        return { status: 200, count: devices.rows.length - 1 };
+    });
+
+    if (result.status === 403) {
+        return res.status(403).json({ error: 'A verified Super Admin session is required.' });
+    }
+    if (result.status === 404) {
+        return res.status(404).json({ error: 'Trusted phone not found.' });
+    }
+    if (result.status === 409) {
+        return res.status(409).json({ error: 'Register another trusted phone before removing the last one.' });
+    }
+    return res.json({ count: result.count });
 }));
 
 router.post('/auth/super-admin/push/request', pushRequestLimiter, asyncHandler(async (req, res) => {
@@ -729,6 +789,7 @@ router.post('/auth/super-admin/push/request', pushRequestLimiter, asyncHandler(a
                 type: 'super-admin-login',
                 challengeId,
                 approvalToken,
+                deviceId: row.id,
             });
             delivered += 1;
         } catch (error) {
@@ -766,8 +827,10 @@ router.post('/auth/super-admin/push/request', pushRequestLimiter, asyncHandler(a
 router.post('/auth/super-admin/push/decision', pushDecisionLimiter, asyncHandler(async (req, res) => {
     const challengeId = typeof req.body.challengeId === 'string' ? req.body.challengeId : '';
     const approvalToken = typeof req.body.approvalToken === 'string' ? req.body.approvalToken : '';
+    const deviceId = typeof req.body.deviceId === 'string' ? req.body.deviceId : '';
     const approved = req.body.approved === true;
     if (!isUuid(challengeId)
+        || !isUuid(deviceId)
         || !/^[A-Za-z0-9_-]{43}$/.test(approvalToken)
         || typeof req.body.approved !== 'boolean') {
         return res.json({ status: 'expired' });
@@ -784,6 +847,28 @@ router.post('/auth/super-admin/push/decision', pushDecisionLimiter, asyncHandler
             [challengeId, hashAdminPushToken('approval', challengeId, approvalToken)],
         );
         if (!challenge.rows[0]) return false;
+        const approvingDevice = await client.query(
+            `SELECT id
+             FROM admin_push_subscriptions
+             WHERE id = $1 AND user_id = $2
+             FOR UPDATE`,
+            [deviceId, challenge.rows[0].user_id],
+        );
+        if (!approvingDevice.rows[0]) return false;
+        if (approved) {
+            await client.query(
+                `UPDATE admin_push_subscriptions
+                 SET last_approved_at = NOW(), last_approved_ip = $3,
+                     last_approved_user_agent = $4
+                 WHERE id = $1 AND user_id = $2`,
+                [
+                    deviceId,
+                    challenge.rows[0].user_id,
+                    req.ip || null,
+                    (req.get('user-agent') || '').slice(0, 512) || null,
+                ],
+            );
+        }
         await client.query(
             `UPDATE admin_push_login_challenges
              SET status = $1, responded_at = NOW()
@@ -794,6 +879,7 @@ router.post('/auth/super-admin/push/decision', pushDecisionLimiter, asyncHandler
             client,
             challenge.rows[0].user_id,
             approved ? 'auth.super_admin_push_approved' : 'auth.super_admin_push_rejected',
+            { deviceId, ip: req.ip || null },
         );
         return true;
     });

@@ -636,6 +636,10 @@ storage and database-level protection for the configured Super Admin account.
 Migration `020-admin-totp-mfa.sql` adds encrypted authenticator storage and
 single-use recovery-code records. Migration `021-admin-push-approval.sql` adds
 encrypted trusted-device subscriptions and short-lived push login challenges.
+Migration `022-admin-push-device-metadata.sql` records the IP address and
+browser/device user agent used when each trusted phone is registered and when it
+approves a sign-in. Super Admins can remove phones, but at least one trusted
+phone must remain registered.
 
 ## Environment variables
 

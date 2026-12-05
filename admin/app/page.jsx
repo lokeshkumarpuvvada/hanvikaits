@@ -2891,13 +2891,14 @@ function AccountSettings({ user, onAccountUpdated, setError, setNotice }) {
 }
 
 function SuperAdminPushSettings({ setError, setNotice }) {
-    const [deviceCount, setDeviceCount] = useState(null);
+    const [devices, setDevices] = useState(null);
     const [recoveryCodes, setRecoveryCodes] = useState(null);
     const [busy, setBusy] = useState(false);
+    const deviceCount = devices === null ? null : devices.length;
 
     const refreshDevices = useCallback(async () => {
         const result = await apiRequest('/auth/super-admin/push/devices');
-        setDeviceCount(result.count);
+        setDevices(result.devices);
     }, []);
 
     useEffect(() => {
@@ -2959,12 +2960,33 @@ function SuperAdminPushSettings({ setError, setNotice }) {
                 });
             }
 
-            const result = await apiRequest('/auth/super-admin/push/devices', {
+            await apiRequest('/auth/super-admin/push/devices', {
                 method: 'POST',
                 body: JSON.stringify({ subscription: subscription.toJSON() }),
             });
-            setDeviceCount(result.count);
+            await refreshDevices();
             setNotice('This phone is registered. Future Super Admin sign-ins will ask for phone approval.');
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function removePhone(device) {
+        if (devices.length <= 1) {
+            setError('Register another trusted phone before removing the last one.');
+            return;
+        }
+        if (!window.confirm('Remove this trusted phone? It will no longer receive Super Admin sign-in approvals.')) return;
+
+        setBusy(true);
+        setError('');
+        setNotice('');
+        try {
+            await apiRequest(`/auth/super-admin/push/devices/${encodeURIComponent(device.id)}`, { method: 'DELETE' });
+            await refreshDevices();
+            setNotice('The trusted phone was removed.');
         } catch (requestError) {
             setError(requestError.message);
         } finally {
@@ -2999,6 +3021,44 @@ function SuperAdminPushSettings({ setError, setNotice }) {
                         ? 'No phone is registered yet. Add your Android phone; the existing email-code and authenticator flow remains available until then.'
                         : `${deviceCount} trusted phone${deviceCount === 1 ? '' : 's'} registered. Future Super Admin sign-ins require approval from one of them.`}
             </p>
+            {devices && devices.length > 0 && (
+                <div className="trusted-device-list">
+                    {devices.map((device) => (
+                        <article className="trusted-device" key={device.id}>
+                            <div className="trusted-device-details">
+                                <strong>{device.registeredUserAgent || 'Device details unavailable'}</strong>
+                                <span>Last registered: {new Date(device.registeredAt).toLocaleString()} · IP: {device.registeredIp || 'Unavailable'}</span>
+                                {device.lastApprovedAt ? (
+                                    <>
+                                        <span>Last approved sign-in: {new Date(device.lastApprovedAt).toLocaleString()}</span>
+                                        <span>Approval IP: {device.lastApprovedIp || 'Unavailable'}</span>
+                                        <span>Approval device: {device.lastApprovedUserAgent || 'Details unavailable'}</span>
+                                    </>
+                                ) : (
+                                    <span>No sign-in approved from this phone yet.</span>
+                                )}
+                            </div>
+                            <button
+                                className="text-action trusted-device-remove"
+                                type="button"
+                                onClick={() => removePhone(device)}
+                                disabled={busy || devices.length <= 1}
+                                title={devices.length <= 1
+                                    ? 'Register another trusted phone before removing the last one.'
+                                    : 'Remove this trusted phone.'}
+                            >
+                                Remove phone
+                            </button>
+                        </article>
+                    ))}
+                </div>
+            )}
+            {devices && devices.length === 1 && (
+                <p className="bilingual-help trusted-device-note">
+                    Keep at least one trusted phone registered. Add another phone before removing this one.
+                    {' '}తెలుగు: కనీసం ఒక నమ్మకమైన ఫోన్ తప్పనిసరిగా ఉండాలి. దీన్ని తొలగించే ముందు మరో ఫోన్‌ను జోడించండి.
+                </p>
+            )}
             <div className="page-block-actions">
                 <button className="button-primary" type="button" onClick={registerPhone} disabled={busy || deviceCount === null}>
                     {busy ? 'Working…' : 'Register this phone'} <span aria-hidden="true">→</span>

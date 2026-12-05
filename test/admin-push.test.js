@@ -75,6 +75,7 @@ test('Super Admin push approval uses one-time challenge capabilities and creates
         sendNotification: webPush.sendNotification,
     };
     const adminId = 'c0a80101-0000-4000-8000-000000000001';
+    const approvalDeviceId = 'c0a80101-0000-4000-8000-000000000002';
     const account = {
         id: adminId,
         auth_version: 4,
@@ -92,6 +93,7 @@ test('Super Admin push approval uses one-time challenge capabilities and creates
     };
     const deliveredPayloads = [];
     const auditEvents = [];
+    const approvedDeviceUpdates = [];
     let challenge = null;
 
     process.env.ADMIN_ORIGIN = 'http://localhost:3001';
@@ -109,7 +111,7 @@ test('Super Admin push approval uses one-time challenge capabilities and creates
             return { rows: params[0] === account.email ? [{ id: adminId, auth_version: account.auth_version }] : [] };
         }
         if (sql.startsWith('select id, subscription_encrypted from admin_push_subscriptions')) {
-            return { rows: params[0] === adminId ? [{ id: 'device-1', subscription_encrypted: encryptedSubscription }] : [] };
+            return { rows: params[0] === adminId ? [{ id: approvalDeviceId, subscription_encrypted: encryptedSubscription }] : [] };
         }
         if (sql.startsWith('delete from admin_push_login_challenges')) return { rows: [] };
         if (sql.startsWith('insert into admin_push_login_challenges')) {
@@ -134,6 +136,16 @@ test('Super Admin push approval uses one-time challenge capabilities and creates
                     ? [{ id: challenge.id, user_id: challenge.user_id }]
                     : [],
             };
+        }
+        if (sql.startsWith('select id from admin_push_subscriptions') && params[0] === approvalDeviceId) {
+            return { rows: [{ id: approvalDeviceId }] };
+        }
+        if (sql.startsWith('update admin_push_subscriptions set last_approved_at')) {
+            if (params[0] === approvalDeviceId && params[1] === adminId) {
+                approvedDeviceUpdates.push(params);
+                return { rows: [{ id: approvalDeviceId }] };
+            }
+            return { rows: [] };
         }
         if (sql.startsWith('update admin_push_login_challenges set status = $1')) {
             if (challenge && challenge.id === params[1]) challenge.status = params[0];
@@ -199,6 +211,7 @@ test('Super Admin push approval uses one-time challenge capabilities and creates
         headers: {
             Origin: process.env.ADMIN_ORIGIN,
             'Content-Type': 'application/json',
+            'User-Agent': 'Android Chrome',
         },
         body: JSON.stringify(body),
     });
@@ -209,6 +222,7 @@ test('Super Admin push approval uses one-time challenge capabilities and creates
     assert.equal(challengeResponse.mode, 'push');
     assert.equal(deliveredPayloads.length, 1);
     assert.equal(deliveredPayloads[0].type, 'super-admin-login');
+    assert.equal(deliveredPayloads[0].deviceId, approvalDeviceId);
     assert.equal(Object.hasOwn(deliveredPayloads[0], 'email'), false);
 
     const badPollingToken = await request('/auth/super-admin/push/status', {
@@ -220,9 +234,15 @@ test('Super Admin push approval uses one-time challenge capabilities and creates
     const approved = await request('/auth/super-admin/push/decision', {
         challengeId: challengeResponse.challengeId,
         approvalToken: deliveredPayloads[0].approvalToken,
+        deviceId: deliveredPayloads[0].deviceId,
         approved: true,
     });
     assert.deepEqual(await approved.json(), { status: 'approved' });
+    assert.equal(approvedDeviceUpdates.length, 1);
+    assert.equal(approvedDeviceUpdates[0][0], approvalDeviceId);
+    assert.equal(approvedDeviceUpdates[0][1], adminId);
+    assert.ok(approvedDeviceUpdates[0][2]);
+    assert.equal(approvedDeviceUpdates[0][3], 'Android Chrome');
 
     const status = await request('/auth/super-admin/push/status', challengeResponse);
     assert.deepEqual(await status.json(), { status: 'approved' });
@@ -235,4 +255,131 @@ test('Super Admin push approval uses one-time challenge capabilities and creates
     const replay = await request('/auth/super-admin/push/status', challengeResponse);
     assert.deepEqual(await replay.json(), { status: 'expired' });
     assert.deepEqual(auditEvents, ['auth.super_admin_push_approved', 'auth.super_admin_push_login_succeeded']);
+});
+
+test('trusted phone management reports registration details and prevents removing the last phone', async (t) => {
+    const envKeys = ['ADMIN_ORIGIN', 'DATABASE_SSL', 'DATABASE_URL', 'JWT_SECRET'];
+    const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
+    const previousMethods = {
+        connect: Pool.prototype.connect,
+        end: Pool.prototype.end,
+        query: Pool.prototype.query,
+    };
+    const adminId = 'c0a80101-0000-4000-8000-000000000001';
+    const firstDeviceId = 'c0a80101-0000-4000-8000-000000000002';
+    const secondDeviceId = 'c0a80101-0000-4000-8000-000000000003';
+    const account = {
+        id: adminId,
+        email: 'owner@example.test',
+        role: 'super_admin',
+        auth_version: 1,
+        email_verification_required: false,
+        password_set: true,
+        totp_enabled_at: new Date(),
+    };
+    const devices = [
+        {
+            id: firstDeviceId,
+            createdAt: '2026-12-01T10:00:00.000Z',
+            registeredAt: '2026-12-02T10:00:00.000Z',
+            registeredIp: '192.0.2.1',
+            registeredUserAgent: 'Android Chrome',
+        },
+        {
+            id: secondDeviceId,
+            createdAt: '2026-12-03T10:00:00.000Z',
+            registeredAt: '2026-12-03T10:00:00.000Z',
+            registeredIp: '192.0.2.2',
+            registeredUserAgent: 'Android Firefox',
+        },
+    ];
+    const auditEvents = [];
+
+    process.env.ADMIN_ORIGIN = 'http://localhost:3001';
+    process.env.DATABASE_SSL = 'false';
+    process.env.DATABASE_URL = 'postgresql://test:test@localhost/admin';
+    process.env.JWT_SECRET = 'test-secret-with-more-than-thirty-two-bytes';
+
+    async function fakeQuery(query, params = []) {
+        const sql = query.replace(/\s+/g, ' ').trim().toLowerCase();
+        if (['begin', 'commit', 'rollback'].includes(sql)) return { rows: [] };
+        if (sql.startsWith('select id, email, role, auth_version')) return { rows: [account] };
+        if (sql.startsWith('select label, description, permissions from admin_roles')) {
+            return { rows: [{ label: 'Super Admin', description: '', permissions: [] }] };
+        }
+        if (sql.startsWith('select id, created_at as "createdat"')) {
+            return { rows: devices.map(({ id, createdAt, registeredAt, registeredIp, registeredUserAgent }) => ({
+                id,
+                createdAt,
+                registeredAt,
+                registeredIp,
+                registeredUserAgent,
+            })) };
+        }
+        if (sql.startsWith('select id from admin_users') && sql.includes('for update')) {
+            return { rows: [{ id: adminId }] };
+        }
+        if (sql.startsWith('select id from admin_push_subscriptions') && sql.includes('for update')) {
+            return { rows: devices.map(({ id }) => ({ id })) };
+        }
+        if (sql.startsWith('delete from admin_push_subscriptions')) {
+            const index = devices.findIndex((device) => device.id === params[0] && adminId === params[1]);
+            if (index !== -1) devices.splice(index, 1);
+            return { rows: [] };
+        }
+        if (sql.startsWith('insert into security_logs')) {
+            auditEvents.push(params[1]);
+            return { rows: [] };
+        }
+        throw new Error(`Unexpected test SQL: ${sql}`);
+    }
+
+    Pool.prototype.query = fakeQuery;
+    Pool.prototype.connect = async () => ({ query: fakeQuery, release() {} });
+    Pool.prototype.end = async () => {};
+    const server = createApp().listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    t.after(async () => {
+        await new Promise((resolve, reject) => {
+            server.close((error) => error ? reject(error) : resolve());
+            server.closeAllConnections();
+        });
+        await closePool();
+        Pool.prototype.connect = previousMethods.connect;
+        Pool.prototype.end = previousMethods.end;
+        Pool.prototype.query = previousMethods.query;
+        for (const [key, value] of Object.entries(previousEnv)) {
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+        }
+    });
+
+    const token = jwt.sign(
+        { sub: adminId, ver: account.auth_version, mfa: true },
+        process.env.JWT_SECRET,
+        { algorithm: 'HS256', issuer: 'hanvika-admin', expiresIn: '1h' },
+    );
+    const baseUrl = `http://127.0.0.1:${server.address().port}/api/admin`;
+    const request = (path, method = 'GET') => fetch(`${baseUrl}${path}`, {
+        method,
+        headers: {
+            Origin: process.env.ADMIN_ORIGIN,
+            Cookie: `${COOKIE_NAME}=${token}`,
+        },
+    });
+
+    const listed = await request('/auth/super-admin/push/devices');
+    assert.deepEqual((await listed.json()).devices.map((device) => device.registeredIp), ['192.0.2.1', '192.0.2.2']);
+
+    const removed = await request(`/auth/super-admin/push/devices/${firstDeviceId}`, 'DELETE');
+    assert.deepEqual(await removed.json(), { count: 1 });
+    assert.equal(devices.length, 1);
+
+    const rejected = await request(`/auth/super-admin/push/devices/${secondDeviceId}`, 'DELETE');
+    assert.equal(rejected.status, 409);
+    assert.deepEqual(await rejected.json(), {
+        error: 'Register another trusted phone before removing the last one.',
+    });
+    assert.equal(devices.length, 1);
+    assert.deepEqual(auditEvents, ['auth.super_admin_push_device_removed']);
 });

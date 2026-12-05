@@ -35,6 +35,7 @@ async function main() {
         '019-admin-invitation-otp-and-super-admin.sql',
         '020-admin-totp-mfa.sql',
         '021-admin-push-approval.sql',
+        '022-admin-push-device-metadata.sql',
     ]) {
         const migration = await fs.readFile(
             path.join(__dirname, '..', 'migrations', migrationName),
