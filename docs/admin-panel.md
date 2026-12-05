@@ -12,7 +12,11 @@ code. Treat this document as the requirements and operational reference. Keep
 it accurate when architecture, permissions, environment variables, deployment,
 or editable website content changes. Do not expose, copy, or commit secrets.
 Run the relevant tests and build before reporting completion. Do not push or
-deploy unless the user explicitly asks.
+deploy unless the user explicitly asks. For every user-visible or
+security-relevant change, add a dated step to the chronological change history
+and refresh the current work handoff. Keep the public website README focused
+on the website and link to this document instead of duplicating Admin feature
+history.
 
 ## Goal
 
@@ -26,6 +30,8 @@ must remain available and keep its existing Render address.
 - **Public website:** Express/EJS in the repository root; currently deployed at
   `https://hanvikaits.onrender.com`.
 - **Admin frontend:** separate Next.js application in `admin/`.
+- **Admin version:** `admin/package.json` is version `2.0.0`; the version is
+  shown in the Admin page title and branding.
 - **Admin API:** Express endpoints under `/api/admin` on the existing website
   service.
 - **Browser URL:** production dashboard is intended to appear at
@@ -39,76 +45,139 @@ must remain available and keep its existing Render address.
 - **Uptime checks:** GitHub Actions keeps the Hanvika Render service awake.
   The Express service checks admin-configured website targets on their
   selected intervals and stores only the latest result.
-- **Current implementation status:** Admin-managed uptime targets and migration
-  `010-uptime-targets.sql` are implemented locally. Changes require an approved
-  push/deploy; production credentials are not changed by these code updates.
-  The Render website startup command runs `npm run admin:migrate` before
-  starting the application.
+- **Current implementation status:** Admin-managed uptime targets and
+  migration `010-uptime-targets.sql` are implemented. The Render website
+  startup command runs `npm run admin:migrate` before starting the application.
+  Production target configuration has not been independently checked.
 
-## Current work handoff — 2026-12-04
+## Admin panel change history
 
-- **Uptime monitor:** The target list shows concise LIVE/DOWN status. Its
-  implementation was pushed to `main`; Render deployment was not confirmed.
-- **Pages and client portal:** The Admin has ten manual page templates plus a
-  public-site reader that uses page titles/headings to create original content.
-  Both flows ask whether a page belongs to the main website or is standalone.
-  Standalone pages have independent header/footer templates. New team accounts
-  are created after six-digit email-code verification. Approved built-in roles
-  receive role-based client portal access; separately invited clients use
-  per-page grants.
-- **Sign-in:** Team members can use a one-time email code. The sole protected
-  Super Admin uses Android push approval on enrolled devices after initial
-  setup with email and an authenticator app. One-time recovery codes are the
-  emergency fallback. The Super Admin email is read by the API from
-  `ADMIN_SUPER_ADMIN_EMAIL`, not embedded in the client bundle. Other Admin
-  users cannot see the protected account in team or page-client listings, or
-  see its email in security logs. Client Portal sign-in uses separate
-  one-time email links.
-  Existing password hashes and account data are preserved; password-like
-  columns are excluded from Admin database-resource displays.
-- **Validation:** Run `npm test` and `npm run admin:build` before release, then
-  confirm the CI result for the exact pushed commit. Real sign-in email
-  delivery and production authentication have not been verified.
-- **Remaining verification:** A complete client invitation, sign-in-link delivery,
-  assigned-page edit, and admin approval flow has not been exercised with a
-  real invited email. The Render dashboard was not available to confirm the
-  exact deployed commit. Production deployment of the Uptime update is also
-  unconfirmed.
-- Update this handoff block when implementation or verification reaches the
-  next milestone.
-- **CMS scope:** business/SEO details, phone and WhatsApp numbers, service
-  area/location, homepage quick links, service navigation labels/titles/
-  summaries/feature groups, approved illustration selection/alt text, and
-  estimator defaults/rates, and the Freelancing section heading, introduction,
-  cards, and contact link label are editable. The Home, Services, Freelancing,
-  Cost Estimator, and Contact pages have dedicated routes. Their main-menu
-  tabs can be reordered and individually shown/hidden; hidden content is
-  retained.
-  Custom-page blocks can also be reordered. The public EJS page renders those
-  saved values when PostgreSQL is configured. Admins can create pages manually
-  from editable templates or read a public page's title and section headings to
-  generate and publish original content at `/pages/<slug>`. Published main-site
-  pages can optionally appear in public navigation.
-- **Theme:** authorized editors can set the public site's background, surface,
-  text, and accent colors. The API accepts only six-digit hex values and serves
-  them through a same-origin stylesheet; arbitrary CSS is not accepted.
-- **Database resources:** the admin discovers explicitly opted-in PostgreSQL
-  tables and columns at runtime. It never exposes arbitrary tables by default.
-- **Database backups:** a super administrator can request an AES-256-GCM
-  encrypted SQL export streamed to the browser. A passphrase-derived key and
-  random salt/nonce are used for each backup; the passphrase is not stored.
-  The Render service does not retain the dump. Keep the passphrase separately:
-  a lost passphrase cannot be recovered. Decrypt a downloaded `.sql.enc` file
-  locally with `node scripts/decrypt-database-backup.js <backup.sql.enc>
-  <output.sql>`, which prompts for the passphrase without echoing it and refuses
-  to overwrite an existing output file. Verified database TLS uses Node's
-  trusted CA roots unless `DATABASE_SSL_CA` provides an explicit certificate.
-  Scheduled backups, external backup storage, and restore are not implemented.
-- **Not included:** uploading arbitrary image files, logging WhatsApp messages
-  as leads (the current form only opens WhatsApp), and editing fixed interface
-  labels/headings that remain in EJS. Automated backups, durable backup
-  storage, restore, and domain/DNS provisioning are not enabled until their
-  providers and staging resources are configured.
+The following milestones are listed in chronological order. The commit IDs
+make the source changes traceable; the feature descriptions below summarize
+related commits rather than treating every small fix as a separate feature.
+
+1. **2026-11-29 — Initial sign-in:** Added one-time email-code sign-in, then
+   restored password sign-in for eligible non-Super-Admin accounts. Email-code
+   and password authentication remain separate supported methods.
+   (`faa73b3`, `23361d9`)
+2. **2026-12-01 — Admin content and operations:** Added editable website
+   content, dynamic explicitly opted-in database resources, secure page
+   management, and encrypted database backup downloads.
+   (`a8d7162`, `cca9767`)
+3. **2026-12-01 — Account security:** Added self-service password and verified
+   email changes with account session-version checks. (`03e3545`)
+4. **2026-12-02 — Roles, themes, and workflows:** Added custom roles, API
+   permission checks, theme controls, safe demo workflows, page publishing
+   controls, and a scrollable Admin sidebar. Database backup failures now
+   report safe diagnostics and verified TLS uses trusted roots.
+   (`48b4276`, `af4010e`, `7131aba`, `d8f12d8`, `d8f6aaa`)
+5. **2026-12-03 — Website operations and page layouts:** Added dedicated public
+   website routes, configurable uptime monitoring, page subdomains, standalone
+   page shells, and CI checks. (`06e17bc`, `1d8a339`, `f5dab8a`, `bd31d14`,
+   `069c4f0`)
+6. **2026-12-04 — Client portal and page workflow:** Added role-based and
+   separately invited client access, page-specific grants, email verification,
+   invitation codes, sign-in links, OTP resend, pending edits with Admin
+   approval, reusable page templates, and private page-file management.
+   (`10e0967`, `47fb06b`, `8e9d016`, `73ee730`, `d7782d1`, `29cdc95`,
+   `3d4ce1b`, `d4bf3a2`, `1f08280`)
+7. **2026-12-04 — Admin sign-in and editor experience:** Added single-use
+   Admin email links/codes, improved the OTP email and paste flow, added
+   content-aware theme recommendations, and refined Admin styling.
+   (`d11739d`, `364a019`, `18e3f2c`, `081dbc6`, `ff9bd20`, `eda41c4`)
+8. **2026-12-04 — Super Admin MFA:** Added protected-account handling,
+   sequential email-code and authenticator verification, TOTP enrollment and
+   recovery, and hiding protected Super Admin details from other admins.
+   (`bcb6cfe`, `90f4664`, `7059ff7`, `8ab9a0e`)
+9. **2026-12-05 — Phone approval and device management:** Fixed mobile sign-out,
+   added Android push approval, trusted-phone registration/removal, registration
+   and approval metadata, and the rule that at least one trusted phone must
+   remain. Compatibility with older Service Workers was added to prevent
+   approval expiry while existing phones update. (`19c606c`, `e7f9f2b`,
+   `74a9ea3`, `b5c7f3e`)
+10. **2026-12-05 — Super Admin-only permissions:** Restricted selected
+    high-impact permissions to the protected Super Admin and added migration
+    `023-super-admin-only-permissions.sql`. (`b5c7f3e`)
+11. **2026-12-05 — 2FA Admin v2.0.0:** Bumped the Admin app version and displayed
+    “2FA Admin Page” with its version in the page title and brand.
+    (`26be3a3`)
+12. **2026-12-05 — Session revocation review:** Found and fixed a gap where
+    logout, CLI password reset, and account disable/reactivate could leave
+    an already-issued JWT valid. Logout and those credential/status changes now
+    increment `auth_version`. Commit `af00342` was pushed to `main`.
+    `npm test` passed all 79 tests after this change. The production health and
+    Admin page were reachable after the push, but those checks do not confirm
+    that Render deployed this exact backend commit.
+
+## Current work handoff — 2026-12-05
+
+- **Live verification:** The `2FA Admin Page v2.0.0` title/brand was verified
+  on the production Admin page. A Super Admin push sign-in was approved and
+  the authenticated account page loaded successfully.
+- **Pushed changes:** The trusted-phone compatibility/device-management work
+  and `2FA Admin Page v2.0.0` branding were pushed to `main`. The
+  session-revocation fix and `SECURITY-REVIEW.md` were also pushed in
+  `af00342`.
+- **Production verification after `af00342`:** `/healthz` returned HTTP 200
+  and `/admin` returned HTTP 200 with the v2.0.0 title. These checks confirm
+  availability and branding, not the backend commit currently running.
+  GitHub Actions status could not be retrieved, and the exact Render deploy
+  commit was not independently confirmed. Do not treat the session-revocation
+  fix as production-verified until that deployment is confirmed.
+- **Security review boundary:** Source review found no other actionable issue
+  in the reviewed code. It was not a production penetration test and does not
+  verify the live database, environment variables, or proxy configuration.
+- **Still unverified with real invitees:** Complete client invitation,
+  sign-in-link delivery, assigned-page editing, and Admin approval through a
+  real invited email have not been exercised end to end.
+
+## CMS scope
+
+Business/SEO details, phone and WhatsApp numbers, service area/location,
+homepage quick links, service navigation labels/titles/summaries/feature
+groups, approved illustration selection/alt text, estimator defaults/rates,
+and the Freelancing section heading, introduction, cards, and contact link
+label are editable. The Home, Services, Freelancing, Cost Estimator, and
+Contact pages have dedicated routes. Their main-menu tabs can be reordered
+and individually shown/hidden; hidden content is retained.
+
+Custom-page blocks can also be reordered. The public EJS page renders those
+saved values when PostgreSQL is configured. Admins can create pages manually
+from editable templates or read a public page's title and section headings to
+generate and publish original content at `/pages/<slug>`. Published main-site
+pages can optionally appear in public navigation.
+
+### Theme
+
+Authorized editors can set the public site's background, surface, text, and
+accent colors. The API accepts only six-digit hex values and serves them
+through a same-origin stylesheet; arbitrary CSS is not accepted.
+
+### Database resources
+
+The admin discovers explicitly opted-in PostgreSQL tables and columns at
+runtime. It never exposes arbitrary tables by default.
+
+### Database backups
+
+A super administrator can request an AES-256-GCM encrypted SQL export streamed
+to the browser. A passphrase-derived key and random salt/nonce are used for
+each backup; the passphrase is not stored. The Render service does not retain
+the dump. Keep the passphrase separately: a lost passphrase cannot be recovered.
+Decrypt a downloaded `.sql.enc` file locally with
+`node scripts/decrypt-database-backup.js <backup.sql.enc> <output.sql>`, which
+prompts for the passphrase without echoing it and refuses to overwrite an
+existing output file. Verified database TLS uses Node's trusted CA roots unless
+`DATABASE_SSL_CA` provides an explicit certificate. Scheduled backups,
+external backup storage, and restore are not implemented.
+
+### Not included
+
+Uploading arbitrary image files, logging WhatsApp messages as leads (the
+current form only opens WhatsApp), and editing fixed interface labels/headings
+that remain in EJS are not supported. Automated backups, durable backup
+storage, restore, and domain/DNS provisioning are not enabled until their
+providers and staging resources are configured.
 
 ## Admin sections
 
@@ -464,6 +533,10 @@ client permissions.
   minutes. Email/password change actions are recorded without secret values.
 - Credential changes increment the account's session version, invalidating
   previously issued admin tokens while refreshing the current browser session.
+- Admin role/status changes and CLI password resets also increment
+  `auth_version`. Logout verifies the current signed token and increments that
+  version before clearing the cookie, invalidating all admin sessions for that
+  account. A stale or invalid token cannot revoke a newer session.
 - Older database migrations removed the previous password hashes. Those old
   passwords cannot be recovered; set a new password with the setup command.
 - JWTs are signed with `JWT_SECRET`, expire after two hours, and are stored only
@@ -544,7 +617,8 @@ client permissions.
 - `POST /api/admin/auth/totp/setup` and
   `POST /api/admin/auth/totp/verify-setup` — restricted Super Admin
   authenticator enrollment.
-- `POST /api/admin/auth/logout` — clear session cookie.
+- `POST /api/admin/auth/logout` — revoke sessions for the current valid token's
+  account by incrementing `auth_version`, then clear the session cookie.
 - `GET /api/admin/auth/me` — current active user and role.
 - `POST /api/admin/profile/password` — update the signed-in user's password.
 - `POST /api/admin/profile/email/request-code` and

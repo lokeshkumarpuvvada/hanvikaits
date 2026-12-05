@@ -27,4 +27,7 @@ No other actionable issue was identified in the reviewed source. The trusted-dev
 
 Validation after the fix: `npm test` passed, 79 tests total.
 
-The fix and this report are local and have not been deployed or verified against production.
+The fix was pushed to `main` in commit `af00342`. After the push, `/healthz`
+and `/admin` returned HTTP 200, but these checks do not confirm which backend
+commit Render is running. The exact production deployment and the fix's live
+session-revocation behavior remain unverified.

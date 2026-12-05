@@ -24,6 +24,17 @@ Open `http://localhost:3000`. For automatic restarts during development, run
 npm test
 ```
 
+## Versioning
+
+The root application follows Semantic Versioning (`MAJOR.MINOR.PATCH`):
+
+- **PATCH** for backward-compatible fixes.
+- **MINOR** for backward-compatible features.
+- **MAJOR** for breaking changes.
+
+When preparing a release, update the root `package.json` and
+`package-lock.json` versions together.
+
 ## Render
 
 The public website is deployed at
@@ -33,9 +44,7 @@ Its build installs PostgreSQL 18 client tools so database backups can use
 `pg_dump`.
 The repository includes a GitHub Actions workflow to ping the public health
 endpoint every 10 minutes; scheduling begins after it reaches the default
-branch. The Admin Uptime tab can also monitor public websites on configurable
-5-minute-to-24-hour intervals and shows each site's latest status without
-keeping check history.
+branch.
 
 ## Continuous integration
 
@@ -68,6 +77,12 @@ Dependabot configuration.
 - `src/data` — business details, services, and estimator values
 - `views` — EJS pages and shared website layout
 - `public` — CSS, JavaScript, images, and site metadata
+
+## Admin panel documentation
+
+The Admin panel's features, security rules, setup, and chronological change
+history are maintained separately in
+[docs/admin-panel.md](docs/admin-panel.md).
 
 ## Desktop and mobile app shortcut
 
