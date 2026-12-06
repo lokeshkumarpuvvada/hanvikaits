@@ -108,8 +108,15 @@ related commits rather than treating every small fix as a separate feature.
     `npm test` passed all 79 tests after this change. The production health and
     Admin page were reachable after the push, but those checks do not confirm
     that Render deployed this exact backend commit.
+13. **2026-12-06 — Useful tools editor and official project links:** Added
+    validated `/tools` page content management for built-in card presentation,
+    visibility/order, display-only external cards, and official open-source
+    release/source links. Public cards now expand for details; built-in tool
+    behavior remains fixed. Added a versioned Windows installer build and
+    release workflow. The installer builds locally; publication and production
+    database persistence still require deployment/release verification.
 
-## Current work handoff — 2026-12-05
+## Current work handoff — 2026-12-06
 
 - **Live verification:** The `2FA Admin Page v2.0.0` title/brand was verified
   on the production Admin page. A Super Admin push sign-in was approved and
@@ -130,15 +137,22 @@ related commits rather than treating every small fix as a separate feature.
 - **Still unverified with real invitees:** Complete client invitation,
   sign-in-link delivery, assigned-page editing, and Admin approval through a
   real invited email have not been exercised end to end.
+- **Tools page work:** The Admin Tools tab now edits the public tools catalog
+  and official source/release cards through the existing `content.view` and
+  `content.edit` permission model. Local sanitizer, page-render, and layout
+  tests pass. The Windows v1.0.0 installer builds locally; no GitHub release
+  or production database edit has been verified yet.
 
 ## CMS scope
 
 Business/SEO details, phone and WhatsApp numbers, service area/location,
 homepage quick links, service navigation labels/titles/summaries/feature
 groups, approved illustration selection/alt text, estimator defaults/rates,
-and the Freelancing section heading, introduction, cards, and contact link
-label are editable. The Home, Services, Freelancing, Cost Estimator, and
-Contact pages have dedicated routes. Their main-menu tabs can be reordered
+the Freelancing section heading, introduction, cards, and contact link label,
+and the Useful Tools page catalog and open-source project links are editable.
+Built-in tool behavior is not editable; custom cards only link to HTTPS
+resources. The Home, Services, Freelancing, Cost Estimator, and Contact pages
+have dedicated routes. Their main-menu tabs can be reordered
 and individually shown/hidden; hidden content is retained.
 
 Custom-page blocks can also be reordered. The public EJS page renders those
@@ -201,6 +215,12 @@ providers and staging resources are configured.
   their accessible descriptions. Arbitrary uploads are not accepted.
 - Edit calculator defaults and INR rates; the public estimator uses these
   values when calculating quotes.
+- Manage the `/tools` page title, introduction, category labels, and built-in
+  cards, including their descriptions, expandable details, category, visibility,
+  and display order. Built-in tool behavior and IDs remain fixed in code.
+- Add display-only external HTTPS tool cards and manage open-source project
+  cards, release/source links, license labels, installation notes, visibility,
+  and order. The server rejects non-HTTPS links; custom cards cannot run code.
 - Validate content on the server and only accept approved text fields.
 - Preserve service IDs, image references, contact links, and other application
   data from mass assignment or arbitrary edits.

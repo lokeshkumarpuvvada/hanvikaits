@@ -1,0 +1,77 @@
+<%- include('partials/head', { site: site, pageTitle: pageTitle, pageDescription: pageDescription, canonicalUrl: canonicalUrl, assetsVersion: assetsVersion, toolsPage: true }) %>
+<body>
+    <%- include('partials/header', { site: site, navigationServices: navigationServices, homeSectionVisibility: homeSectionVisibility, homeSectionOrder: homeSectionOrder, pages: pages, currentSection: currentSection }) %>
+    <main class="tools-page">
+        <section class="tools-hero">
+            <div class="container">
+                <p class="eyebrow">HANVIKA IT SOLUTIONS / TOOLBOX</p>
+                <h1><%= toolsPage.title %></h1>
+                <p class="tools-hero-description"><%= toolsPage.description %></p>
+                <div class="tools-hero-actions">
+                    <a class="button button-small button-outline" href="https://github.com/lokeshkumarpuvvada/hanvikaits/releases/latest" target="_blank" rel="noopener noreferrer">Download Windows app v1.0.0</a>
+                    <a href="#open-source-tools">Browse free open-source downloads <span aria-hidden="true">↓</span></a>
+                </div>
+            </div>
+        </section>
+        <div id="tools-page-config" hidden data-tools-config="<%= JSON.stringify(toolsPage) %>"></div>
+        <section class="container tools-dashboard" aria-label="Useful tools">
+            <div class="tools-toolbar">
+                <label class="tools-search">
+                    <span aria-hidden="true">⌕</span>
+                    <span class="visually-hidden">Search tools</span>
+                    <input id="tools-search" type="search" placeholder="Search useful tools..." autocomplete="off">
+                </label>
+                <div class="tools-tabs" role="tablist" aria-label="Tool categories">
+                    <button class="tools-tab is-active" type="button" role="tab" aria-selected="true" data-tool-category="all">All tools</button>
+                    <button class="tools-tab" type="button" role="tab" aria-selected="false" data-tool-category="network"><%= toolsPage.categoryNames.network %></button>
+                    <button class="tools-tab" type="button" role="tab" aria-selected="false" data-tool-category="security"><%= toolsPage.categoryNames.security %></button>
+                    <button class="tools-tab" type="button" role="tab" aria-selected="false" data-tool-category="utility"><%= toolsPage.categoryNames.utility %></button>
+                </div>
+            </div>
+            <p class="tools-count" id="tools-count" aria-live="polite"></p>
+            <div class="tools-grid" id="tools-grid"></div>
+            <p class="tools-empty" id="tools-empty" hidden>No tools match that search. Try another keyword.</p>
+            <p class="tools-privacy-note">Privacy note: tools that use a third-party service identify that service before sending a request. Passwords are never sent to the leak-check service; only a short hash prefix is shared.</p>
+        </section>
+        <section class="container tools-projects" id="open-source-tools" aria-labelledby="open-source-tools-title">
+            <div class="tools-projects-heading">
+                <p class="eyebrow">FREE TOOLS / OFFICIAL RELEASES</p>
+                <h2 id="open-source-tools-title"><%= toolsPage.downloadsTitle %></h2>
+                <p><%= toolsPage.downloadsDescription %></p>
+            </div>
+            <div class="tools-project-grid">
+                <% toolsPage.downloads.filter((project) => project.visible !== false).forEach((project) => { %>
+                    <article class="tools-project-card">
+                        <div class="tools-project-art" aria-hidden="true"><span>OPEN SOURCE</span></div>
+                        <span class="tools-license"><%= project.license %></span>
+                        <h3><%= project.title %></h3>
+                        <p><%= project.description %></p>
+                        <details class="tools-project-details">
+                            <summary>What it does &amp; installation notes</summary>
+                            <p><%= project.details %></p>
+                        </details>
+                        <div class="tools-project-links">
+                            <% if (project.releaseUrl) { %>
+                                <a href="<%= project.releaseUrl %>" target="_blank" rel="noopener noreferrer">Official releases</a>
+                            <% } %>
+                            <% if (project.sourceUrl) { %>
+                                <a href="<%= project.sourceUrl %>" target="_blank" rel="noopener noreferrer">Source &amp; license</a>
+                            <% } %>
+                        </div>
+                    </article>
+                <% }); %>
+            </div>
+            <p class="tools-legal-note"><strong>Download note:</strong> Official release pages may provide source archives or platform-specific builds; not every project provides a Windows .exe. This page links to project-maintained releases and source only; it does not redistribute third-party binaries. Follow each project's license, API terms, privacy rules, and local law. Only test or monitor networks and devices with permission.</p>
+        </section>
+        <dialog class="tool-dialog" id="tool-dialog" aria-labelledby="tool-dialog-title">
+            <div class="tool-dialog-header">
+                <div><p class="eyebrow" id="tool-dialog-category"></p><h2 id="tool-dialog-title"></h2></div>
+                <button class="tool-dialog-close" type="button" data-close-tool aria-label="Close tool">×</button>
+            </div>
+            <div class="tool-dialog-content" id="tool-dialog-content"></div>
+        </dialog>
+    </main>
+    <%- include('partials/footer', { site: site, services: footerServices, homeSectionVisibility: homeSectionVisibility, currentYear: currentYear, assetsVersion: assetsVersion }) %>
+    <script src="/js/tools.js?v=<%= assetsVersion %>" defer></script>
+</body>
+</html>

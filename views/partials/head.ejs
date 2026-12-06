@@ -11,5 +11,6 @@
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="stylesheet" href="/css/site.css?v=<%= assetsVersion %>">
     <link rel="stylesheet" href="/site-theme.css">
+    <% if (typeof toolsPage !== 'undefined' && toolsPage) { %><link rel="stylesheet" href="/css/tools.css?v=<%= assetsVersion %>"><% } %>
     <title><%= pageTitle %></title>
 </head>

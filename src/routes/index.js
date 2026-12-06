@@ -1,4 +1,6 @@
 const express = require('express');
+const crypto = require('node:crypto');
+const { rateLimit } = require('express-rate-limit');
 const { asyncHandler } = require('../admin/middleware');
 const { getPool } = require('../admin/database');
 const { getPageSubdomain } = require('../admin/pages');
@@ -11,9 +13,17 @@ const {
     showMarketingPage,
     showSectionPage,
     showThemeCss,
+    showTools,
 } = require('../controllers/homeController');
 
 const router = express.Router();
+const toolHashLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 30,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: 'Too many hash requests. Please wait a minute and try again.' },
+});
 
 async function recordPageView(path) {
     if (!process.env.DATABASE_URL) return;
@@ -56,6 +66,19 @@ router.get('/contact', asyncHandler(async (req, res, next) => {
     return showSectionPage('contact')(req, res, next);
 }));
 router.get('/healthz', showHealth);
+router.get('/tools', asyncHandler(showTools));
+router.post('/api/tools/hash', express.json({ limit: '16kb' }), toolHashLimiter, (req, res) => {
+    const { text } = req.body || {};
+    if (typeof text !== 'string' || Buffer.byteLength(text, 'utf8') > 8192) {
+        return res.status(400).json({ error: 'Enter text of up to 8 KB.' });
+    }
+
+    return res.json({
+        md5: crypto.createHash('md5').update(text, 'utf8').digest('hex'),
+        sha256: crypto.createHash('sha256').update(text, 'utf8').digest('hex'),
+        sha512: crypto.createHash('sha512').update(text, 'utf8').digest('hex'),
+    });
+});
 router.get('/site-theme.css', asyncHandler(showThemeCss));
 router.get('/pages/:slug', asyncHandler(showCustomPage));
 router.use('/api/admin', adminRoutes);

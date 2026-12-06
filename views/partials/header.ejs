@@ -29,10 +29,12 @@
             <a href="/about"<% if (currentSection === 'about') { %> aria-current="page"<% } %>>About</a>
             <a href="/solutions"<% if (currentSection === 'solutions') { %> aria-current="page"<% } %>>Solutions</a>
             <a href="/faq"<% if (currentSection === 'faq') { %> aria-current="page"<% } %>>FAQs</a>
+            <a href="/tools"<% if (currentSection === 'tools') { %> aria-current="page"<% } %>>Useful tools</a>
             <% (pages || []).filter(function (page) { return page.navLabel; }).forEach(function (page) { %>
                 <a href="/pages/<%= page.slug %>"><%= page.navLabel %></a>
             <% }); %>
         </nav>
+        <% if (currentSection === 'tools') { %><button class="tools-theme-toggle" type="button" data-tools-theme-toggle aria-label="Switch to light mode">☼</button><% } %>
         <a class="button button-small button-outline nav-cta" href="https://wa.me/<%= site.whatsappNumber %>" target="_blank" rel="noopener noreferrer">Get a quote</a>
         <button class="menu-toggle" type="button" aria-label="Open navigation menu" aria-controls="mobile-menu" aria-expanded="false" data-menu-toggle>
             <span></span><span></span>
@@ -50,6 +52,8 @@
         <a href="/about"<% if (currentSection === 'about') { %> aria-current="page"<% } %>>About</a>
         <a href="/solutions"<% if (currentSection === 'solutions') { %> aria-current="page"<% } %>>Solutions</a>
         <a href="/faq"<% if (currentSection === 'faq') { %> aria-current="page"<% } %>>FAQs</a>
+        <a href="/tools"<% if (currentSection === 'tools') { %> aria-current="page"<% } %>>Useful tools</a>
+        <% if (currentSection === 'tools') { %><button class="tools-theme-toggle" type="button" data-tools-theme-toggle aria-label="Switch to light mode">☼ Toggle theme</button><% } %>
         <% (pages || []).filter(function (page) { return page.navLabel; }).forEach(function (page) { %>
             <a href="/pages/<%= page.slug %>"><%= page.navLabel %></a>
         <% }); %>

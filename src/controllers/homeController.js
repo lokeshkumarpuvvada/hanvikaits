@@ -1,7 +1,11 @@
 const siteData = require('../data/siteData');
 const marketingPages = require('../data/marketingPages');
 const { getPool } = require('../admin/database');
-const { sanitizeHomeSectionOrder, sanitizeHomeSectionVisibility } = require('../admin/content');
+const {
+    sanitizeHomeSectionOrder,
+    sanitizeHomeSectionVisibility,
+    sanitizeToolsPage,
+} = require('../admin/content');
 const {
     getCustomDomain,
     sanitizePage,
@@ -37,6 +41,7 @@ async function loadSiteData() {
             homeSectionVisibility: sanitizeHomeSectionVisibility(
                 result.rows[0].payload.homeSectionVisibility,
             ),
+            toolsPage: sanitizeToolsPage(result.rows[0].payload.toolsPage),
         }
         : siteData;
 }
@@ -138,6 +143,22 @@ function showMarketingPage(slug) {
             return next(error);
         }
     };
+}
+
+async function showTools(req, res) {
+    const [content, pages] = await Promise.all([loadSiteData(), loadNavigationPages()]);
+    return res.render('tools', {
+        ...content,
+        pages,
+        navigationServices: content.homeSectionVisibility.services ? content.services : [],
+        footerServices: content.homeSectionVisibility.services ? content.services : [],
+        isCustomPage: false,
+        currentSection: 'tools',
+        canonicalUrl: `${content.site.baseUrl}/tools`,
+        pageTitle: `Useful tools | ${content.site.name}`,
+        pageDescription: 'Free, browser-friendly network and everyday tools from Hanvika IT Solutions.',
+        currentYear: new Date().getFullYear(),
+    });
 }
 
 async function showCustomPage(req, res, next, subdomain = null) {
@@ -248,4 +269,5 @@ module.exports = {
     showMarketingPage,
     showSectionPage,
     showThemeCss,
+    showTools,
 };

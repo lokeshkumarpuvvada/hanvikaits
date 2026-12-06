@@ -181,6 +181,11 @@ a { color: inherit; text-decoration: none; }
 .service-editor textarea { min-height: 76px; padding: 9px 10px; resize: vertical; line-height: 1.55; }
 .service-editor input:focus, .service-editor textarea:focus, .user-create-form input:focus, .login-form input:focus, .user-create-form select:focus { border-color: rgba(93,168,255,.55); outline: none; box-shadow: 0 0 0 3px rgba(93,168,255,.08); }
 .service-editor input:disabled, .service-editor textarea:disabled { color: #9aa8bb; opacity: .8; }
+.tools-admin-section { margin-top: 14px; }
+.tools-admin-order { display: flex; gap: 5px; margin-left: auto; }
+.tools-admin-visibility { grid-template-columns: 1fr; margin-top: 8px; }
+.tools-admin-card .tools-admin-visibility input { width: auto; height: auto; margin: 0; padding: 0; }
+.tools-admin-card .page-archive-button { margin-top: 10px; }
 .field-count { float: right; color: #647289; font-size: 9px; font-weight: 400; }
 .save-bar { position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 15px; margin: 14px -10px -8px; padding: 11px 10px; border-top: 1px solid var(--border); background: rgba(9,12,20,.93); backdrop-filter: blur(14px); }
 .save-bar > span { display: flex; align-items: center; gap: 7px; color: #8996a9; font-size: 10px; }

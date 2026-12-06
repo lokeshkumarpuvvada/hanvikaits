@@ -54,6 +54,8 @@ function createApp() {
     app.locals.assetsVersion = createHash('sha256')
         .update(fs.readFileSync(path.join(publicDirectory, 'css', 'site.css')))
         .update(fs.readFileSync(path.join(publicDirectory, 'js', 'site.js')))
+        .update(fs.readFileSync(path.join(publicDirectory, 'css', 'tools.css')))
+        .update(fs.readFileSync(path.join(publicDirectory, 'js', 'tools.js')))
         .digest('hex')
         .slice(0, 12);
 
@@ -63,9 +65,18 @@ function createApp() {
                 defaultSrc: ["'self'"],
                 scriptSrc: ["'self'"],
                 styleSrc: ["'self'"],
-                imgSrc: ["'self'", 'data:'],
+                imgSrc: ["'self'", 'data:', 'https://api.qrserver.com'],
                 fontSrc: ["'self'", 'data:'],
-                connectSrc: ["'self'"],
+                connectSrc: [
+                    "'self'",
+                    'https://api.pwnedpasswords.com',
+                    'https://api.macvendors.com',
+                    'https://api.qrserver.com',
+                    'https://cloudflare-dns.com',
+                    'https://ipwho.is',
+                    'https://is.gd',
+                    'https://speed.cloudflare.com',
+                ],
                 frameSrc: ["'self'"],
                 objectSrc: ["'none'"],
                 baseUri: ["'self'"],
@@ -116,6 +127,28 @@ function createApp() {
                 ? (status === 503 ? error.message : error.publicMessage || 'Admin API request failed.')
                 : error.message;
         return res.status(status).json({ error: message });
+    });
+
+    app.use('/api/tools', (error, req, res, next) => {
+        if (res.headersSent) {
+            return next(error);
+        }
+
+        const status = Number.isInteger(error.status) && error.status >= 400 && error.status <= 599
+            ? error.status
+            : 500;
+        if (status >= 500) {
+            console.error('Tools API request failed:', error);
+        }
+        return res.status(status).json({
+            error: status === 400
+                ? 'Invalid JSON request body.'
+                : status === 413
+                    ? 'Request body is too large.'
+                    : status === 429
+                        ? 'Too many requests. Please wait and try again.'
+                        : 'Tool request failed.',
+        });
     });
 
     app.use((req, res) => {

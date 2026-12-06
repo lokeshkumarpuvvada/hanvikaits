@@ -4,7 +4,11 @@ const rateLimit = require('express-rate-limit');
 const siteData = require('../data/siteData');
 const { withTransaction, writeAuditLog } = require('./audit');
 const { createBackupCipher, startPgDump, streamPgDump } = require('./backup');
-const { sanitizeContent, sanitizeHomeSectionVisibility } = require('./content');
+const {
+    sanitizeContent,
+    sanitizeHomeSectionVisibility,
+    sanitizeToolsPage,
+} = require('./content');
 const { getPool } = require('./database');
 const {
     getVapidKeys,
@@ -2198,6 +2202,7 @@ router.get('/content', authenticate, requirePermissions('content.view'), asyncHa
                 homeSectionVisibility: sanitizeHomeSectionVisibility(
                     result.rows[0].payload.homeSectionVisibility,
                 ),
+                toolsPage: sanitizeToolsPage(result.rows[0].payload.toolsPage),
             }
             : siteData,
         updatedAt: result.rows[0] ? result.rows[0].updated_at : null,

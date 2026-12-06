@@ -1,0 +1,1888 @@
+.tools-page {
+    --tools-surface: color-mix(in srgb, var(--panel) 90%, #fff 2%);
+    --tools-border: color-mix(in srgb, var(--text) 13%, transparent);
+    --tools-muted: color-mix(in srgb, var(--text) 68%, transparent);
+    min-height: 70vh;
+    background: var(--bg);
+    color: var(--text);
+}
+
+.tools-hero {
+    padding: clamp(3rem, 8vw, 6.5rem) 0 3rem;
+    background:
+        radial-gradient(ellipse at 70% 15%, color-mix(in srgb, var(--cyan) 20%, transparent), transparent 55%),
+        var(--bg);
+}
+
+.tools-hero h1 {
+    max-width: 800px;
+    margin: .6rem 0 1rem;
+    font-size: clamp(2.4rem, 6vw, 4.8rem);
+    line-height: 1.04;
+    letter-spacing: -.045em;
+}
+
+.tools-hero h1 span {
+    color: var(--cyan);
+}
+
+.tools-hero-description {
+    max-width: 650px;
+    color: var(--tools-muted);
+    font-size: 1.08rem;
+    line-height: 1.7;
+}
+
+.tools-hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .75rem 1rem;
+    margin-top: 1.25rem;
+}
+
+.tools-hero-actions > a:last-child {
+    color: var(--cyan);
+    font-size: .9rem;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.tools-dashboard {
+    padding-bottom: 5rem;
+}
+
+.tools-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1rem;
+}
+
+.tools-search {
+    display: flex;
+    align-items: center;
+    gap: .65rem;
+    width: min(100%, 340px);
+    padding: .8rem 1rem;
+    border: 1px solid var(--tools-border);
+    border-radius: 12px;
+    background: var(--tools-surface);
+    color: var(--tools-muted);
+}
+
+.tools-search input {
+    width: 100%;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--text);
+}
+
+.tools-search input:focus-visible {
+    outline: 2px solid var(--cyan);
+    outline-offset: 3px;
+}
+
+.tools-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+}
+
+.tools-tab {
+    padding: .65rem .9rem;
+    border: 1px solid var(--tools-border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--tools-muted);
+    cursor: pointer;
+    font: inherit;
+}
+
+.tools-tab:hover,
+.tools-tab.is-active {
+    border-color: var(--cyan);
+    background: color-mix(in srgb, var(--cyan) 13%, transparent);
+    color: var(--text);
+}
+
+.tools-count,
+.tools-empty {
+    color: var(--tools-muted);
+}
+
+.tools-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+    margin: 1.25rem 0 2rem;
+}
+
+.tool-card {
+    display: flex;
+    min-height: 290px;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 1.3rem;
+    border: 1px solid var(--tools-border);
+    border-radius: 16px;
+    background: var(--tools-surface);
+    color: var(--text);
+    text-align: left;
+    transition: border-color .18s ease, transform .18s ease, background .18s ease;
+}
+
+.tool-card:hover {
+    transform: translateY(-3px);
+    border-color: color-mix(in srgb, var(--cyan) 65%, var(--tools-border));
+    background: color-mix(in srgb, var(--panel) 82%, var(--cyan) 5%);
+}
+
+.tools-theme-toggle:focus-visible,
+.tool-card-open:focus-visible,
+.tool-card-details summary:focus-visible,
+.tool-dialog button:focus-visible,
+.tool-dialog input:focus-visible,
+.tool-dialog textarea:focus-visible,
+.tool-dialog select:focus-visible {
+    outline: 2px solid var(--cyan);
+    outline-offset: 3px;
+}
+
+.tool-card-art {
+    display: grid;
+    width: 100%;
+    height: 78px;
+    place-items: center;
+    margin-bottom: 1.1rem;
+    border: 1px solid color-mix(in srgb, var(--cyan) 18%, transparent);
+    border-radius: 12px;
+    background:
+        radial-gradient(ellipse at 50% 100%, color-mix(in srgb, var(--cyan) 15%, transparent), transparent 68%),
+        color-mix(in srgb, var(--panel) 90%, transparent);
+    color: var(--cyan);
+}
+
+.tool-card-art svg {
+    width: 62px;
+    height: 62px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.tool-card[data-tool-card-id="password"] .tool-card-art,
+.tool-card[data-tool-card-id="leak"] .tool-card-art,
+.tool-card[data-tool-card-id="hash"] .tool-card-art {
+    border-color: color-mix(in srgb, #cc8cff 30%, transparent);
+    background: radial-gradient(ellipse at 50% 100%, #a047c51c, transparent 70%), var(--tools-surface);
+    color: #cc8cff;
+}
+
+.tool-card[data-tool-card-id="qr"] .tool-card-art,
+.tool-card[data-tool-card-id="shorten"] .tool-card-art,
+.tool-card[data-tool-card-id="json"] .tool-card-art,
+.tool-card[data-tool-card-id="base64"] .tool-card-art,
+.tool-card[data-tool-card-id="image"] .tool-card-art,
+.tool-card[data-tool-card-id="words"] .tool-card-art,
+.tool-card[data-tool-card-id="uuid"] .tool-card-art,
+.tool-card[data-tool-card-id="timestamp"] .tool-card-art {
+    border-color: color-mix(in srgb, #63c8b7 30%, transparent);
+    background: radial-gradient(ellipse at 50% 100%, #30b49e1c, transparent 70%), var(--tools-surface);
+    color: #63c8b7;
+}
+
+.tool-card strong {
+    margin-bottom: .45rem;
+    font-size: 1.05rem;
+}
+
+.tool-card small {
+    color: var(--tools-muted);
+    font-size: .88rem;
+    line-height: 1.5;
+}
+
+.tool-card-category {
+    margin-top: .8rem;
+    padding-top: .3rem;
+    color: var(--cyan);
+    font-size: .72rem;
+    font-weight: 700;
+    letter-spacing: .07em;
+    text-transform: uppercase;
+}
+
+.tool-card-details {
+    margin-top: .8rem;
+    color: var(--tools-muted);
+    font-size: .85rem;
+    line-height: 1.55;
+}
+
+.tool-card-details summary {
+    width: fit-content;
+    color: var(--cyan);
+    cursor: pointer;
+    font-weight: 700;
+}
+
+.tool-card-details p {
+    margin: .55rem 0 0;
+}
+
+.tool-card-open {
+    display: inline-flex;
+    align-items: center;
+    gap: .45rem;
+    margin-top: auto;
+    padding: .6rem .9rem;
+    border: 1px solid color-mix(in srgb, var(--cyan) 45%, var(--tools-border));
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--cyan) 10%, transparent);
+    color: var(--text);
+    font: inherit;
+    font-size: .85rem;
+    font-weight: 700;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.tool-card-open:hover {
+    border-color: var(--cyan);
+    color: var(--cyan);
+}
+
+.tools-privacy-note {
+    padding: 1rem 1.2rem;
+    border-left: 3px solid var(--cyan);
+    background: var(--tools-surface);
+    color: var(--tools-muted);
+    font-size: .9rem;
+    line-height: 1.6;
+}
+
+.tools-projects {
+    padding: 1rem 0 5rem;
+}
+
+.tools-projects-heading {
+    max-width: 720px;
+    margin-bottom: 1.5rem;
+}
+
+.tools-projects-heading h2 {
+    margin: .5rem 0;
+    font-size: clamp(1.8rem, 4vw, 2.6rem);
+}
+
+.tools-projects-heading > p:last-child {
+    color: var(--tools-muted);
+    line-height: 1.65;
+}
+
+.tools-project-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+}
+
+.tools-project-card {
+    padding: 1.3rem;
+    border: 1px solid var(--tools-border);
+    border-radius: 16px;
+    background: var(--tools-surface);
+}
+
+.tools-project-art {
+    display: grid;
+    height: 112px;
+    place-items: center;
+    margin: -1.3rem -1.3rem 1rem;
+    border-radius: 16px 16px 0 0;
+    background:
+        radial-gradient(ellipse at 50% 110%, #4cb5dc30, transparent 66%),
+        color-mix(in srgb, var(--panel) 94%, transparent);
+    color: #72d5f0;
+}
+
+.tools-project-art svg {
+    width: 150px;
+    height: 82px;
+    overflow: visible;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.tools-project-art span {
+    font-size: .75rem;
+    font-weight: 800;
+    letter-spacing: .16em;
+}
+
+.tools-project-art svg path,
+.tools-project-art svg rect {
+    fill: none;
+}
+
+.tools-project-art svg circle {
+    fill: currentColor;
+}
+
+.tools-project-art--blue {
+    color: #78a8ff;
+    background: radial-gradient(ellipse at 50% 110%, #547de333, transparent 66%), var(--tools-surface);
+}
+
+.tools-project-art--green {
+    color: #6de0b0;
+    background: radial-gradient(ellipse at 50% 110%, #25bd8830, transparent 66%), var(--tools-surface);
+}
+
+.tools-project-art--violet {
+    color: #c18bff;
+    background: radial-gradient(ellipse at 50% 110%, #9359d633, transparent 66%), var(--tools-surface);
+}
+
+.tools-project-art--orange {
+    color: #ffb46f;
+    background: radial-gradient(ellipse at 50% 110%, #e1873b30, transparent 66%), var(--tools-surface);
+}
+
+.tools-project-card h3 {
+    margin: .8rem 0 .4rem;
+}
+
+.tools-project-card p {
+    color: var(--tools-muted);
+    font-size: .9rem;
+    line-height: 1.55;
+}
+
+.tools-project-details {
+    margin: .75rem 0 1rem;
+    color: var(--tools-muted);
+    font-size: .88rem;
+    line-height: 1.55;
+}
+
+.tools-project-details summary {
+    width: fit-content;
+    color: var(--cyan);
+    cursor: pointer;
+    font-weight: 700;
+}
+
+.tools-project-details p {
+    margin-bottom: 0;
+}
+
+.tools-project-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .65rem 1rem;
+}
+
+.tools-project-card a {
+    color: var(--cyan);
+    font-weight: 700;
+}
+
+.tools-license {
+    display: inline-block;
+    padding: .3rem .55rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--cyan) 13%, transparent);
+    color: var(--cyan);
+    font-size: .75rem;
+    font-weight: 700;
+}
+
+.tools-legal-note {
+    margin-top: 1.5rem;
+    padding: 1rem 1.2rem;
+    border-left: 3px solid #e8ad52;
+    background: var(--tools-surface);
+    color: var(--tools-muted);
+    font-size: .9rem;
+    line-height: 1.65;
+}
+
+.tools-theme-toggle {
+    border: 1px solid var(--tools-border);
+    border-radius: 999px;
+    padding: .5rem .7rem;
+    background: transparent;
+    color: var(--text);
+    cursor: pointer;
+    font: inherit;
+}
+
+.mobile-nav .tools-theme-toggle {
+    align-self: flex-start;
+    margin: .25rem 1rem;
+}
+
+.tool-dialog {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    max-width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    max-height: 100vh;
+    max-height: 100dvh;
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    overflow: hidden;
+    border: 0;
+    border-radius: 0;
+    background: var(--bg);
+    color: var(--text);
+    box-shadow: none;
+    flex-direction: column;
+}
+
+.tool-dialog[open] {
+    display: flex;
+}
+
+.tool-dialog::backdrop {
+    background: #05060bb8;
+    backdrop-filter: blur(5px);
+}
+
+.tool-dialog-header {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: .8rem clamp(1rem, 3vw, 2.5rem);
+    border-bottom: 1px solid var(--tools-border);
+    background: var(--bg);
+}
+
+.tool-dialog-header .eyebrow {
+    margin: 0 0 .4rem;
+}
+
+.tool-dialog-header h2 {
+    margin: 0;
+    font-size: clamp(1.3rem, 4vw, 1.75rem);
+}
+
+.tool-dialog-close {
+    width: 40px;
+    height: 40px;
+    flex: 0 0 auto;
+    border: 1px solid var(--tools-border);
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text);
+    cursor: pointer;
+    font-size: 1.5rem;
+}
+
+.tool-dialog-content {
+    display: grid;
+    flex: 1 1 auto;
+    min-height: 0;
+    grid-template-columns: minmax(220px, .75fr) minmax(0, 1.25fr);
+    grid-template-rows: min-content min-content 1fr;
+    align-content: start;
+    gap: 0 2rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: clamp(1rem, 3vw, 2.5rem);
+}
+
+.tool-intro {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+    align-self: start;
+    margin-bottom: 0;
+    padding: 1rem;
+    border-left: 3px solid var(--cyan);
+    border-radius: 0 10px 10px 0;
+    background: var(--tools-surface);
+}
+
+.tool-intro-summary {
+    margin: 0 0 .45rem;
+    color: var(--text);
+    font-weight: 700;
+    line-height: 1.5;
+}
+
+.tool-intro-details {
+    margin: 0;
+    color: var(--tools-muted);
+    font-size: .9rem;
+    line-height: 1.6;
+}
+
+.tool-dialog-content form {
+    grid-column: 2;
+    grid-row: 1;
+    display: grid;
+    min-width: 0;
+    align-content: start;
+    gap: .75rem;
+}
+
+.tool-dialog-content > .tool-result {
+    grid-column: 2;
+    grid-row: 2;
+    align-self: start;
+}
+
+.tool-dialog-content > .tool-status {
+    grid-column: 2;
+    grid-row: 3;
+}
+
+.tool-dialog-content label {
+    display: grid;
+    gap: .45rem;
+    color: var(--tools-muted);
+    font-size: .9rem;
+}
+
+.tool-dialog-content .tool-checkbox {
+    display: flex;
+    align-items: flex-start;
+    gap: .65rem;
+}
+
+.tool-checkbox input {
+    flex: 0 0 auto;
+    margin-top: .2rem;
+}
+
+.tool-dialog-content input:not([type="checkbox"]):not([type="range"]):not([type="file"]),
+.tool-dialog-content textarea,
+.tool-dialog-content select {
+    width: 100%;
+    padding: .8rem .9rem;
+    border: 1px solid var(--tools-border);
+    border-radius: 10px;
+    background: var(--tools-surface);
+    color: var(--text);
+    font: inherit;
+}
+
+.tool-dialog-content textarea {
+    min-height: 130px;
+    resize: vertical;
+}
+
+.tool-dialog-content input[type="range"] {
+    width: 100%;
+    accent-color: var(--cyan);
+}
+
+.tool-dialog-content input[type="checkbox"] {
+    accent-color: var(--cyan);
+}
+
+.tool-form-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 1rem;
+}
+
+.tool-form-row > * {
+    flex: 1 1 170px;
+}
+
+.tool-action {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: .55rem;
+    min-height: 44px;
+    padding: .7rem 1rem;
+    border: 0;
+    border-radius: 10px;
+    background: var(--cyan);
+    color: #07101a;
+    cursor: pointer;
+    font: inherit;
+    font-weight: 700;
+}
+
+.tool-action:disabled {
+    cursor: wait;
+    opacity: .7;
+}
+
+.tool-note,
+.tool-status {
+    color: var(--tools-muted);
+    font-size: .88rem;
+    line-height: 1.55;
+}
+
+.tool-dialog-content--speed {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: 0;
+    padding: clamp(.5rem, 2vw, 1.5rem);
+}
+
+.tool-dialog-content--speed form {
+    display: flex;
+    flex: 1 1 auto;
+    align-self: center;
+    width: min(100%, 1100px);
+    min-height: 0;
+    margin-inline: auto;
+}
+
+.tool-dialog-content--speed > .tool-result {
+    display: none;
+    width: min(100%, 1100px);
+    margin: 0;
+}
+
+.tool-dialog-content--speed > .tool-status:empty {
+    display: none;
+}
+
+.speed-test-panel {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    justify-content: center;
+    gap: clamp(.45rem, 1.5vh, 1rem);
+    min-height: 0;
+    padding: clamp(.65rem, 2vw, 1.5rem);
+    border: 1px solid var(--tools-border);
+    border-radius: 20px;
+    background:
+        radial-gradient(ellipse at 50% 0, color-mix(in srgb, var(--cyan) 11%, transparent), transparent 58%),
+        var(--tools-surface);
+}
+
+.speed-test-server-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    padding-bottom: .8rem;
+    border-bottom: 1px solid var(--tools-border);
+    color: var(--tools-muted);
+    font-size: .75rem;
+    font-weight: 700;
+    letter-spacing: .08em;
+}
+
+.speed-test-server-bar strong {
+    display: block;
+    margin-top: .2rem;
+    color: var(--text);
+    font-size: .9rem;
+    letter-spacing: normal;
+}
+
+.speed-test-primary-metrics {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: .65rem;
+    width: min(100%, 840px);
+    align-self: center;
+}
+
+.speed-test-primary-metrics .speed-test-metric {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    align-items: center;
+    gap: 0 .4rem;
+    padding: .6rem .8rem;
+}
+
+.speed-test-primary-metrics .speed-test-metric span {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+}
+
+.speed-test-primary-metrics .speed-test-metric strong {
+    grid-column: 2;
+    grid-row: 1;
+}
+
+.speed-test-primary-metrics .speed-test-metric small {
+    grid-column: 2;
+    grid-row: 2;
+    align-self: start;
+}
+
+.speed-test-gauge {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: .25rem;
+    min-width: 0;
+}
+
+.speed-test-visuals {
+    display: grid;
+    grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+    align-items: center;
+    gap: clamp(.35rem, 1.5vw, 1rem);
+    min-width: 0;
+}
+
+.speed-test-chart {
+    min-width: 0;
+    padding: .5rem .65rem .35rem;
+    border: 1px solid var(--tools-border);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--tools-surface) 75%, transparent);
+}
+
+.speed-test-chart-heading,
+.speed-test-chart-legend {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+}
+
+.speed-test-chart-heading strong {
+    color: var(--text);
+    font-size: .82rem;
+}
+
+.speed-test-chart-heading span,
+.speed-test-chart-legend {
+    color: var(--tools-muted);
+    font-size: .65rem;
+}
+
+.speed-test-chart-legend {
+    justify-content: flex-start;
+    gap: .8rem;
+    margin-top: .2rem;
+}
+
+.speed-test-chart-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: .28rem;
+}
+
+.speed-test-chart-key {
+    display: inline-block;
+    width: .45rem;
+    height: .45rem;
+    border-radius: 50%;
+}
+
+.speed-test-chart-key--download {
+    background: #15c9d6;
+}
+
+.speed-test-chart-key--upload {
+    background: #a78bfa;
+}
+
+.speed-test-chart svg {
+    display: block;
+    width: 100%;
+    max-height: 200px;
+    margin-top: .1rem;
+}
+
+.speed-test-chart-grid-line {
+    stroke: var(--tools-border);
+    stroke-width: 1;
+}
+
+.speed-test-chart-grid-line--vertical {
+    stroke-dasharray: 2 5;
+    opacity: .5;
+}
+
+.speed-test-chart-axis-label {
+    fill: var(--tools-muted);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+}
+
+.speed-test-chart-area {
+    stroke: none;
+    opacity: .12;
+}
+
+.speed-test-chart-area--download {
+    fill: #15c9d6;
+}
+
+.speed-test-chart-area--upload {
+    fill: #a78bfa;
+}
+
+.speed-test-chart-line {
+    fill: none;
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.speed-test-chart-line--download {
+    stroke: #15c9d6;
+}
+
+.speed-test-chart-line--upload {
+    stroke: #a78bfa;
+}
+
+.speed-test-gauge svg {
+    display: block;
+    width: min(100%, 500px, 50vh);
+    overflow: visible;
+}
+
+.speed-test-gauge-track,
+.speed-test-gauge-value {
+    fill: none;
+    stroke-width: 12;
+    stroke-linecap: round;
+}
+
+.speed-test-gauge-track {
+    stroke: var(--tools-border);
+}
+
+.speed-test-gauge-tick {
+    fill: none;
+    stroke: var(--tools-muted);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+}
+
+.speed-test-gauge-label {
+    fill: var(--tools-muted);
+    font-size: 9px;
+    font-weight: 700;
+    text-anchor: middle;
+    dominant-baseline: middle;
+}
+
+.speed-test-gauge-value {
+    stroke: url(#speedtest-gauge-gradient);
+    transition: stroke-dasharray .6s ease;
+}
+
+.speed-test-gauge-needle {
+    transform-box: view-box;
+    transform-origin: 120px 125px;
+    transition: transform .6s ease;
+}
+
+.speed-test-gauge-needle path {
+    fill: none;
+    stroke: var(--text);
+    stroke-linecap: round;
+    stroke-width: 3.5;
+}
+
+.speed-test-gauge-needle circle {
+    fill: var(--text);
+    stroke: var(--tools-surface);
+    stroke-width: 2;
+}
+
+.speed-test-gauge-reading {
+    position: absolute;
+    top: 58%;
+    display: grid;
+    justify-items: center;
+    gap: .1rem;
+    pointer-events: none;
+}
+
+.speed-test-gauge-reading span {
+    color: var(--tools-muted);
+    font-size: .75rem;
+    font-weight: 700;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+}
+
+.speed-test-gauge-reading strong {
+    color: var(--text);
+    font-size: clamp(2.6rem, 6vw, 4rem);
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+    line-height: 1;
+}
+
+.speed-test-gauge-reading small {
+    color: var(--tools-muted);
+    font-size: .85rem;
+}
+
+.speed-test-go {
+    width: 72px;
+    height: 72px;
+    min-height: 0;
+    justify-self: center;
+    align-self: center;
+    border: 3px solid color-mix(in srgb, var(--cyan) 55%, white);
+    border-radius: 50%;
+    background: var(--cyan);
+    box-shadow: 0 0 0 8px color-mix(in srgb, var(--cyan) 12%, transparent);
+    font-size: 1.2rem;
+    letter-spacing: .06em;
+    transition: transform .2s ease, box-shadow .2s ease;
+}
+
+.speed-test-go:hover:not(:disabled) {
+    transform: scale(1.04);
+    box-shadow: 0 0 0 12px color-mix(in srgb, var(--cyan) 16%, transparent);
+}
+
+.speed-test-secondary-metrics,
+.speed-test-info-row {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: .5rem;
+}
+
+.speed-test-metric,
+.speed-test-info {
+    display: grid;
+    min-width: 0;
+    gap: .15rem;
+    padding: .8rem;
+    border: 1px solid var(--tools-border);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--tools-surface) 75%, transparent);
+}
+
+.speed-test-metric span,
+.speed-test-info span {
+    color: var(--tools-muted);
+    font-size: .7rem;
+    font-weight: 700;
+    letter-spacing: .08em;
+}
+
+.speed-test-metric strong {
+    color: var(--text);
+    font-size: clamp(1.4rem, 3vw, 2rem);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    line-height: 1.1;
+}
+
+.speed-test-metric small {
+    color: var(--tools-muted);
+    font-size: .75rem;
+}
+
+.speed-test-info strong {
+    overflow-wrap: anywhere;
+    color: var(--text);
+    font-size: .9rem;
+    font-weight: 600;
+}
+
+.speed-test-rating {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    gap: .15rem;
+    min-width: 0;
+    padding: .6rem;
+    border: 1px solid color-mix(in srgb, var(--cyan) 45%, var(--tools-border));
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--cyan) 7%, var(--tools-surface));
+}
+
+.speed-test-rating span {
+    color: var(--tools-muted);
+    font-size: .7rem;
+    font-weight: 700;
+    letter-spacing: .08em;
+}
+
+.speed-test-rating strong {
+    color: var(--text);
+    font-size: .95rem;
+}
+
+.speed-test-rating small {
+    color: var(--tools-muted);
+    font-size: .75rem;
+}
+
+.speed-test-options {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: .4rem .8rem;
+    padding-top: .5rem;
+    border-top: 1px solid var(--tools-border);
+}
+
+.speed-test-options .tool-checkbox {
+    font-size: .84rem;
+}
+
+.speed-test-plan-copy {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: .35rem;
+    min-width: 0;
+}
+
+.speed-test-plan {
+    color: var(--tools-muted);
+    font-size: .85rem;
+}
+
+.speed-test-plan summary {
+    width: fit-content;
+    color: var(--cyan);
+    cursor: pointer;
+    font-weight: 700;
+}
+
+.speed-test-plan-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .6rem;
+    margin-top: .7rem;
+}
+
+.speed-test-plan-fields label {
+    font-size: .78rem;
+}
+
+.speed-test-plan-fields input {
+    padding: .55rem .65rem !important;
+}
+
+.speed-test-options > .tool-note {
+    grid-column: 1;
+    margin: 0;
+    font-size: .78rem;
+}
+
+.speed-test-copy {
+    flex: 0 0 auto;
+    padding: .35rem .5rem;
+    font-size: .75rem;
+    white-space: nowrap;
+}
+
+.speed-test-download {
+    flex: 0 0 auto;
+    padding: .35rem .5rem;
+    color: var(--text);
+    font-size: .75rem;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.speed-test-disclosure {
+    grid-column: 2;
+    color: var(--tools-muted);
+    font-size: .75rem;
+}
+
+.speed-test-disclosure summary {
+    width: fit-content;
+    color: var(--cyan);
+    cursor: pointer;
+    font-weight: 700;
+}
+
+.speed-test-disclosure p {
+    margin: .35rem 0 0;
+}
+
+.tool-result {
+    margin-top: 1.25rem;
+    padding: 1rem;
+    border: 1px solid var(--tools-border);
+    border-radius: 12px;
+    background: var(--tools-surface);
+}
+
+.tool-result-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+    margin-bottom: .65rem;
+    color: var(--tools-muted);
+    font-size: .8rem;
+    font-weight: 700;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+}
+
+.tool-result pre {
+    max-height: 250px;
+    margin: 0;
+    overflow: auto;
+    color: var(--text);
+    font: .9rem/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.port-reference-list {
+    display: grid;
+    gap: .55rem;
+}
+
+.port-reference-row {
+    padding: .5rem .65rem;
+    border: 1px solid var(--tools-border);
+    border-radius: 10px;
+    background: var(--tools-surface);
+}
+
+.port-reference-heading {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: .5rem;
+}
+
+.port-reference-heading strong {
+    color: var(--cyan);
+    font-variant-numeric: tabular-nums;
+}
+
+.port-reference-heading span,
+.port-reference-row p {
+    color: var(--tools-muted);
+    font-size: .82rem;
+}
+
+.port-reference-row p {
+    margin: .2rem 0 0;
+    line-height: 1.35;
+}
+
+.tool-copy {
+    padding: .4rem .65rem;
+    border: 1px solid var(--tools-border);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text);
+    cursor: pointer;
+    font: inherit;
+}
+
+.tool-qr-image {
+    display: block;
+    width: min(100%, 280px);
+    margin: 1rem auto 0;
+    border-radius: 10px;
+    background: white;
+}
+
+.tool-download {
+    display: inline-block;
+    margin-top: .75rem;
+}
+
+.tools-page[data-tools-theme="light"] {
+    --bg: #f5f8fc;
+    --panel: #fff;
+    --text: #172033;
+    --cyan: #087c9c;
+    --tools-surface: #fff;
+    --tools-border: #d7e0eb;
+    --tools-muted: #596779;
+}
+
+@media (max-width: 900px) {
+    .tools-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .tools-project-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .tools-toolbar {
+        align-items: stretch;
+        flex-direction: column;
+    }
+}
+
+@media (max-width: 600px) {
+    .tools-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .tools-project-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .tool-card {
+        min-height: 165px;
+    }
+
+    .tools-tabs {
+        flex-wrap: nowrap;
+        min-width: 0;
+        max-width: 100%;
+        overflow-x: auto;
+        padding: .15rem 0 .4rem;
+    }
+
+    .tools-tab {
+        flex: 0 0 auto;
+    }
+
+    .tool-dialog-header {
+        padding: .6rem 1rem;
+    }
+
+    .tool-dialog-header h2 {
+        font-size: 1.2rem;
+    }
+
+    .tool-dialog-content {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: min-content min-content min-content min-content;
+        gap: .75rem;
+        padding: .75rem 1rem 1rem;
+    }
+
+    .tool-dialog-content--speed {
+        display: flex;
+        gap: 0;
+        padding: .45rem;
+    }
+
+    .tool-dialog-content--speed form {
+        gap: 0;
+    }
+
+    .speed-test-panel {
+        gap: .4rem;
+        padding: .55rem;
+        border-radius: 16px;
+    }
+
+    .speed-test-visuals {
+        grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr);
+        gap: .25rem;
+    }
+
+    .speed-test-gauge {
+        gap: .15rem;
+    }
+
+    .speed-test-gauge svg {
+        width: min(100%, 360px);
+    }
+
+    .speed-test-chart {
+        padding: .35rem .4rem .25rem;
+    }
+
+    .speed-test-chart-heading strong {
+        font-size: .72rem;
+    }
+
+    .speed-test-chart-heading span,
+    .speed-test-chart-legend {
+        font-size: .58rem;
+    }
+
+    .speed-test-chart-legend {
+        gap: .45rem;
+    }
+
+    .speed-test-chart svg {
+        max-height: 150px;
+    }
+
+    .speed-test-go {
+        width: 64px;
+        height: 64px;
+        margin: 0;
+    }
+
+    .speed-test-primary-metrics,
+    .speed-test-secondary-metrics,
+    .speed-test-info-row {
+        gap: .35rem;
+    }
+
+    .speed-test-primary-metrics .speed-test-metric {
+        padding: .45rem;
+    }
+
+    .speed-test-primary-metrics .speed-test-metric span {
+        font-size: .62rem;
+    }
+
+    .speed-test-primary-metrics .speed-test-metric strong {
+        font-size: 1.15rem;
+    }
+
+    .speed-test-primary-metrics .speed-test-metric small {
+        font-size: .65rem;
+    }
+
+    .speed-test-metric,
+    .speed-test-info,
+    .speed-test-rating {
+        padding: .45rem;
+    }
+
+    .speed-test-rating strong {
+        font-size: .95rem;
+    }
+
+    .speed-test-download {
+        padding: .15rem .25rem;
+        font-size: .56rem;
+    }
+
+    .speed-test-options {
+        gap: .35rem .5rem;
+    }
+
+    .speed-test-options .tool-checkbox,
+    .speed-test-options > .tool-note,
+    .speed-test-disclosure {
+        font-size: .7rem;
+    }
+
+    .tool-form-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: .55rem;
+    }
+
+    .tool-form-row > * {
+        width: 100%;
+        min-width: 0;
+        flex-basis: auto;
+    }
+
+    .tool-intro {
+        grid-column: 1;
+        grid-row: 1;
+        padding: .7rem .8rem;
+    }
+
+    .tool-dialog-content form {
+        grid-column: 1;
+        grid-row: 2;
+    }
+
+    .tool-dialog-content > .tool-result {
+        grid-column: 1;
+        grid-row: 3;
+        margin-top: 0;
+    }
+
+    .tool-dialog-content > .tool-status {
+        grid-column: 1;
+        grid-row: 4;
+    }
+}
+
+@media (min-width: 420px) and (max-width: 600px) {
+    .tool-dialog-content {
+        gap: .55rem;
+        padding: .6rem 1rem;
+    }
+
+    .tool-intro {
+        padding: .65rem .8rem;
+    }
+
+    .tool-intro-details {
+        font-size: .84rem;
+        line-height: 1.4;
+    }
+
+    .tool-dialog-content form {
+        gap: .5rem;
+    }
+
+    .speed-test-panel {
+        gap: .4rem;
+    }
+
+    .speed-test-gauge svg {
+        width: min(100%, 420px);
+    }
+
+    .speed-test-gauge-reading strong {
+        font-size: 2.4rem;
+    }
+
+    .speed-test-go {
+        width: 60px;
+        height: 60px;
+        margin: 0;
+        font-size: 1.2rem;
+    }
+
+    .speed-test-metric strong {
+        font-size: 1.35rem;
+    }
+
+    .tool-form-row {
+        flex-direction: row;
+        align-items: flex-end;
+    }
+
+    .tool-form-row > * {
+        width: auto;
+        min-width: 0;
+        flex: 1 1 0;
+    }
+
+    .tool-dialog-content input:not([type="checkbox"]):not([type="range"]):not([type="file"]),
+    .tool-dialog-content textarea,
+    .tool-dialog-content select {
+        padding: .6rem .7rem;
+    }
+}
+
+@media (min-width: 361px) and (max-width: 419px) {
+    .speed-test-primary-metrics,
+    .speed-test-secondary-metrics,
+    .speed-test-info-row {
+        gap: .3rem;
+    }
+
+    .speed-test-gauge-reading strong {
+        font-size: 2rem;
+    }
+
+    .speed-test-go {
+        width: 54px;
+        height: 54px;
+        margin: 0;
+        font-size: 1rem;
+    }
+
+    .speed-test-metric,
+    .speed-test-info,
+    .speed-test-rating {
+        padding: .35rem;
+    }
+
+    .speed-test-metric span,
+    .speed-test-info span,
+    .speed-test-rating span {
+        font-size: .55rem;
+        letter-spacing: .04em;
+    }
+
+    .speed-test-metric strong {
+        font-size: 1.1rem;
+    }
+
+    .speed-test-metric small {
+        font-size: .6rem;
+    }
+
+    .speed-test-info strong {
+        font-size: .72rem;
+    }
+}
+
+@media (max-width: 460px) and (min-height: 651px) {
+    .speed-test-visuals {
+        grid-template-columns: minmax(0, 1fr);
+        gap: .15rem;
+    }
+
+    .speed-test-gauge svg {
+        width: min(100%, 280px);
+    }
+
+    .speed-test-chart svg {
+        max-height: 96px;
+    }
+}
+
+@media (max-width: 360px) {
+    .speed-test-panel {
+        gap: .5rem;
+        padding: .65rem;
+    }
+
+    .speed-test-secondary-metrics,
+    .speed-test-info-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: .35rem;
+    }
+
+    .speed-test-gauge svg {
+        width: min(100%, 280px);
+    }
+
+    .speed-test-go {
+        width: 60px;
+        height: 60px;
+        margin: 0;
+    }
+
+    .speed-test-options {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .speed-test-options > .tool-note,
+    .speed-test-disclosure {
+        grid-column: 1;
+    }
+}
+
+@media (max-width: 600px) and (max-height: 650px) {
+    .tool-dialog-content--speed {
+        overflow: hidden;
+        padding: .25rem;
+    }
+
+    .speed-test-panel {
+        gap: .25rem;
+        padding: .4rem;
+    }
+
+    .speed-test-server-bar {
+        padding-bottom: .25rem;
+        font-size: .62rem;
+    }
+
+    .speed-test-gauge {
+        gap: .1rem;
+    }
+
+    .speed-test-gauge svg {
+        width: min(100%, 270px);
+    }
+
+    .speed-test-visuals {
+        grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr);
+        gap: .2rem;
+    }
+
+    .speed-test-chart {
+        padding: .25rem .3rem .15rem;
+    }
+
+    .speed-test-chart-heading strong {
+        font-size: .62rem;
+    }
+
+    .speed-test-chart-heading span,
+    .speed-test-chart-legend {
+        font-size: .5rem;
+    }
+
+    .speed-test-chart-legend {
+        gap: .25rem;
+    }
+
+    .speed-test-chart svg {
+        max-height: 105px;
+    }
+
+    .speed-test-gauge-reading strong {
+        font-size: 1.9rem;
+    }
+
+    .speed-test-go {
+        width: 46px;
+        height: 46px;
+        margin: 0;
+        font-size: 1rem;
+    }
+
+    .speed-test-primary-metrics,
+    .speed-test-secondary-metrics,
+    .speed-test-info-row {
+        gap: .25rem;
+    }
+
+    .speed-test-metric,
+    .speed-test-info,
+    .speed-test-rating {
+        padding: .25rem;
+    }
+
+    .speed-test-primary-metrics .speed-test-metric {
+        padding: .25rem;
+    }
+
+    .speed-test-primary-metrics .speed-test-metric span {
+        font-size: .48rem;
+        letter-spacing: .02em;
+    }
+
+    .speed-test-primary-metrics .speed-test-metric strong {
+        font-size: .85rem;
+    }
+
+    .speed-test-primary-metrics .speed-test-metric small {
+        font-size: .56rem;
+    }
+
+    .speed-test-metric span,
+    .speed-test-info span,
+    .speed-test-rating span {
+        font-size: .52rem;
+        letter-spacing: .02em;
+    }
+
+    .speed-test-metric strong {
+        font-size: .95rem;
+    }
+
+    .speed-test-metric small,
+    .speed-test-info strong,
+    .speed-test-rating small {
+        font-size: .62rem;
+    }
+
+    .speed-test-rating strong {
+        font-size: .75rem;
+    }
+
+    .speed-test-options {
+        gap: .25rem .4rem;
+        padding-top: .25rem;
+    }
+
+    .speed-test-options .tool-checkbox,
+    .speed-test-options > .tool-note,
+    .speed-test-disclosure {
+        font-size: .62rem;
+    }
+
+    .speed-test-plan {
+        font-size: .65rem;
+    }
+
+    .speed-test-copy {
+        padding: .2rem .35rem;
+    }
+
+    .speed-test-download {
+        padding: .15rem .25rem;
+        font-size: .52rem;
+    }
+}
+
+@media (max-height: 550px) {
+    .tool-dialog-content--speed {
+        overflow: hidden;
+        padding: .25rem;
+    }
+
+    .speed-test-panel {
+        gap: .2rem;
+        padding: .3rem;
+    }
+
+    .speed-test-server-bar {
+        padding-bottom: .2rem;
+        font-size: .58rem;
+    }
+
+    .speed-test-gauge svg {
+        width: min(100%, 280px);
+    }
+
+    .speed-test-visuals {
+        grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr);
+        gap: .2rem;
+    }
+
+    .speed-test-chart {
+        padding: .2rem .25rem .1rem;
+    }
+
+    .speed-test-chart-heading strong {
+        font-size: .58rem;
+    }
+
+    .speed-test-chart-heading span,
+    .speed-test-chart-legend {
+        font-size: .46rem;
+    }
+
+    .speed-test-chart-legend {
+        gap: .2rem;
+    }
+
+    .speed-test-chart svg {
+        max-height: 95px;
+    }
+
+    .speed-test-gauge-reading {
+        top: 56%;
+    }
+
+    .speed-test-gauge-reading strong {
+        font-size: 1.7rem;
+    }
+
+    .speed-test-go {
+        width: 42px;
+        height: 42px;
+        margin: 0;
+        font-size: .85rem;
+    }
+
+    .speed-test-primary-metrics,
+    .speed-test-secondary-metrics,
+    .speed-test-info-row {
+        gap: .2rem;
+    }
+
+    .speed-test-metric,
+    .speed-test-info,
+    .speed-test-rating {
+        padding: .2rem;
+    }
+
+    .speed-test-primary-metrics .speed-test-metric {
+        padding: .2rem;
+    }
+
+    .speed-test-primary-metrics .speed-test-metric span {
+        font-size: .45rem;
+        letter-spacing: 0;
+    }
+
+    .speed-test-primary-metrics .speed-test-metric strong {
+        font-size: .78rem;
+    }
+
+    .speed-test-primary-metrics .speed-test-metric small {
+        font-size: .52rem;
+    }
+
+    .speed-test-metric span,
+    .speed-test-info span,
+    .speed-test-rating span {
+        font-size: .48rem;
+    }
+
+    .speed-test-metric strong {
+        font-size: .85rem;
+    }
+
+    .speed-test-metric small,
+    .speed-test-info strong,
+    .speed-test-rating small {
+        font-size: .56rem;
+    }
+
+    .speed-test-rating strong {
+        font-size: .68rem;
+    }
+
+    .speed-test-options {
+        gap: .2rem .3rem;
+        padding-top: .2rem;
+    }
+
+    .speed-test-options .tool-checkbox,
+    .speed-test-options > .tool-note,
+    .speed-test-disclosure,
+    .speed-test-plan {
+        font-size: .58rem;
+    }
+
+    .speed-test-copy {
+        padding: .15rem .3rem;
+    }
+
+    .speed-test-download {
+        padding: .12rem .2rem;
+        font-size: .48rem;
+    }
+}
+
+@media (max-height: 650px) {
+    .tool-dialog-header {
+        padding-top: .45rem;
+        padding-bottom: .45rem;
+    }
+
+    .tool-dialog-header h2 {
+        font-size: clamp(1rem, 3vw, 1.35rem);
+    }
+
+    .tool-dialog-content:not(.tool-dialog-content--speed) {
+        gap: .45rem 1rem;
+        padding: .6rem;
+    }
+
+    .tool-intro {
+        padding: .65rem;
+    }
+
+    .tool-intro-details {
+        font-size: .78rem;
+        line-height: 1.35;
+    }
+
+    .tool-dialog-content:not(.tool-dialog-content--speed) form {
+        gap: .5rem;
+    }
+
+    .tool-dialog-content:not(.tool-dialog-content--speed) label {
+        gap: .3rem;
+    }
+
+    .tool-dialog-content input:not([type="checkbox"]):not([type="range"]):not([type="file"]),
+    .tool-dialog-content textarea,
+    .tool-dialog-content select {
+        padding: .55rem .65rem;
+    }
+
+    .tool-dialog-content textarea {
+        min-height: 90px;
+    }
+
+    .tool-dialog-content > .tool-result {
+        margin-top: .5rem;
+        padding: .7rem;
+    }
+}
+
+@media (max-height: 520px) {
+    .tool-intro-details {
+        display: none;
+    }
+
+    .tool-dialog-content:not(.tool-dialog-content--speed) {
+        gap: .35rem .75rem;
+        padding: .35rem;
+    }
+}

@@ -53,6 +53,147 @@ function sanitizeHomeSectionVisibility(input) {
     ]));
 }
 
+const toolCategories = ['network', 'security', 'utility'];
+const customCardIdPattern = /^custom-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+function secureExternalUrl(value, label, allowEmpty) {
+    const text = editableText(value, label, 500, allowEmpty);
+    if (!text && allowEmpty) return '';
+
+    let url;
+    try {
+        url = new URL(text);
+    } catch {
+        throw invalid(`${label} must be a valid HTTPS URL.`);
+    }
+    if (url.protocol !== 'https:' || url.username || url.password) {
+        throw invalid(`${label} must be a valid HTTPS URL without embedded credentials.`);
+    }
+    return url.toString();
+}
+
+function sanitizeToolsPage(input) {
+    const source = input === undefined ? siteData.toolsPage : input;
+    if (!source || typeof source !== 'object' || Array.isArray(source)) {
+        throw invalid('Tools page content is required.');
+    }
+    if (!source.categoryNames || typeof source.categoryNames !== 'object' || Array.isArray(source.categoryNames)) {
+        throw invalid('Tool category labels are required.');
+    }
+    const categoryNames = {};
+    for (const category of toolCategories) {
+        categoryNames[category] = editableText(
+            source.categoryNames[category],
+            `${category} category label`,
+            60,
+        );
+    }
+
+    const defaultTools = new Map(siteData.toolsPage.tools.map((tool) => [tool.id, tool]));
+    if (!Array.isArray(source.tools) || source.tools.length !== defaultTools.size) {
+        throw invalid('The built-in tools must each appear exactly once.');
+    }
+    const seenToolIds = new Set();
+    const tools = source.tools.map((tool, index) => {
+        if (!tool || typeof tool !== 'object' || Array.isArray(tool) || !defaultTools.has(tool.id) || seenToolIds.has(tool.id)) {
+            throw invalid(`Tool ${index + 1} is invalid.`);
+        }
+        seenToolIds.add(tool.id);
+        if (!toolCategories.includes(tool.category)) {
+            throw invalid(`Tool ${index + 1} has an unsupported category.`);
+        }
+        if (tool.visible !== undefined && typeof tool.visible !== 'boolean') {
+            throw invalid(`Tool ${index + 1} visibility must be true or false.`);
+        }
+        const defaults = defaultTools.get(tool.id);
+        return {
+            id: defaults.id,
+            title: editableText(tool.title, `Tool ${index + 1} title`, 80),
+            category: tool.category,
+            icon: defaults.icon,
+            description: editableText(tool.description, `Tool ${index + 1} description`, 240),
+            details: editableText(tool.details, `Tool ${index + 1} details`, 1000),
+            ...(defaults.extra ? { extra: true } : {}),
+            visible: tool.visible === undefined ? true : tool.visible,
+        };
+    });
+
+    const customCardsInput = source.customCards === undefined ? [] : source.customCards;
+    if (!Array.isArray(customCardsInput) || customCardsInput.length > 12) {
+        throw invalid('The tools page can contain up to 12 custom cards.');
+    }
+    const seenCardIds = new Set();
+    const customCards = customCardsInput.map((card, index) => {
+        if (!card || typeof card !== 'object' || Array.isArray(card)
+            || typeof card.id !== 'string'
+            || !customCardIdPattern.test(card.id)
+            || seenCardIds.has(card.id)) {
+            throw invalid(`Custom tool card ${index + 1} has an invalid ID.`);
+        }
+        seenCardIds.add(card.id);
+        if (!toolCategories.includes(card.category)) {
+            throw invalid(`Custom tool card ${index + 1} has an unsupported category.`);
+        }
+        if (typeof card.visible !== 'boolean') {
+            throw invalid(`Custom tool card ${index + 1} visibility must be true or false.`);
+        }
+        return {
+            id: card.id,
+            title: editableText(card.title, `Custom tool card ${index + 1} title`, 80),
+            category: card.category,
+            description: editableText(card.description, `Custom tool card ${index + 1} description`, 240),
+            details: editableText(card.details, `Custom tool card ${index + 1} details`, 1000, true),
+            url: secureExternalUrl(card.url, `Custom tool card ${index + 1} URL`, false),
+            visible: card.visible,
+        };
+    });
+
+    const downloadsInput = source.downloads === undefined ? siteData.toolsPage.downloads : source.downloads;
+    if (!Array.isArray(downloadsInput) || downloadsInput.length > 12) {
+        throw invalid('The tools page can contain up to 12 download cards.');
+    }
+    const seenDownloadIds = new Set();
+    const downloads = downloadsInput.map((download, index) => {
+        if (!download || typeof download !== 'object' || Array.isArray(download)
+            || typeof download.id !== 'string'
+            || !/^[a-z][a-z0-9-]{1,39}$/.test(download.id)
+            || seenDownloadIds.has(download.id)) {
+            throw invalid(`Download card ${index + 1} has an invalid ID.`);
+        }
+        seenDownloadIds.add(download.id);
+        if (download.visible !== undefined && typeof download.visible !== 'boolean') {
+            throw invalid(`Download card ${index + 1} visibility must be true or false.`);
+        }
+        const sourceUrl = secureExternalUrl(download.sourceUrl, `Download card ${index + 1} source URL`, true);
+        const releaseUrl = secureExternalUrl(download.releaseUrl, `Download card ${index + 1} release URL`, true);
+        const visible = download.visible === undefined ? true : download.visible;
+        if (visible && !sourceUrl && !releaseUrl) {
+            throw invalid(`Download card ${index + 1} must include a source or release URL.`);
+        }
+        return {
+            id: download.id,
+            title: editableText(download.title, `Download card ${index + 1} title`, 80),
+            license: editableText(download.license, `Download card ${index + 1} license`, 60),
+            description: editableText(download.description, `Download card ${index + 1} description`, 240),
+            details: editableText(download.details, `Download card ${index + 1} details`, 1000),
+            sourceUrl,
+            releaseUrl,
+            visible,
+        };
+    });
+
+    return {
+        title: editableText(source.title, 'Tools page title', 100),
+        description: editableText(source.description, 'Tools page description', 360),
+        categoryNames,
+        tools,
+        customCards,
+        downloadsTitle: editableText(source.downloadsTitle, 'Downloads section title', 100),
+        downloadsDescription: editableText(source.downloadsDescription, 'Downloads section description', 360),
+        downloads,
+    };
+}
+
 function sanitizeContent(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) {
         throw invalid('Content must be a JSON object.');
@@ -66,6 +207,7 @@ function sanitizeContent(input) {
         input.homeSectionOrder === undefined ? siteData.homeSectionOrder : input.homeSectionOrder,
     );
     const homeSectionVisibility = sanitizeHomeSectionVisibility(input.homeSectionVisibility);
+    const toolsPage = sanitizeToolsPage(input.toolsPage);
 
     if (!sourceSite || typeof sourceSite !== 'object' || Array.isArray(sourceSite)) {
         throw invalid('Site content is required.');
@@ -225,6 +367,7 @@ function sanitizeContent(input) {
         freelancing,
         homeSectionOrder,
         homeSectionVisibility,
+        toolsPage,
         site: {
             ...siteData.site,
             name: editableText(sourceSite.name, 'Site name', 100),
@@ -262,4 +405,5 @@ module.exports = {
     sanitizeHomeSectionOrder,
     sanitizeHomeSectionVisibility,
     sanitizeContent,
+    sanitizeToolsPage,
 };

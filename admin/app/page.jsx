@@ -1374,6 +1374,7 @@ function ContentManager({ user, setError, setNotice }) {
         { id: 'overview', label: 'Quick links' },
         { id: 'services', label: 'Services & images' },
         { id: 'freelancing', label: 'Freelancing' },
+        { id: 'tools', label: 'Useful tools' },
         { id: 'layout', label: 'Visual layout' },
         { id: 'visibility', label: 'Section visibility' },
         { id: 'estimator', label: 'Cost estimator' },
@@ -1505,6 +1506,82 @@ function ContentManager({ user, setError, setNotice }) {
                 cards: current.freelancing.cards.map((card, cardIndex) => (
                     cardIndex === index ? { ...card, [key]: value } : card
                 )),
+            },
+        }));
+    }
+
+    function updateToolsPageField(key, value) {
+        setContent((current) => ({
+            ...current,
+            toolsPage: { ...current.toolsPage, [key]: value },
+        }));
+    }
+
+    function updateToolsPageItem(listName, index, key, value) {
+        setContent((current) => ({
+            ...current,
+            toolsPage: {
+                ...current.toolsPage,
+                [listName]: current.toolsPage[listName].map((item, itemIndex) => (
+                    itemIndex === index ? { ...item, [key]: value } : item
+                )),
+            },
+        }));
+    }
+
+    function moveToolsPageItem(listName, index, direction) {
+        setContent((current) => {
+            const items = [...current.toolsPage[listName]];
+            const nextIndex = index + direction;
+            if (nextIndex < 0 || nextIndex >= items.length) return current;
+            [items[index], items[nextIndex]] = [items[nextIndex], items[index]];
+            return { ...current, toolsPage: { ...current.toolsPage, [listName]: items } };
+        });
+    }
+
+    function removeToolsPageItem(listName, index) {
+        setContent((current) => ({
+            ...current,
+            toolsPage: {
+                ...current.toolsPage,
+                [listName]: current.toolsPage[listName].filter((_, itemIndex) => itemIndex !== index),
+            },
+        }));
+    }
+
+    function addCustomToolCard() {
+        setContent((current) => ({
+            ...current,
+            toolsPage: {
+                ...current.toolsPage,
+                customCards: [...current.toolsPage.customCards, {
+                    id: `custom-${crypto.randomUUID()}`,
+                    title: 'New external tool',
+                    category: 'utility',
+                    description: 'Add a short description.',
+                    details: '',
+                    url: 'https://example.com/',
+                    visible: false,
+                }],
+            },
+        }));
+    }
+
+    function addToolsDownloadCard() {
+        setContent((current) => ({
+            ...current,
+            toolsPage: {
+                ...current.toolsPage,
+                downloads: [...current.toolsPage.downloads, {
+                    id: `dl-${crypto.randomUUID().replace(/-/g, '')}`,
+                    title: 'New open-source project',
+                    license: 'Check project license',
+                    description: 'Add a short description.',
+                    details: 'Add installation and deployment notes.',
+                    sourceUrl: '',
+                    releaseUrl: '',
+                    visible: false,
+                }],
             },
         }));
     }
@@ -1694,6 +1771,107 @@ function ContentManager({ user, setError, setNotice }) {
                             ))}
                         </div>
                         {canEdit && <div className="page-block-actions"><button className="resource-edit-button" type="button" disabled={content.freelancing.cards.length >= 8} onClick={addFreelancingCard}>Add freelancing card +</button></div>}
+                    </>
+                )}
+                {activeContentTab === 'tools' && (
+                    <>
+                        <section className="card editor-section">
+                            <div className="card-heading"><div><span className="card-eyebrow">PUBLIC / USEFUL TOOLS</span><h2>Tools page introduction</h2></div><span className="card-period">Tools page heading</span></div>
+                            <div className="editor-fields">
+                                <label>Page title<input value={content.toolsPage.title} maxLength={100} disabled={!canEdit} onChange={(event) => updateToolsPageField('title', event.target.value)} required /></label>
+                                <label className="field-wide">Introduction<textarea value={content.toolsPage.description} maxLength={360} rows={3} disabled={!canEdit} onChange={(event) => updateToolsPageField('description', event.target.value)} required /></label>
+                                {[
+                                    ['network', 'Network category'],
+                                    ['security', 'Security category'],
+                                    ['utility', 'Developer & utility category'],
+                                ].map(([key, label]) => (
+                                    <label key={key}>{label}<input value={content.toolsPage.categoryNames[key]} maxLength={60} disabled={!canEdit} onChange={(event) => updateToolsPageField('categoryNames', { ...content.toolsPage.categoryNames, [key]: event.target.value })} required /></label>
+                                ))}
+                            </div>
+                        </section>
+                        <div className="section-divider"><span>BUILT-IN TOOL CARDS</span><span>{content.toolsPage.tools.filter((tool) => tool.visible !== false).length} visible · hide or reorder</span></div>
+                        <div className="service-editor-list">
+                            {content.toolsPage.tools.map((tool, index) => (
+                                <section className="card service-editor tools-admin-card" key={tool.id}>
+                                    <div className="service-editor-top">
+                                        <span className="service-editor-index">{String(index + 1).padStart(2, '0')}</span>
+                                        <div><h3>{tool.title}</h3><span>Built-in functionality</span></div>
+                                        <div className="tools-admin-order">
+                                            <button className="resource-edit-button" type="button" disabled={!canEdit || index === 0} onClick={() => moveToolsPageItem('tools', index, -1)} aria-label={`Move ${tool.title} up`}>↑</button>
+                                            <button className="resource-edit-button" type="button" disabled={!canEdit || index === content.toolsPage.tools.length - 1} onClick={() => moveToolsPageItem('tools', index, 1)} aria-label={`Move ${tool.title} down`}>↓</button>
+                                        </div>
+                                    </div>
+                                    <div className="editor-fields">
+                                        <label>Card title<input value={tool.title} maxLength={80} disabled={!canEdit} onChange={(event) => updateToolsPageItem('tools', index, 'title', event.target.value)} required /></label>
+                                        <label>Category<select value={tool.category} disabled={!canEdit} onChange={(event) => updateToolsPageItem('tools', index, 'category', event.target.value)}><option value="network">{content.toolsPage.categoryNames.network}</option><option value="security">{content.toolsPage.categoryNames.security}</option><option value="utility">{content.toolsPage.categoryNames.utility}</option></select></label>
+                                        <label className="field-wide">Short description<textarea value={tool.description} maxLength={240} rows={2} disabled={!canEdit} onChange={(event) => updateToolsPageItem('tools', index, 'description', event.target.value)} required /></label>
+                                        <label className="field-wide">Expandable details<textarea value={tool.details} maxLength={1000} rows={3} disabled={!canEdit} onChange={(event) => updateToolsPageItem('tools', index, 'details', event.target.value)} required /></label>
+                                    </div>
+                                    <div className="checkbox-editor tools-admin-visibility"><label><input type="checkbox" checked={tool.visible !== false} disabled={!canEdit} onChange={(event) => updateToolsPageItem('tools', index, 'visible', event.target.checked)} />Show this built-in tool on the public page</label></div>
+                                </section>
+                            ))}
+                        </div>
+                        <section className="card editor-section tools-admin-section">
+                            <div className="card-heading"><div><span className="card-eyebrow">DISPLAY-ONLY EXTERNAL LINKS</span><h2>Custom tool cards</h2></div><span className="card-period">{content.toolsPage.customCards.length}/12 cards</span></div>
+                            <p className="theme-help">Custom cards link to an HTTPS website; they do not add tool functionality or run code on this site.</p>
+                            <div className="service-editor-list">
+                                {content.toolsPage.customCards.map((card, index) => (
+                                    <section className="card service-editor tools-admin-card" key={card.id}>
+                                        <div className="service-editor-top">
+                                            <span className="service-editor-index">{String(index + 1).padStart(2, '0')}</span>
+                                            <div><h3>{card.title}</h3><span>External link card</span></div>
+                                            <div className="tools-admin-order">
+                                                <button className="resource-edit-button" type="button" disabled={!canEdit || index === 0} onClick={() => moveToolsPageItem('customCards', index, -1)} aria-label={`Move ${card.title} up`}>↑</button>
+                                                <button className="resource-edit-button" type="button" disabled={!canEdit || index === content.toolsPage.customCards.length - 1} onClick={() => moveToolsPageItem('customCards', index, 1)} aria-label={`Move ${card.title} down`}>↓</button>
+                                            </div>
+                                        </div>
+                                        <div className="editor-fields">
+                                            <label>Card title<input value={card.title} maxLength={80} disabled={!canEdit} onChange={(event) => updateToolsPageItem('customCards', index, 'title', event.target.value)} required /></label>
+                                            <label>Category<select value={card.category} disabled={!canEdit} onChange={(event) => updateToolsPageItem('customCards', index, 'category', event.target.value)}><option value="network">{content.toolsPage.categoryNames.network}</option><option value="security">{content.toolsPage.categoryNames.security}</option><option value="utility">{content.toolsPage.categoryNames.utility}</option></select></label>
+                                            <label className="field-wide">Short description<textarea value={card.description} maxLength={240} rows={2} disabled={!canEdit} onChange={(event) => updateToolsPageItem('customCards', index, 'description', event.target.value)} required /></label>
+                                            <label className="field-wide">HTTPS website URL<input type="url" value={card.url} maxLength={500} disabled={!canEdit} onChange={(event) => updateToolsPageItem('customCards', index, 'url', event.target.value)} required /></label>
+                                            <label className="field-wide">Expandable details<textarea value={card.details} maxLength={1000} rows={2} disabled={!canEdit} onChange={(event) => updateToolsPageItem('customCards', index, 'details', event.target.value)} /></label>
+                                        </div>
+                                        <div className="checkbox-editor tools-admin-visibility"><label><input type="checkbox" checked={card.visible} disabled={!canEdit} onChange={(event) => updateToolsPageItem('customCards', index, 'visible', event.target.checked)} />Show this external link card</label></div>
+                                        {canEdit && <button className="resource-edit-button page-archive-button" type="button" onClick={() => removeToolsPageItem('customCards', index)}>Remove card</button>}
+                                    </section>
+                                ))}
+                            </div>
+                            {canEdit && <div className="page-block-actions"><button className="resource-edit-button" type="button" disabled={content.toolsPage.customCards.length >= 12} onClick={addCustomToolCard}>Add external tool card +</button></div>}
+                        </section>
+                        <section className="card editor-section tools-admin-section">
+                            <div className="card-heading"><div><span className="card-eyebrow">FREE / OPEN-SOURCE PROJECTS</span><h2>Official release and source links</h2></div><span className="card-period">{content.toolsPage.downloads.length}/12 cards</span></div>
+                            <div className="editor-fields">
+                                <label>Section title<input value={content.toolsPage.downloadsTitle} maxLength={100} disabled={!canEdit} onChange={(event) => updateToolsPageField('downloadsTitle', event.target.value)} required /></label>
+                                <label className="field-wide">Section introduction<textarea value={content.toolsPage.downloadsDescription} maxLength={360} rows={3} disabled={!canEdit} onChange={(event) => updateToolsPageField('downloadsDescription', event.target.value)} required /></label>
+                            </div>
+                            <p className="theme-help">Use official project HTTPS pages. A source or release URL is required for every visible card. Not every project provides a Windows .exe.</p>
+                            <div className="service-editor-list">
+                                {content.toolsPage.downloads.map((project, index) => (
+                                    <section className="card service-editor tools-admin-card" key={project.id}>
+                                        <div className="service-editor-top">
+                                            <span className="service-editor-index">{String(index + 1).padStart(2, '0')}</span>
+                                            <div><h3>{project.title}</h3><span>{project.license}</span></div>
+                                            <div className="tools-admin-order">
+                                                <button className="resource-edit-button" type="button" disabled={!canEdit || index === 0} onClick={() => moveToolsPageItem('downloads', index, -1)} aria-label={`Move ${project.title} up`}>↑</button>
+                                                <button className="resource-edit-button" type="button" disabled={!canEdit || index === content.toolsPage.downloads.length - 1} onClick={() => moveToolsPageItem('downloads', index, 1)} aria-label={`Move ${project.title} down`}>↓</button>
+                                            </div>
+                                        </div>
+                                        <div className="editor-fields">
+                                            <label>Project name<input value={project.title} maxLength={80} disabled={!canEdit} onChange={(event) => updateToolsPageItem('downloads', index, 'title', event.target.value)} required /></label>
+                                            <label>License<input value={project.license} maxLength={60} disabled={!canEdit} onChange={(event) => updateToolsPageItem('downloads', index, 'license', event.target.value)} required /></label>
+                                            <label className="field-wide">Short description<textarea value={project.description} maxLength={240} rows={2} disabled={!canEdit} onChange={(event) => updateToolsPageItem('downloads', index, 'description', event.target.value)} required /></label>
+                                            <label className="field-wide">Installation notes<textarea value={project.details} maxLength={1000} rows={3} disabled={!canEdit} onChange={(event) => updateToolsPageItem('downloads', index, 'details', event.target.value)} required /></label>
+                                            <label>Official release URL<input type="url" value={project.releaseUrl} maxLength={500} disabled={!canEdit} onChange={(event) => updateToolsPageItem('downloads', index, 'releaseUrl', event.target.value)} /></label>
+                                            <label>Source &amp; license URL<input type="url" value={project.sourceUrl} maxLength={500} disabled={!canEdit} onChange={(event) => updateToolsPageItem('downloads', index, 'sourceUrl', event.target.value)} /></label>
+                                        </div>
+                                        <div className="checkbox-editor tools-admin-visibility"><label><input type="checkbox" checked={project.visible !== false} disabled={!canEdit} onChange={(event) => updateToolsPageItem('downloads', index, 'visible', event.target.checked)} />Show this project card</label></div>
+                                        {canEdit && <button className="resource-edit-button page-archive-button" type="button" onClick={() => removeToolsPageItem('downloads', index)}>Remove project card</button>}
+                                    </section>
+                                ))}
+                            </div>
+                            {canEdit && <div className="page-block-actions"><button className="resource-edit-button" type="button" disabled={content.toolsPage.downloads.length >= 12} onClick={addToolsDownloadCard}>Add open-source project +</button></div>}
+                        </section>
                     </>
                 )}
                 {activeContentTab === 'layout' && (

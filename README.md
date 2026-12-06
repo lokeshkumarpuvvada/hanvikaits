@@ -18,6 +18,17 @@ npm start
 Open `http://localhost:3000`. For automatic restarts during development, run
 `npm run dev`.
 
+The `/tools` page includes browser-based utilities and links to selected
+self-hostable networking and hardware projects. Some utilities contact their
+named third-party provider; public-host port scanning is intentionally disabled.
+Open-source project licenses and free-host resource limits still apply.
+
+The `/tools` speed test also links to the versioned Windows installer. It opens
+the online tools page in a dedicated app window and requires internet access.
+Build locally with `npm ci --prefix desktop` and
+`npm run dist:win --prefix desktop`; tagged releases attach the installer to
+GitHub Releases.
+
 ## Tests
 
 ```sh

@@ -17,6 +17,7 @@ const theme = {
     fontPreset: 'modern',
     autoMatch: false,
 };
+const toolsPage = require('./toolsPage');
 
 const overview = [
     { title: 'Firewall & Cyber Security', description: 'Fortinet, Sophos, IPS/IDS & VPN', serviceId: 'security' },
@@ -323,4 +324,5 @@ module.exports = {
     services,
     site,
     theme,
+    toolsPage,
 };

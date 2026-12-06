@@ -6,7 +6,12 @@ const http = require('node:http');
 const test = require('node:test');
 const createApp = require('../src/app');
 const { buildPgDumpConfig, streamPgDump } = require('../src/admin/backup');
-const { sanitizeContent, sanitizeHomeSectionOrder, sanitizeHomeSectionVisibility } = require('../src/admin/content');
+const {
+    sanitizeContent,
+    sanitizeHomeSectionOrder,
+    sanitizeHomeSectionVisibility,
+    sanitizeToolsPage,
+} = require('../src/admin/content');
 const { getCustomDomain, getPageSubdomain, sanitizePage, sanitizeTheme } = require('../src/admin/pages');
 const { sanitizeClientPageRevision } = require('../src/admin/page-client');
 const { normalizeWorkflowInput, reviewPage } = require('../src/admin/workflows');
@@ -330,6 +335,82 @@ test('homepage visibility defaults on, accepts partial updates, and rejects inva
     );
     assert.throws(() => sanitizeHomeSectionVisibility({ services: 'false' }), /true or false/i);
     assert.throws(() => sanitizeHomeSectionVisibility({ unknown: false }), /supported sections/i);
+});
+
+test('tools page content supports safe edits, visibility, ordering, and external cards', () => {
+    const toolsPage = {
+        ...siteData.toolsPage,
+        tools: [...siteData.toolsPage.tools].reverse().map((tool, index) => ({
+            ...tool,
+            visible: index !== 0,
+            ...(index === 0 ? { title: 'Updated hidden tool' } : {}),
+        })),
+        customCards: [{
+            id: 'custom-00000000-0000-4000-8000-000000000001',
+            title: 'External reference',
+            category: 'utility',
+            description: 'A display-only link.',
+            details: 'Opens the official reference in a new tab.',
+            url: 'https://example.com/tools',
+            visible: true,
+        }],
+        downloads: [
+            ...siteData.toolsPage.downloads,
+            {
+                id: 'dl-draft',
+                title: 'Draft project',
+                license: 'Check license',
+                description: 'Draft description.',
+                details: 'Draft installation notes.',
+                sourceUrl: '',
+                releaseUrl: '',
+                visible: false,
+            },
+        ],
+    };
+
+    const sanitized = sanitizeToolsPage(toolsPage);
+    assert.equal(sanitized.tools[0].id, siteData.toolsPage.tools.at(-1).id);
+    assert.equal(sanitized.tools[0].title, 'Updated hidden tool');
+    assert.equal(sanitized.tools[0].visible, false);
+    assert.equal(sanitized.customCards[0].url, 'https://example.com/tools');
+    assert.equal(sanitized.downloads.at(-1).visible, false);
+    assert.equal(sanitized.downloads.at(-1).sourceUrl, '');
+});
+
+test('tools page content rejects unsafe URLs and changes to built-in tool IDs', () => {
+    const validCustomCard = {
+        id: 'custom-00000000-0000-4000-8000-000000000001',
+        title: 'External reference',
+        category: 'utility',
+        description: 'A display-only link.',
+        details: '',
+        url: 'https://example.com/',
+        visible: true,
+    };
+    assert.throws(
+        () => sanitizeToolsPage({
+            ...siteData.toolsPage,
+            customCards: [{ ...validCustomCard, url: 'javascript:alert(1)' }],
+        }),
+        /valid HTTPS URL/i,
+    );
+    assert.throws(
+        () => sanitizeToolsPage({
+            ...siteData.toolsPage,
+            customCards: [{ ...validCustomCard, url: 'https://user:pass@example.com/' }],
+        }),
+        /without embedded credentials/i,
+    );
+    assert.throws(
+        () => sanitizeToolsPage({
+            ...siteData.toolsPage,
+            tools: siteData.toolsPage.tools.map((tool, index) => (
+                index === 0 ? { ...tool, id: 'new-tool' } : tool
+            )),
+        }),
+        /tool 1 is invalid/i,
+    );
 });
 
 test('workflow templates validate safe inputs and page review reports content checks', () => {
