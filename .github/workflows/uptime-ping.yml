@@ -2,7 +2,7 @@ name: Website uptime ping
 
 on:
   schedule:
-    - cron: '*/10 * * * *'
+    - cron: '3,13,23,33,43,53 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -19,9 +19,9 @@ jobs:
     env:
       UPTIME_URL: ${{ vars.UPTIME_URL || 'https://hanvikaits.onrender.com/healthz' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 22
       - name: Ping website health endpoint
         run: node scripts/uptime-ping.js

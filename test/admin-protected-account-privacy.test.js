@@ -106,6 +106,18 @@ test('protected Super Admin details are hidden from other Admin API responses', 
             actor_email: 'manager@example.test',
             actor_role: 'team_manager',
         },
+        {
+            id: 'protected-push-event',
+            event: 'auth.super_admin_push_approved',
+            details: {
+                deviceId: 'trusted-device-id',
+                ip: '10.27.5.132',
+                userAgent: 'Android Chrome',
+            },
+            created_at: new Date(0),
+            actor_email: protectedEmail,
+            actor_role: 'super_admin',
+        },
     ];
 
     process.env.ADMIN_ORIGIN = 'http://localhost:3001';
@@ -226,6 +238,10 @@ test('protected Super Admin details are hidden from other Admin API responses', 
     const hiddenLogs = await hiddenLogsResponse.json();
     assert.equal(hiddenLogs.logs[0].actor_email, null);
     assert.equal(hiddenLogs.logs[1].details.email, '[redacted]');
+    const hiddenPushLog = hiddenLogs.logs.find((log) => log.event === 'auth.super_admin_push_approved');
+    assert.deepEqual(hiddenPushLog.details, {});
+    assert.equal(JSON.stringify(hiddenLogs).includes('10.27.5.132'), false);
+    assert.equal(JSON.stringify(hiddenLogs).includes('Android Chrome'), false);
     assert.equal(JSON.stringify(hiddenLogs).includes(protectedEmail), false);
 
     const ownerUsersResponse = await request(protectedId, '/users');
@@ -238,4 +254,7 @@ test('protected Super Admin details are hidden from other Admin API responses', 
     const ownerLogs = await ownerLogsResponse.json();
     assert.equal(ownerLogs.logs[0].actor_email, protectedEmail);
     assert.equal(ownerLogs.logs[0].details.email, protectedEmail);
+    const ownerPushLog = ownerLogs.logs.find((log) => log.event === 'auth.super_admin_push_approved');
+    assert.equal(ownerPushLog.details.ip, '10.27.5.132');
+    assert.equal(ownerPushLog.details.userAgent, 'Android Chrome');
 });

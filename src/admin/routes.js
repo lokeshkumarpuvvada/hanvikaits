@@ -658,6 +658,9 @@ router.post('/auth/super-admin/push/devices', authenticate, asyncHandler(async (
             if (count.rows[0].count >= 5) return { status: 409 };
         }
 
+        const deviceId = existing.rows[0]?.id || crypto.randomUUID();
+        const registrationIp = req.ip || null;
+        const registrationUserAgent = (req.get('user-agent') || '').slice(0, 512) || null;
         await client.query(
             `INSERT INTO admin_push_subscriptions
                 (id, user_id, endpoint_hash, subscription_encrypted,
@@ -669,15 +672,19 @@ router.post('/auth/super-admin/push/devices', authenticate, asyncHandler(async (
                            registered_user_agent = EXCLUDED.registered_user_agent,
                            updated_at = NOW()`,
             [
-                crypto.randomUUID(),
+                deviceId,
                 req.adminUser.id,
                 endpointHash,
                 encryptAdminSecret(JSON.stringify(subscription)),
-                req.ip || null,
-                (req.get('user-agent') || '').slice(0, 512) || null,
+                registrationIp,
+                registrationUserAgent,
             ],
         );
-        await writeAuditLog(client, req.adminUser.id, 'auth.super_admin_push_device_registered');
+        await writeAuditLog(client, req.adminUser.id, 'auth.super_admin_push_device_registered', {
+            deviceId,
+            ip: registrationIp,
+            userAgent: registrationUserAgent,
+        });
         const registered = await client.query(
             'SELECT COUNT(*)::integer AS count FROM admin_push_subscriptions WHERE user_id = $1',
             [req.adminUser.id],
@@ -888,7 +895,11 @@ router.post('/auth/super-admin/push/decision', pushDecisionLimiter, asyncHandler
             client,
             challenge.rows[0].user_id,
             approved ? 'auth.super_admin_push_approved' : 'auth.super_admin_push_rejected',
-            { ...(hasDeviceId ? { deviceId } : {}), ip: req.ip || null },
+            {
+                ...(hasDeviceId ? { deviceId } : {}),
+                ip: req.ip || null,
+                userAgent: (req.get('user-agent') || '').slice(0, 512) || null,
+            },
         );
         return true;
     });
@@ -2961,6 +2972,9 @@ router.get('/logs', authenticate, requirePermissions('logs.view'), asyncHandler(
     );
     const logs = result.rows.map((log) => {
         const details = log.details;
+        if (!canViewProtectedAccount && log.event.startsWith('auth.super_admin_push_')) {
+            return { ...log, details: {} };
+        }
         if (canViewProtectedAccount || !details || typeof details !== 'object'
             || Array.isArray(details)
             || typeof details.email !== 'string'

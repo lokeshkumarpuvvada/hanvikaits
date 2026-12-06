@@ -30,5 +30,30 @@ jobs:
             admin/package-lock.json
       - run: npm ci
       - run: npm ci --prefix admin
-      - run: npm run check
+      - name: Lint, test, and enforce coverage thresholds
+        run: npm run check 2>&1 | tee quality-report.txt
       - run: npm run admin:build
+      - name: Add quality report to the job summary
+        if: always()
+        shell: bash
+        run: |
+          if [ -f quality-report.txt ]; then
+            {
+              echo "## Lint, unit test, and coverage report"
+              echo
+              echo "<details><summary>Show full report, including uncovered lines</summary>"
+              echo
+              echo '```text'
+              cat quality-report.txt
+              echo '```'
+              echo "</details>"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload quality report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-report
+          path: quality-report.txt
+          if-no-files-found: warn
+          retention-days: 14

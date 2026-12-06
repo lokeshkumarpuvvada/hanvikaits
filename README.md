@@ -35,6 +35,9 @@ GitHub Releases.
 npm test
 ```
 
+Run the complete local quality gate with `npm run check` to include ESLint,
+syntax validation, and the unit-test coverage thresholds.
+
 ## Versioning
 
 The root application follows Semantic Versioning (`MAJOR.MINOR.PATCH`):
@@ -54,17 +57,37 @@ The root `render.yaml` contains the Node web service and health-check settings.
 Its build installs PostgreSQL 18 client tools so database backups can use
 `pg_dump`.
 The repository includes a GitHub Actions workflow to ping the public health
-endpoint every 10 minutes; scheduling begins after it reaches the default
-branch.
+endpoint every 10 minutes, offset from the start of each hour; scheduling
+begins after it reaches the default branch. GitHub may delay scheduled runs
+during periods of high Actions load.
 
 ## Continuous integration
 
-The `CI` GitHub Actions workflow runs `npm run check` and
-`npm run admin:build` on every push and on pull requests targeting `main`.
+The `CI` GitHub Actions workflow runs ESLint, the Node.js unit tests, server
+syntax validation, and the Admin production build on every push and on pull
+requests targeting `main`. Unit-test coverage must meet 70% line, 60% branch,
+and 75% function thresholds. The detailed coverage report includes uncovered
+lines and is attached to the workflow run.
+
+The `CodeQL` workflow scans JavaScript and TypeScript with extended security
+queries, uploads SARIF findings to GitHub Code Scanning, and fails on
+medium-or-higher security findings or error-level results. The `Dependency
+audit` workflow checks both npm lockfiles and attaches the full audit report
+to each run.
+
+## Automated releases
+
+Update the root `package.json` and `package-lock.json` versions together, then
+push a matching `v<version>` tag (for example, `v1.0.1`). The `Release`
+workflow verifies the tag, runs the quality checks, builds the Admin app, and
+publishes a GitHub Release with generated release notes and the Windows speed
+test installer. It does not publish to npm or deploy to Render.
+
 Render's `autoDeployTrigger: checksPass` waits for the linked branch's CI
-checks before deploying. This gates deployment, not merging; blocking a merge
-still requires branch protection for `main` with pull requests and the
-`CI / tests-and-admin-build` status check required.
+checks before deploying. This gates deployment, not merging. To enforce these
+gates on pull requests, configure branch protection for `main` to require
+`CI / tests-and-admin-build`, `CodeQL / sast-and-security-gate`, and
+`Dependency audit / audit-root` plus `Dependency audit / audit-admin`.
 
 ## Dependency security
 

@@ -1,0 +1,124 @@
+name: CodeQL
+
+on:
+  push:
+  pull_request:
+    branches:
+      - main
+  schedule:
+    - cron: '45 2 * * 1'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+  security-events: write
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: sast-and-security-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: javascript-typescript
+          build-mode: none
+          queries: +security-extended
+      - name: Run CodeQL analysis
+        id: analyze
+        uses: github/codeql-action/analyze@v4
+        with:
+          output: ${{ runner.temp }}/codeql-sarif
+          category: /language:javascript-typescript
+      - name: Report findings and enforce the security gate
+        env:
+          SARIF_DIR: ${{ steps.analyze.outputs.sarif-output }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import sys
+
+          sarif_dir = Path(os.environ["SARIF_DIR"])
+          reports = sorted(sarif_dir.rglob("*.sarif")) if sarif_dir.is_dir() else []
+          if not reports:
+              print(f"CodeQL produced no SARIF report in {sarif_dir}", file=sys.stderr)
+              sys.exit(1)
+
+          findings = []
+          blocking = []
+          for report_path in reports:
+              report = json.loads(report_path.read_text(encoding="utf-8"))
+              for run in report.get("runs", []):
+                  rules = {
+                      rule.get("id"): rule
+                      for rule in run.get("tool", {}).get("driver", {}).get("rules", [])
+                  }
+                  for result in run.get("results", []):
+                      rule_id = result.get("ruleId", "unknown")
+                      rule = rules.get(rule_id, {})
+                      properties = rule.get("properties", {})
+                      severity = properties.get("security-severity")
+                      try:
+                          severity_value = float(severity)
+                      except (TypeError, ValueError):
+                          severity_value = None
+                      location = (result.get("locations") or [{}])[0]
+                      physical = location.get("physicalLocation", {})
+                      artifact = physical.get("artifactLocation", {}).get("uri", "unknown")
+                      line = physical.get("region", {}).get("startLine", "?")
+                      message = result.get("message", {}).get("text", "No message supplied")
+                      finding = {
+                          "rule": rule_id,
+                          "severity": severity if severity is not None else result.get("level", "unrated"),
+                          "location": f"{artifact}:{line}",
+                          "message": message.replace("|", "\\|").replace("\n", " ")[:500],
+                      }
+                      findings.append(finding)
+                      if (severity_value is not None and severity_value >= 4.0) or result.get("level") == "error":
+                          blocking.append(finding)
+
+          print(f"CodeQL reported {len(findings)} finding(s); {len(blocking)} meet the blocking threshold.")
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as summary:
+                  summary.write("## CodeQL SAST report\n\n")
+                  if findings:
+                      summary.write("| Rule | Severity | Location | Finding |\n|---|---:|---|---|\n")
+                      for finding in findings:
+                          summary.write(
+                              f"| `{finding['rule']}` | {finding['severity']} | "
+                              f"`{finding['location']}` | {finding['message']} |\n"
+                          )
+                  else:
+                      summary.write("No CodeQL findings.\n")
+                  summary.write(
+                      "\nGate: fail on findings rated medium or above (security severity >= 4.0) "
+                      "or SARIF error-level findings.\n"
+                  )
+
+          for finding in findings:
+              print(
+                  f"{finding['severity']} {finding['rule']} at {finding['location']}: "
+                  f"{finding['message']}"
+              )
+          if blocking:
+              sys.exit(1)
+          PY
+      - name: Upload CodeQL SARIF report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: codeql-sarif
+          path: ${{ runner.temp }}/codeql-sarif
+          if-no-files-found: warn
+          retention-days: 14

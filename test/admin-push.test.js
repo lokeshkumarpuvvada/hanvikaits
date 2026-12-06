@@ -183,7 +183,10 @@ test('Super Admin push approval uses one-time challenge capabilities and creates
             return { rows: [] };
         }
         if (sql.startsWith('insert into security_logs')) {
-            auditEvents.push(params[1]);
+            auditEvents.push({
+                event: params[1],
+                details: JSON.parse(params[2]),
+            });
             return { rows: [] };
         }
         throw new Error(`Unexpected test SQL: ${sql}`);
@@ -271,7 +274,16 @@ test('Super Admin push approval uses one-time challenge capabilities and creates
 
     const replay = await request('/auth/super-admin/push/status', challengeResponse);
     assert.deepEqual(await replay.json(), { status: 'expired' });
-    assert.deepEqual(auditEvents, ['auth.super_admin_push_approved', 'auth.super_admin_push_login_succeeded']);
+    assert.deepEqual(
+        auditEvents.map(({ event }) => event),
+        ['auth.super_admin_push_approved', 'auth.super_admin_push_login_succeeded'],
+    );
+    const approvalAudit = auditEvents.find(({ event }) => event === 'auth.super_admin_push_approved');
+    assert.deepEqual(approvalAudit.details, {
+        deviceId: approvalDeviceId,
+        ip: '127.0.0.1',
+        userAgent: 'Android Chrome',
+    });
 
     const legacyRequested = await request('/auth/super-admin/push/request', { email: 'attacker@example.test' });
     const legacyChallenge = await legacyRequested.json();
@@ -285,7 +297,13 @@ test('Super Admin push approval uses one-time challenge capabilities and creates
 });
 
 test('trusted phone management reports registration details and prevents removing the last phone', async (t) => {
-    const envKeys = ['ADMIN_ORIGIN', 'DATABASE_SSL', 'DATABASE_URL', 'JWT_SECRET'];
+    const envKeys = [
+        'ADMIN_ORIGIN',
+        'ADMIN_TOTP_ENCRYPTION_KEY',
+        'DATABASE_SSL',
+        'DATABASE_URL',
+        'JWT_SECRET',
+    ];
     const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
     const previousMethods = {
         connect: Pool.prototype.connect,
@@ -323,6 +341,7 @@ test('trusted phone management reports registration details and prevents removin
     const auditEvents = [];
 
     process.env.ADMIN_ORIGIN = 'http://localhost:3001';
+    process.env.ADMIN_TOTP_ENCRYPTION_KEY = 'test-totp-encryption-key-with-at-least-32-bytes';
     process.env.DATABASE_SSL = 'false';
     process.env.DATABASE_URL = 'postgresql://test:test@localhost/admin';
     process.env.JWT_SECRET = 'test-secret-with-more-than-thirty-two-bytes';
@@ -354,8 +373,25 @@ test('trusted phone management reports registration details and prevents removin
             if (index !== -1) devices.splice(index, 1);
             return { rows: [] };
         }
+        if (sql.startsWith('insert into admin_push_subscriptions')) {
+            devices.push({
+                id: params[0],
+                registeredIp: params[4],
+                registeredUserAgent: params[5],
+            });
+            return { rows: [] };
+        }
+        if (sql.startsWith('select id from admin_push_subscriptions where user_id = $1')) {
+            return { rows: [] };
+        }
+        if (sql.startsWith('select count(*)::integer as count from admin_push_subscriptions')) {
+            return { rows: [{ count: devices.length }] };
+        }
         if (sql.startsWith('insert into security_logs')) {
-            auditEvents.push(params[1]);
+            auditEvents.push({
+                event: params[1],
+                details: JSON.parse(params[2]),
+            });
             return { rows: [] };
         }
         throw new Error(`Unexpected test SQL: ${sql}`);
@@ -387,12 +423,15 @@ test('trusted phone management reports registration details and prevents removin
         { algorithm: 'HS256', issuer: 'hanvika-admin', expiresIn: '1h' },
     );
     const baseUrl = `http://127.0.0.1:${server.address().port}/api/admin`;
-    const request = (path, method = 'GET') => fetch(`${baseUrl}${path}`, {
+    const request = (path, method = 'GET', body) => fetch(`${baseUrl}${path}`, {
         method,
         headers: {
             Origin: process.env.ADMIN_ORIGIN,
             Cookie: `${COOKIE_NAME}=${token}`,
+            'Content-Type': 'application/json',
+            'User-Agent': 'Android Chrome',
         },
+        ...(body ? { body: JSON.stringify(body) } : {}),
     });
 
     const listed = await request('/auth/super-admin/push/devices');
@@ -408,5 +447,27 @@ test('trusted phone management reports registration details and prevents removin
         error: 'Register another trusted phone before removing the last one.',
     });
     assert.equal(devices.length, 1);
-    assert.deepEqual(auditEvents, ['auth.super_admin_push_device_removed']);
+
+    const registrationKeys = crypto.createECDH('prime256v1');
+    registrationKeys.generateKeys();
+    const subscription = {
+        endpoint: 'https://fcm.googleapis.com/fcm/send/new-test-endpoint',
+        expirationTime: null,
+        keys: {
+            p256dh: registrationKeys.getPublicKey('base64url'),
+            auth: Buffer.alloc(16, 2).toString('base64url'),
+        },
+    };
+    const registered = await request('/auth/super-admin/push/devices', 'POST', { subscription });
+    assert.equal(registered.status, 201);
+    const registrationAudit = auditEvents.find(({ event }) => event === 'auth.super_admin_push_device_registered');
+    assert.deepEqual(registrationAudit.details, {
+        deviceId: devices[1].id,
+        ip: '127.0.0.1',
+        userAgent: 'Android Chrome',
+    });
+    assert.deepEqual(
+        auditEvents.map(({ event }) => event),
+        ['auth.super_admin_push_device_removed', 'auth.super_admin_push_device_registered'],
+    );
 });

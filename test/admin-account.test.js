@@ -1,6 +1,5 @@
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
-const http = require('node:http');
 const jwt = require('jsonwebtoken');
 const nodemailer = require('nodemailer');
 const { Pool } = require('pg');

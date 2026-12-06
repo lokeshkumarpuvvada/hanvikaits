@@ -94,7 +94,9 @@ related commits rather than treating every small fix as a separate feature.
    and approval metadata, and the rule that at least one trusted phone must
    remain. Compatibility with older Service Workers was added to prevent
    approval expiry while existing phones update. (`19c606c`, `e7f9f2b`,
-   `74a9ea3`, `b5c7f3e`)
+   `74a9ea3`, `b5c7f3e`). Registration and approval events now include device,
+   IP, and browser details in Security Logs, visible only to the protected
+   Super Admin.
 10. **2026-12-05 — Super Admin-only permissions:** Restricted selected
     high-impact permissions to the protected Super Admin and added migration
     `023-super-admin-only-permissions.sql`. (`b5c7f3e`)
@@ -443,7 +445,10 @@ Record:
 
 Logs are timestamped, retained in PostgreSQL, and visible to roles with
 `logs.view` (granted to the built-in `admin` and `super_admin` roles). Do not
-store unnecessary personal data in event details.
+store unnecessary personal data in event details. Trusted-phone registration
+and push approval records include their timestamp, device identifier, IP, and
+browser/device user agent. These event details are visible only to the protected
+Super Admin; other log viewers see the event without its details.
 
 ## Roles and permissions
 

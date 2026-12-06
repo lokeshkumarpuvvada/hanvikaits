@@ -7,7 +7,9 @@
     "start": "node server.js",
     "dev": "node --watch server.js",
     "test": "node --test",
-    "check": "node --check server.js && node --test",
+    "lint": "eslint . --max-warnings=0",
+    "test:coverage": "node --experimental-test-coverage --test --test-coverage-lines=70 --test-coverage-branches=60 --test-coverage-functions=75",
+    "check": "npm run lint && node --check server.js && npm run test:coverage",
     "admin:migrate": "node scripts/migrate-admin.js",
     "admin:create-user": "node scripts/bootstrap-admin.js",
     "admin:set-password": "node scripts/set-admin-password.js",
@@ -33,5 +35,11 @@
     "pg": "^8.23.1",
     "web-push": "^4.0.0",
     "yazl": "^3.3.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react": "^7.37.5",
+    "globals": "^16.5.0"
   }
 }

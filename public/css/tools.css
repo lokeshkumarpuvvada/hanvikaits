@@ -904,11 +904,15 @@
 }
 
 .speed-test-gauge-reading {
-    position: absolute;
-    top: 58%;
     display: grid;
+    width: min(100%, 190px);
     justify-items: center;
-    gap: .1rem;
+    gap: .05rem;
+    margin-top: -.1rem;
+    padding: .35rem .75rem;
+    border: 1px solid var(--tools-border);
+    border-radius: 12px;
+    background: var(--tools-surface);
     pointer-events: none;
 }
 
@@ -922,7 +926,7 @@
 
 .speed-test-gauge-reading strong {
     color: var(--text);
-    font-size: clamp(2.6rem, 6vw, 4rem);
+    font-size: clamp(1.6rem, 4vw, 2.25rem);
     font-variant-numeric: tabular-nums;
     font-weight: 500;
     line-height: 1;
@@ -1582,6 +1586,15 @@
         width: min(100%, 270px);
     }
 
+    .speed-test-gauge-reading {
+        width: min(100%, 145px);
+        padding: .15rem .4rem;
+    }
+
+    .speed-test-gauge-reading span {
+        font-size: .52rem;
+    }
+
     .speed-test-visuals {
         grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr);
         gap: .2rem;
@@ -1609,7 +1622,11 @@
     }
 
     .speed-test-gauge-reading strong {
-        font-size: 1.9rem;
+        font-size: 1.45rem;
+    }
+
+    .speed-test-gauge-reading small {
+        font-size: .6rem;
     }
 
     .speed-test-go {
@@ -1711,7 +1728,7 @@
     }
 
     .speed-test-gauge svg {
-        width: min(100%, 280px);
+        width: min(100%, 225px);
     }
 
     .speed-test-visuals {
@@ -1737,15 +1754,24 @@
     }
 
     .speed-test-chart svg {
-        max-height: 95px;
+        max-height: 82px;
     }
 
     .speed-test-gauge-reading {
-        top: 56%;
+        width: min(100%, 145px);
+        padding: .15rem .4rem;
+    }
+
+    .speed-test-gauge-reading span {
+        font-size: .5rem;
     }
 
     .speed-test-gauge-reading strong {
-        font-size: 1.7rem;
+        font-size: 1.35rem;
+    }
+
+    .speed-test-gauge-reading small {
+        font-size: .58rem;
     }
 
     .speed-test-go {
