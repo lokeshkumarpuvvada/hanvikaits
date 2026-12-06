@@ -68,6 +68,7 @@ test('tools page renders navigation, tool categories, and local assets', async (
     assert.match(scriptText, /label: '1k'/);
     assert.match(scriptText, /speedtest-gauge-needle/);
     assert.match(scriptText, /Math\.log10\(speedMbps \+ 1\) \/ Math\.log10\(SPEED_GAUGE_MAX_MBPS \+ 1\)/);
+    assert.match(scriptText, /finally \{\s+if \(tool\.id === 'speed'\) \{\s+const needle = form\.querySelector\('#speedtest-gauge-needle'\);\s+if \(needle\) needle\.setAttribute\('transform', 'rotate\(0 120 125\)'\);/);
     assert.match(scriptText, /speed-test-chart/);
     assert.match(scriptText, /renderSpeedTestChart/);
     assert.match(scriptText, /recordSpeedChartSample/);

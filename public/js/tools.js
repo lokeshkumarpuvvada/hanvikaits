@@ -1328,6 +1328,10 @@
                 ? 'The request timed out. Please try again.'
                 : error.message || 'Tool request failed. Please try again.');
         } finally {
+            if (tool.id === 'speed') {
+                const needle = form.querySelector('#speedtest-gauge-needle');
+                if (needle) needle.setAttribute('transform', 'rotate(0 120 125)');
+            }
             setLoading(false);
         }
     }
