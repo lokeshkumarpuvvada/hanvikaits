@@ -16,9 +16,10 @@ server, browser, or installation step is needed. The speed test itself requires
 internet access and sends measurement requests to Cloudflare.
 
 On launch, the app requests public-IP, network-provider (ASN organization), and
-region metadata from Cloudflare. During a test it shows live download/upload
-throughput and estimated browsing, gaming, and streaming indicators. The
-indicators are estimates based on the measured latency and throughput, not
-guarantees. The gauge uses evenly spaced 0-1000 Mbps marks and clamps its
-needle at 1000 Mbps; the numeric result continues to show the measured speed.
-See the in-app disclosure for the measurement limitations.
+region metadata from Cloudflare. It displays the provider and public IP on the
+left, and the Cloudflare test destination on the right. During a test it shows
+live download/upload throughput and estimated browsing, gaming, and streaming
+indicators. The indicators are estimates based on the measured latency and
+throughput, not guarantees. The gauge uses evenly spaced 0-1000 Mbps marks and
+clamps its needle at 1000 Mbps; the numeric result continues to show the
+measured speed. See the in-app disclosure for the measurement limitations.

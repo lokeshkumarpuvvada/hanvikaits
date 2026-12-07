@@ -75,6 +75,10 @@
     const grid = document.getElementById('tools-grid');
     const dialog = document.getElementById('tool-dialog');
     const content = document.getElementById('tool-dialog-content');
+    const speedTestNetworkLookups = new WeakMap();
+    const speedTestProviderCacheTtlMs = 6 * 60 * 60 * 1000;
+    const speedTestProviderFailureCacheTtlMs = 5 * 60 * 1000;
+    let speedTestProviderCache = null;
     const search = document.getElementById('tools-search');
     const count = document.getElementById('tools-count');
     const empty = document.getElementById('tools-empty');
@@ -140,12 +144,14 @@
                 return `<p class="tool-note">Your IP and approximate location are requested from ipwho.is. That service receives your request.</p>${runButton('Find my IP')}`;
             case 'speed':
                 return `<section class="speed-test-panel" aria-label="Internet speed test">
-                    <div class="speed-test-server-bar"><span>HANVIKA SPEED TEST</span><span>Test server <strong id="speedtest-server">Cloudflare edge · automatic routing</strong></span></div>
+                    <div class="speed-test-server-bar">
+                        <span><span>ISP / PROVIDER</span><strong id="speedtest-isp">Looking up…</strong></span>
+                        <span><span>TEST SERVER</span><strong id="speedtest-server">Cloudflare · speed.cloudflare.com (automatic routing)</strong></span>
+                    </div>
                     <div class="speed-test-primary-metrics" aria-label="Primary test results">
                         <div class="speed-test-metric"><span>IDLE PING</span><strong id="speedtest-ping">--</strong><small>ms</small></div>
                         <div class="speed-test-metric"><span>DOWNLOAD</span><strong id="speedtest-download">--</strong><small>Mbps</small></div>
                         <div class="speed-test-metric"><span>UPLOAD</span><strong id="speedtest-upload">--</strong><small>Mbps</small></div>
-                        <button class="tool-action speed-test-go" type="submit" data-tool-run>GO</button>
                     </div>
                     <div class="speed-test-visuals">
                         <div class="speed-test-gauge" aria-live="polite">
@@ -164,6 +170,7 @@
                                     <circle cx="120" cy="125" r="4.5"></circle>
                                 </g>
                             </svg>
+                            <button class="tool-action speed-test-go" type="submit" data-tool-run>GO</button>
                             <div class="speed-test-gauge-reading">
                                 <span id="speedtest-phase">Ready</span>
                                 <strong id="speedtest-reading">--</strong>
@@ -194,32 +201,7 @@
                         <div class="speed-test-metric"><span>UPLOAD RTT</span><strong id="speedtest-upload-latency">--</strong><small>ms under load</small></div>
                         <div class="speed-test-metric"><span>JITTER</span><strong id="speedtest-jitter">--</strong><small>ms</small></div>
                         <div class="speed-test-metric"><span>HTTP PROBE LOSS</span><strong id="speedtest-probe-loss">--</strong><small>HTTP only, not IP packet loss</small></div>
-                        <div class="speed-test-rating" aria-live="polite"><span>CONNECTION RATING</span><strong id="speedtest-rating">Not rated</strong><small id="speedtest-rating-note">Run the test for an estimate</small></div>
-                    </div>
-                    <div class="speed-test-info-row" aria-label="Network details">
-                        <div class="speed-test-info"><span>PUBLIC IP</span><strong id="speedtest-ip">After test</strong></div>
-                        <div class="speed-test-info"><span>ISP / PROVIDER</span><strong id="speedtest-isp">Lookup off</strong></div>
-                        <div class="speed-test-info"><span>APPROX. LOCATION</span><strong id="speedtest-location">Lookup off</strong></div>
-                        <div class="speed-test-info"><span>CLOUDFLARE EDGE PoP</span><strong id="speedtest-edge">Not exposed</strong></div>
-                    </div>
-                    <div class="speed-test-options">
-                        <label class="tool-checkbox"><input name="lookupIsp" type="checkbox"> ISP / location lookup (sends IP to ipwho.is)</label>
-                        <div class="speed-test-plan-copy">
-                            <details class="speed-test-plan">
-                                <summary>Compare with my ISP plan</summary>
-                                <div class="speed-test-plan-fields">
-                                    <label>Plan download (Mbps)<input name="planDownload" type="number" min="1" max="100000" placeholder="e.g. 100"></label>
-                                    <label>Plan upload (Mbps)<input name="planUpload" type="number" min="1" max="100000" placeholder="e.g. 40"></label>
-                                </div>
-                            </details>
-                            <button class="tool-copy speed-test-copy" type="button" data-copy-result data-speedtest-copy aria-label="Copy full report" title="Copy full report" disabled>Copy</button>
-                            <a class="tool-copy speed-test-download" href="https://github.com/lokeshkumarpuvvada/hanvikaits/releases/latest" target="_blank" rel="noopener noreferrer">Desktop Website (legacy)</a>
-                        </div>
-                        <p class="tool-note">10s each way · ~250 MB at 100 Mbps; unmetered internet recommended.</p>
-                        <details class="speed-test-disclosure">
-                            <summary>Server and privacy details</summary>
-                            <p>Cloudflare automatically routes to an edge; there are no independently selectable city/ISP servers here. Cloudflare sees your public IP during the test. Enabling ISP lookup also shares it with ipwho.is.</p>
-                        </details>
+                        <div class="speed-test-rating" aria-live="polite"><strong id="speedtest-rating">Not rated</strong></div>
                     </div>
                 </section>`;
             case 'website':
@@ -269,6 +251,67 @@
         }
     }
 
+    async function lookupIspDetails() {
+        const response = await fetchTimed('https://ipwho.is/', { cache: 'no-store' }, 8000);
+        if (!response.ok) throw new Error(`ISP lookup returned HTTP ${response.status}.`);
+        const result = await response.json();
+        if (!result.success) throw new Error(result.message || 'ISP lookup failed.');
+        const isp = result.connection?.isp?.trim();
+        if (!isp) throw new Error('ISP lookup returned no provider name.');
+        return { isp };
+    }
+
+    function settleLookup(promise, service, fallback) {
+        return promise.then(
+            (value) => ({ value, warning: '' }),
+            (error) => ({
+                value: fallback,
+                warning: error.name === 'AbortError'
+                    ? `${service} lookup timed out.`
+                    : error.message || `${service} lookup failed.`,
+            }),
+        );
+    }
+
+    function loadSpeedTestNetworkDetails(form) {
+        const existing = speedTestNetworkLookups.get(form);
+        if (existing) return existing;
+
+        const cached = speedTestProviderCache;
+        const cacheTtlMs = cached?.warning
+            ? speedTestProviderFailureCacheTtlMs
+            : speedTestProviderCacheTtlMs;
+        const cachedProvider = cached && Date.now() - cached.cachedAt < cacheTtlMs
+            ? cached
+            : null;
+        updateSpeedTest(form, 'Ready', {
+            isp: cachedProvider ? cachedProvider.isp : 'Looking up…',
+        });
+
+        const lookup = (cachedProvider
+            ? Promise.resolve({ value: { isp: cachedProvider.isp }, warning: cachedProvider.warning || '' })
+            : settleLookup(lookupIspDetails(), 'ISP', { isp: 'Unavailable' })
+        ).then((provider) => {
+            const rateLimited = provider.warning.includes('HTTP 429');
+            const networkDetails = {
+                isp: provider.warning ? (rateLimited ? 'Rate limited' : 'Unavailable') : provider.value.isp,
+                warnings: provider.warning ? [provider.warning] : [],
+            };
+            speedTestProviderCache = {
+                isp: networkDetails.isp,
+                warning: provider.warning,
+                cachedAt: Date.now(),
+            };
+            updateSpeedTest(form, 'Ready', networkDetails);
+            setStatus(rateLimited
+                ? 'ISP lookup is rate-limited (HTTP 429). Try again later.'
+                : provider.warning);
+            return networkDetails;
+        });
+        speedTestNetworkLookups.set(form, lookup);
+        return lookup;
+    }
+
     function openTool(tool) {
         document.getElementById('tool-dialog-title').textContent = tool.title;
         document.getElementById('tool-dialog-category').textContent = tool.disabled
@@ -283,6 +326,10 @@
             content.querySelector('.tool-intro-details').textContent = tool.details;
         }
         dialog.showModal();
+        if (isSpeedTest) {
+            const form = content.querySelector('[data-tool-form]');
+            loadSpeedTestNetworkDetails(form).catch((error) => setStatus(error.message || 'Network details unavailable.'));
+        }
         content.querySelector('[name="text"]')?.focus();
         const qrType = content.querySelector('[name="qrType"]');
         if (qrType) qrType.addEventListener('change', updateQrFields);
@@ -361,14 +408,10 @@
         setMetric('speedtest-upload-latency', values.uploadLatency, 0);
         setMetric('speedtest-jitter', values.jitter, 0);
         setMetric('speedtest-probe-loss', values.probeLoss, 1);
-        setText('speedtest-ip', values.ip);
         setText('speedtest-isp', values.isp);
-        setText('speedtest-location', values.location);
-        setText('speedtest-edge', values.edge);
         setText('speedtest-server', values.server);
         if (values.rating) {
             setText('speedtest-rating', values.rating.label);
-            setText('speedtest-rating-note', values.rating.note);
         }
     }
 
@@ -415,6 +458,18 @@
         samples.push({ seconds: Math.min(10, seconds), mbps: speed });
         progress.bytes = bytes;
         progress.seconds = seconds;
+    }
+
+    function medianSpeedChartSamples(roundSamples) {
+        return Array.from({ length: 11 }, (_, second) => ({
+            seconds: second,
+            mbps: median(roundSamples.map((samples) => {
+                const nearest = samples.reduce((best, sample) => (
+                    Math.abs(sample.seconds - second) < Math.abs(best.seconds - second) ? sample : best
+                ));
+                return nearest.mbps;
+            })),
+        }));
     }
 
     function passwordStrength(password) {
@@ -524,29 +579,11 @@
             }
             const seconds = (performance.now() - startedAt) / 1000;
             if (bytes <= 0 || seconds <= 0) throw new Error('Speed-test download returned no measurable data.');
-            return { bytes, seconds, requestSeconds, metadata: cloudflareMetadata(response.headers) };
+            return { bytes, seconds, requestSeconds };
         } finally {
             clearTimeout(timeout);
             if (reader) reader.releaseLock();
         }
-    }
-
-    function cloudflareMetadata(headers) {
-        const read = (...names) => names.map((name) => headers.get(name)).find((value) => value?.trim())?.trim() || '';
-        const decode = (value) => {
-            try {
-                return decodeURIComponent(value.replace(/\+/gu, ' '));
-            } catch {
-                return value;
-            }
-        };
-        return {
-            ip: read('cf-meta-ip'),
-            colo: read('cf-meta-colo'),
-            city: decode(read('cf-meta-city')),
-            region: decode(read('cf-meta-region')),
-            country: decode(read('cf-meta-country')),
-        };
     }
 
     function rateConnection(download, upload, ping, jitter, downloadLatency, uploadLatency) {
@@ -621,7 +658,6 @@
         const controller = new AbortController();
         const startedAt = performance.now();
         const deadline = startedAt + durationMs;
-        const metadata = { ip: '', colo: '', city: '', region: '', country: '' };
         let bytes = 0;
         let requestNumber = 0;
         let stopped = false;
@@ -648,10 +684,6 @@
                     requestNumber += 1;
                     const response = await fetch(url, { cache: 'no-store', signal: controller.signal });
                     if (!response.ok) throw new Error(`Speed-test server returned HTTP ${response.status}.`);
-                    const responseMetadata = cloudflareMetadata(response.headers);
-                    Object.keys(metadata).forEach((key) => {
-                        if (responseMetadata[key]) metadata[key] = responseMetadata[key];
-                    });
                     if (!response.body?.getReader) throw new Error('This browser cannot stream the speed-test response.');
                     reader = response.body.getReader();
                     while (!stopped) {
@@ -677,7 +709,7 @@
             if (failedWorker) throw failedWorker.reason;
             const seconds = (performance.now() - startedAt) / 1000;
             if (bytes <= 0 || seconds <= 0) throw new Error('Speed-test download returned no measurable data.');
-            return { bytes, seconds, metadata };
+            return { bytes, seconds };
         } finally {
             clearTimeout(timeout);
             document.removeEventListener('visibilitychange', onVisibilityChange);
@@ -864,7 +896,8 @@
         const value = (key) => String(data.get(key) || '');
         const setLoading = (loading) => {
             button.disabled = loading;
-            button.textContent = loading ? 'Working…' : button.dataset.label;
+            button.textContent = loading && tool.id === 'speed' ? 'WAIT' : loading ? 'Working…' : button.dataset.label;
+            form.classList.toggle('is-running', loading);
         };
         if (!button.dataset.label) button.dataset.label = button.textContent;
         setLoading(true);
@@ -884,15 +917,14 @@
                     if (document.visibilityState === 'hidden') {
                         throw new Error('Keep this tab visible before starting for a reliable result.');
                     }
-                    form.querySelector('[data-speedtest-copy]').disabled = true;
-                    const testStartedAt = performance.now();
+                    setStatus('Checking network details…');
+                    const networkDetails = await loadSpeedTestNetworkDetails(form);
+                    setStatus('');
                     const phaseDurationMs = 10_000;
-                    const serverName = 'Cloudflare edge · automatic routing';
-                    const downloadChartSamples = [{ seconds: 0, mbps: 0 }];
-                    const uploadChartSamples = [{ seconds: 0, mbps: 0 }];
-                    const downloadChartProgress = { bytes: 0, seconds: 0 };
-                    const uploadChartProgress = { bytes: 0, seconds: 0 };
-                    renderSpeedTestChart(form, downloadChartSamples, uploadChartSamples);
+                    const roundCount = 3;
+                    const serverName = 'Cloudflare · speed.cloudflare.com (automatic routing)';
+                    const downloadChartRounds = [];
+                    const uploadChartRounds = [];
                     updateSpeedTest(form, 'Starting test', {
                         current: null,
                         download: null,
@@ -902,21 +934,11 @@
                         uploadLatency: null,
                         jitter: null,
                         probeLoss: null,
-                        ip: 'Reading test-server metadata…',
-                        isp: form.elements.lookupIsp.checked ? 'Lookup pending' : 'Not checked',
-                        location: form.elements.lookupIsp.checked ? 'Lookup pending' : 'Not checked',
-                        edge: 'Checking edge metadata…',
                         server: serverName,
-                        rating: { label: 'Measuring', note: 'Based on measured speed, latency, and jitter' },
+                        rating: { label: 'Measuring' },
                     });
                     const latencyWarnings = [];
-                    const metadata = { ip: '', colo: '', city: '', region: '', country: '' };
-                    let transferredBytes = 0;
-                    const recordMetadata = (sample) => {
-                        Object.keys(metadata).forEach((key) => {
-                            if (sample.metadata?.[key]) metadata[key] = sample.metadata[key];
-                        });
-                    };
+                    const roundResults = [];
                     const ensureVisible = () => {
                         if (document.visibilityState === 'hidden') {
                             throw new Error('The test was paused because this tab became hidden. Keep it visible and try again.');
@@ -926,24 +948,8 @@
                     const pingUrl = (sample) => `https://speed.cloudflare.com/__down?bytes=1&ping=${Date.now()}-${sample}`;
                     const measurePing = async (sample) => {
                         const result = await fetchMeasuredBody(pingUrl(sample), { cache: 'no-store' }, 5000);
-                        recordMetadata(result);
                         return result.requestSeconds * 1000;
                     };
-                    const cloudflareEdge = () => metadata.colo
-                        ? `Cloudflare edge · ${metadata.colo}`
-                        : serverName;
-                    const cloudflareLocation = () => [metadata.city, metadata.region, metadata.country]
-                        .filter(Boolean)
-                        .join(', ');
-
-                    setStatus('Warming up the Cloudflare download connection…');
-                    const downloadWarmup = await fetchMeasuredBody(downloadUrl(64_000, 'warmup'), { cache: 'no-store' });
-                    recordMetadata(downloadWarmup);
-                    transferredBytes += downloadWarmup.bytes;
-                    const downloadChunkBytes = adaptiveTransferBytes(
-                        downloadWarmup.bytes * 8 / downloadWarmup.seconds / 1_000_000,
-                        25_000_000,
-                    );
 
                     setStatus('Measuring idle Cloudflare edge latency…');
                     await measurePing('idle-warmup');
@@ -956,92 +962,113 @@
                     const ping = median(pings);
                     const jitter = median(pings.slice(1).map((sample, index) => Math.abs(sample - pings[index])));
 
-                    ensureVisible();
-                    setStatus('Measuring download speed for 10 seconds…');
-                    let lastDownloadUpdate = 0;
-                    const [downloadResult, downloadPingResult] = await Promise.allSettled([
-                        measureTimedDownload(phaseDurationMs, downloadChunkBytes, (bytes, seconds) => {
-                            if (performance.now() - lastDownloadUpdate < 400) return;
-                            lastDownloadUpdate = performance.now();
-                            recordSpeedChartSample(downloadChartSamples, downloadChartProgress, bytes, seconds);
-                            renderSpeedTestChart(form, downloadChartSamples, uploadChartSamples);
-                            const current = bytes * 8 / seconds / 1_000_000;
-                            updateSpeedTest(form, `Download ${Math.min(10, Math.floor(seconds))}/10 s`, {
-                                current,
-                                download: current,
-                                ping,
-                                jitter,
-                                edge: cloudflareEdge(),
-                                ip: metadata.ip || 'Not exposed by test response',
-                            });
-                            setStatus(`Download test: ${Math.min(10, seconds).toFixed(0)} / 10 seconds…`);
-                        }),
-                        measurePingsDuring(phaseDurationMs, 'download', measurePing),
-                    ]);
-                    if (downloadResult.status === 'rejected') throw downloadResult.reason;
-                    if (downloadPingResult.status === 'rejected') throw downloadPingResult.reason;
-                    const downloadTest = downloadResult.value;
-                    recordSpeedChartSample(downloadChartSamples, downloadChartProgress, downloadTest.bytes, downloadTest.seconds);
-                    renderSpeedTestChart(form, downloadChartSamples, uploadChartSamples);
-                    recordMetadata({ metadata: downloadTest.metadata });
-                    transferredBytes += downloadTest.bytes;
-                    const downloadSpeed = downloadTest.bytes * 8 / downloadTest.seconds / 1_000_000;
-                    const downloadLatencies = downloadPingResult.value.samples;
-                    latencyWarnings.push(...downloadPingResult.value.warnings);
-                    const downloadLatency = downloadLatencies.length ? median(downloadLatencies) : null;
-                    updateSpeedTest(form, 'Download complete', {
-                        current: downloadSpeed,
-                        download: downloadSpeed,
-                        ping,
-                        downloadLatency,
-                        jitter,
-                        edge: cloudflareEdge(),
-                        ip: metadata.ip || 'Not exposed by test response',
-                    });
+                    for (let roundIndex = 0; roundIndex < roundCount; roundIndex += 1) {
+                        const roundNumber = roundIndex + 1;
+                        const roundLabel = `Round ${roundNumber}/${roundCount}`;
+                        const downloadSamples = [{ seconds: 0, mbps: 0 }];
+                        const uploadSamples = [{ seconds: 0, mbps: 0 }];
+                        const downloadProgress = { bytes: 0, seconds: 0 };
+                        const uploadProgress = { bytes: 0, seconds: 0 };
 
-                    ensureVisible();
-                    setStatus('Warming up the Cloudflare upload connection…');
-                    const uploadWarmup = await measureUploadSample(64_000);
-                    transferredBytes += uploadWarmup.bytes;
-                    const uploadChunkBytes = adaptiveTransferBytes(
-                        uploadWarmup.bytes * 8 / uploadWarmup.seconds / 1_000_000,
-                        25_000_000,
-                    );
+                        ensureVisible();
+                        setStatus(`${roundLabel} · preparing download`);
+                        const downloadWarmup = await fetchMeasuredBody(
+                            downloadUrl(64_000, `warmup-${roundNumber}`),
+                            { cache: 'no-store' },
+                        );
+                        const downloadChunkBytes = adaptiveTransferBytes(
+                            downloadWarmup.bytes * 8 / downloadWarmup.seconds / 1_000_000,
+                            25_000_000,
+                        );
 
-                    ensureVisible();
-                    setStatus('Measuring upload speed for 10 seconds…');
-                    let lastUploadUpdate = 0;
-                    const [uploadResult, uploadPingResult] = await Promise.allSettled([
-                        measureTimedUpload(phaseDurationMs, uploadChunkBytes, (bytes, seconds) => {
-                            if (performance.now() - lastUploadUpdate < 400) return;
-                            lastUploadUpdate = performance.now();
-                            recordSpeedChartSample(uploadChartSamples, uploadChartProgress, bytes, seconds);
-                            renderSpeedTestChart(form, downloadChartSamples, uploadChartSamples);
-                            const current = bytes * 8 / seconds / 1_000_000;
-                            updateSpeedTest(form, `Upload ${Math.min(10, Math.floor(seconds))}/10 s`, {
-                                current,
-                                download: downloadSpeed,
-                                upload: current,
-                                ping,
-                                downloadLatency,
-                                jitter,
-                                edge: cloudflareEdge(),
-                                ip: metadata.ip || 'Not exposed by test response',
-                            });
-                            setStatus(`Upload test: ${Math.min(10, seconds).toFixed(0)} / 10 seconds…`);
-                        }),
-                        measurePingsDuring(phaseDurationMs, 'upload', measurePing),
-                    ]);
-                    if (uploadResult.status === 'rejected') throw uploadResult.reason;
-                    if (uploadPingResult.status === 'rejected') throw uploadPingResult.reason;
-                    const uploadTest = uploadResult.value;
-                    recordSpeedChartSample(uploadChartSamples, uploadChartProgress, uploadTest.bytes, uploadTest.seconds);
-                    renderSpeedTestChart(form, downloadChartSamples, uploadChartSamples);
-                    transferredBytes += uploadTest.bytes;
-                    const uploadSpeed = uploadTest.bytes * 8 / uploadTest.seconds / 1_000_000;
-                    const uploadLatencies = uploadPingResult.value.samples;
-                    latencyWarnings.push(...uploadPingResult.value.warnings);
-                    const uploadLatency = uploadLatencies.length ? median(uploadLatencies) : null;
+                        setStatus(`${roundLabel} · download 0/10s`);
+                        let lastDownloadUpdate = 0;
+                        const [downloadResult, downloadPingResult] = await Promise.allSettled([
+                            measureTimedDownload(phaseDurationMs, downloadChunkBytes, (bytes, seconds) => {
+                                if (performance.now() - lastDownloadUpdate < 400) return;
+                                lastDownloadUpdate = performance.now();
+                                recordSpeedChartSample(downloadSamples, downloadProgress, bytes, seconds);
+                                renderSpeedTestChart(form, downloadSamples, uploadSamples);
+                                const current = bytes * 8 / seconds / 1_000_000;
+                                updateSpeedTest(form, `R${roundNumber} download ${Math.min(10, Math.floor(seconds))}/10s`, {
+                                    current,
+                                    download: current,
+                                    ping,
+                                    jitter,
+                                });
+                                setStatus(`${roundLabel} · download ${Math.min(10, seconds).toFixed(0)}/10s`);
+                            }),
+                            measurePingsDuring(phaseDurationMs, `download-${roundNumber}`, measurePing),
+                        ]);
+                        if (downloadResult.status === 'rejected') throw downloadResult.reason;
+                        if (downloadPingResult.status === 'rejected') throw downloadPingResult.reason;
+                        const downloadTest = downloadResult.value;
+                        recordSpeedChartSample(downloadSamples, downloadProgress, downloadTest.bytes, downloadTest.seconds);
+                        downloadChartRounds.push(downloadSamples);
+                        const downloadSpeed = downloadTest.bytes * 8 / downloadTest.seconds / 1_000_000;
+                        const downloadLatencies = downloadPingResult.value.samples;
+                        latencyWarnings.push(...downloadPingResult.value.warnings);
+                        const downloadLatency = downloadLatencies.length ? median(downloadLatencies) : null;
+
+                        ensureVisible();
+                        setStatus(`${roundLabel} · preparing upload`);
+                        const uploadWarmup = await measureUploadSample(64_000);
+                        const uploadChunkBytes = adaptiveTransferBytes(
+                            uploadWarmup.bytes * 8 / uploadWarmup.seconds / 1_000_000,
+                            25_000_000,
+                        );
+
+                        setStatus(`${roundLabel} · upload 0/10s`);
+                        let lastUploadUpdate = 0;
+                        const [uploadResult, uploadPingResult] = await Promise.allSettled([
+                            measureTimedUpload(phaseDurationMs, uploadChunkBytes, (bytes, seconds) => {
+                                if (performance.now() - lastUploadUpdate < 400) return;
+                                lastUploadUpdate = performance.now();
+                                recordSpeedChartSample(uploadSamples, uploadProgress, bytes, seconds);
+                                renderSpeedTestChart(form, downloadSamples, uploadSamples);
+                                const current = bytes * 8 / seconds / 1_000_000;
+                                updateSpeedTest(form, `R${roundNumber} upload ${Math.min(10, Math.floor(seconds))}/10s`, {
+                                    current,
+                                    download: downloadSpeed,
+                                    upload: current,
+                                    ping,
+                                    downloadLatency,
+                                    jitter,
+                                });
+                                setStatus(`${roundLabel} · upload ${Math.min(10, seconds).toFixed(0)}/10s`);
+                            }),
+                            measurePingsDuring(phaseDurationMs, `upload-${roundNumber}`, measurePing),
+                        ]);
+                        if (uploadResult.status === 'rejected') throw uploadResult.reason;
+                        if (uploadPingResult.status === 'rejected') throw uploadPingResult.reason;
+                        const uploadTest = uploadResult.value;
+                        recordSpeedChartSample(uploadSamples, uploadProgress, uploadTest.bytes, uploadTest.seconds);
+                        uploadChartRounds.push(uploadSamples);
+                        const uploadSpeed = uploadTest.bytes * 8 / uploadTest.seconds / 1_000_000;
+                        const uploadLatencies = uploadPingResult.value.samples;
+                        latencyWarnings.push(...uploadPingResult.value.warnings);
+                        const uploadLatency = uploadLatencies.length ? median(uploadLatencies) : null;
+                        roundResults.push({
+                            downloadSpeed,
+                            uploadSpeed,
+                            downloadLatency,
+                            uploadLatency,
+                            downloadLatencies,
+                            uploadLatencies,
+                        });
+                    }
+
+                    setStatus('Finalizing median result…');
+                    const medianWhenAvailable = (values) => {
+                        const available = values.filter(Number.isFinite);
+                        return available.length ? median(available) : null;
+                    };
+                    const downloadSpeed = median(roundResults.map((result) => result.downloadSpeed));
+                    const uploadSpeed = median(roundResults.map((result) => result.uploadSpeed));
+                    const downloadLatency = medianWhenAvailable(roundResults.map((result) => result.downloadLatency));
+                    const uploadLatency = medianWhenAvailable(roundResults.map((result) => result.uploadLatency));
+                    const downloadLatencies = roundResults.flatMap((result) => result.downloadLatencies);
+                    const uploadLatencies = roundResults.flatMap((result) => result.uploadLatencies);
                     const totalHttpProbes = pings.length
                         + downloadLatencies.length
                         + uploadLatencies.length
@@ -1050,7 +1077,7 @@
                         ? latencyWarnings.length / totalHttpProbes * 100
                         : null;
                     const rating = rateConnection(downloadSpeed, uploadSpeed, ping, jitter, downloadLatency, uploadLatency);
-                    updateSpeedTest(form, 'Finishing', {
+                    updateSpeedTest(form, 'Median of 3 rounds', {
                         current: downloadSpeed,
                         download: downloadSpeed,
                         upload: uploadSpeed,
@@ -1059,92 +1086,18 @@
                         uploadLatency,
                         jitter,
                         probeLoss: httpProbeLoss,
-                        rating,
-                        edge: cloudflareEdge(),
-                        ip: metadata.ip || 'Not exposed by test response',
-                    });
-                    const planDownload = Number(value('planDownload'));
-                    const planUpload = Number(value('planUpload'));
-                    const comparison = [];
-                    if (planDownload > 0) comparison.push(`Download vs plan: ${(downloadSpeed / planDownload * 100).toFixed(0)}% of ${planDownload} Mbps`);
-                    if (planUpload > 0) comparison.push(`Upload vs plan: ${(uploadSpeed / planUpload * 100).toFixed(0)}% of ${planUpload} Mbps`);
-                    let ispName = 'Not looked up';
-                    let location = cloudflareLocation() || 'Not exposed by test response';
-                    let ispIp = '';
-                    let lookupWarning = '';
-                    if (form.elements.lookupIsp.checked) {
-                        setStatus('Looking up ISP name…');
-                        try {
-                            const ispResponse = await fetchTimed('https://ipwho.is/', {}, 12000);
-                            if (!ispResponse.ok) throw new Error(`ISP lookup returned HTTP ${ispResponse.status}.`);
-                            const ispInfo = await ispResponse.json();
-                            if (!ispInfo.success) throw new Error(ispInfo.message || 'ISP lookup failed.');
-                            ispName = ispInfo.connection?.isp || 'Unavailable';
-                            ispIp = ispInfo.ip || '';
-                            location = [ispInfo.city, ispInfo.region, ispInfo.country].filter(Boolean).join(', ') || location;
-                        } catch (error) {
-                            ispName = 'Unavailable';
-                            location = 'Unavailable';
-                            lookupWarning = error.name === 'AbortError'
-                                ? 'ISP lookup timed out.'
-                                : error.message || 'ISP lookup failed.';
-                        }
-                    }
-                    updateSpeedTest(form, 'Test complete', {
-                        current: downloadSpeed,
-                        download: downloadSpeed,
-                        upload: uploadSpeed,
-                        ping,
-                        downloadLatency,
-                        uploadLatency,
-                        jitter,
-                        probeLoss: httpProbeLoss,
-                        isp: ispName,
-                        ip: metadata.ip || ispIp || 'Unavailable',
-                        location,
-                        edge: metadata.colo || 'PoP not exposed by response',
-                        server: cloudflareEdge(),
+                        isp: networkDetails.isp,
+                        server: serverName,
                         rating,
                     });
-                    const formatLatency = (latency) => Number.isFinite(latency) ? `${latency.toFixed(0)} ms` : 'Unavailable';
-                    const edgeLocation = metadata.colo || 'Not exposed by test response';
-                    const peakSampledSpeed = (samples) => {
-                        const measuredSamples = samples.slice(1).map((sample) => sample.mbps);
-                        return measuredSamples.length ? Math.max(...measuredSamples) : null;
-                    };
-                    const formatPeak = (samples) => {
-                        const peak = peakSampledSpeed(samples);
-                        return Number.isFinite(peak) ? `${peak.toFixed(2)} Mbps` : 'Unavailable';
-                    };
-                    const report = [
-                        `Connection rating: ${rating.label} — ${rating.note}`,
-                        `Average download: ${downloadSpeed.toFixed(2)} Mbps (${downloadTest.seconds.toFixed(1)}-second timed test)`,
-                        `Peak sampled download: ${formatPeak(downloadChartSamples)} (from measured progress windows)`,
-                        `Average upload: ${uploadSpeed.toFixed(2)} Mbps (${uploadTest.seconds.toFixed(1)}-second timed test)`,
-                        `Peak sampled upload: ${formatPeak(uploadChartSamples)} (from measured progress windows)`,
-                        `Idle ping: ${ping.toFixed(0)} ms (median of 5 samples)`,
-                        `Download-loaded latency: ${formatLatency(downloadLatency)} (median of ${downloadLatencies.length} samples)`,
-                        `Upload-loaded latency: ${formatLatency(uploadLatency)} (median of ${uploadLatencies.length} samples)`,
-                        `Jitter: ${jitter.toFixed(0)} ms (median consecutive idle-ping variation)`,
-                        `HTTP probe loss: ${latencyWarnings.length}/${totalHttpProbes} requests failed (${Number.isFinite(httpProbeLoss) ? `${httpProbeLoss.toFixed(1)}%` : 'unavailable'}); this is not IP packet loss.`,
-                        `Public IP: ${metadata.ip || ispIp || 'Unavailable'}`,
-                        `ISP / provider: ${ispName}`,
-                        `Approximate location: ${location}`,
-                        `Test server: Cloudflare speed.cloudflare.com`,
-                        `Cloudflare edge PoP: ${edgeLocation}`,
-                        `Measured download/upload data: ${(transferredBytes / 1_000_000).toFixed(2)} MB`,
-                        `Test duration: ${((performance.now() - testStartedAt) / 1000).toFixed(1)} seconds`,
-                        'Server selection: Cloudflare routes automatically to an edge; independent city/ISP servers are not available in this tool.',
-                        ...comparison,
-                        '',
-                        'Rating guide: Excellent ≥100/20 Mbps, ≤50 ms latency, ≤20 ms jitter; Good ≥25/5 Mbps, ≤100 ms, ≤30 ms; Fair ≥5/1 Mbps, ≤150 ms, ≤50 ms.',
-                        'Cloudflare edge estimate, not a direct measurement of your ISP plan. Wi-Fi, device load, routing, and the test server affect results.',
-                        ...latencyWarnings,
-                        ...(lookupWarning ? [`ISP lookup warning: ${lookupWarning}`] : []),
-                    ];
-                    showResult(report.join('\n'));
-                    form.querySelector('[data-speedtest-copy]').disabled = false;
-                    setStatus(lookupWarning ? `Speed test complete; ISP lookup failed: ${lookupWarning}` : '');
+                    renderSpeedTestChart(
+                        form,
+                        medianSpeedChartSamples(downloadChartRounds),
+                        medianSpeedChartSamples(uploadChartRounds),
+                    );
+                    setStatus(networkDetails.warnings.length
+                        ? 'ISP lookup failed: ' + networkDetails.warnings[0]
+                        : '');
                     button.dataset.label = 'Test again';
                     break;
                 }

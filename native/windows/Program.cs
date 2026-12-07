@@ -30,6 +30,7 @@ namespace HanvikaSpeedTest
     {
         private readonly Label _status;
         private readonly Label _networkIdentity;
+        private readonly Label _serverIdentity;
         private readonly Label[] _values;
         private readonly Button _start;
         private readonly Button _cancel;
@@ -160,14 +161,40 @@ namespace HanvikaSpeedTest
             };
             root.Controls.Add(title, 0, 0);
 
+            var networkInfo = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                Height = 52,
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = new Padding(0, 0, 0, 8),
+                BackColor = BackColor,
+            };
+            networkInfo.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60F));
+            networkInfo.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40F));
             _networkIdentity = new Label
             {
-                Text = "Detecting public IP and network provider…",
-                AutoSize = true,
+                Text = "ISP / PROVIDER: Detecting…\r\nPUBLIC IP: Detecting…",
+                Dock = DockStyle.Fill,
+                AutoEllipsis = true,
                 ForeColor = Color.FromArgb(203, 216, 236),
-                Margin = new Padding(0, 0, 0, 8),
+                TextAlign = ContentAlignment.MiddleLeft,
+                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
+                Margin = new Padding(0),
             };
-            root.Controls.Add(_networkIdentity, 0, 1);
+            _serverIdentity = new Label
+            {
+                Text = "TEST SERVER\r\nCloudflare · speed.cloudflare.com (automatic routing)",
+                Dock = DockStyle.Fill,
+                AutoEllipsis = true,
+                ForeColor = Color.FromArgb(203, 216, 236),
+                TextAlign = ContentAlignment.MiddleRight,
+                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
+                Margin = new Padding(0),
+            };
+            networkInfo.Controls.Add(_networkIdentity, 0, 0);
+            networkInfo.Controls.Add(_serverIdentity, 1, 0);
+            root.Controls.Add(networkInfo, 0, 1);
 
             _status = new Label
             {
@@ -315,14 +342,14 @@ namespace HanvikaSpeedTest
             try
             {
                 var identity = await SpeedTest.DetectIdentity();
-                _networkIdentity.Text = "Public IP: " + identity.PublicIp +
-                    "     Network / ISP: " + identity.Provider +
-                    "     Region: " + identity.Location;
-                SetStatus("Network details detected. Internet access is required to run a test.");
+                _networkIdentity.Text = "ISP / PROVIDER: " + identity.Provider +
+                    "\r\nPUBLIC IP: " + identity.PublicIp;
+                SetStatus("Network details detected (" + identity.Location +
+                    "). Internet access is required to run a test.");
             }
             catch (Exception error)
             {
-                _networkIdentity.Text = "Public IP: unavailable     Network / ISP: unavailable";
+                _networkIdentity.Text = "ISP / PROVIDER: unavailable\r\nPUBLIC IP: unavailable";
                 SetStatus("Network lookup unavailable: " + error.Message + " You can still try a speed test.");
             }
             finally
