@@ -12,6 +12,7 @@ $output = Join-Path $outputDirectory 'Speed-Test.exe'
 & $compiler /nologo /target:winexe /platform:anycpu `
     /reference:System.dll `
     /reference:System.Drawing.dll `
+    /reference:System.Runtime.Serialization.dll `
     /reference:System.Windows.Forms.dll `
     "/out:$output" `
     (Join-Path $PSScriptRoot 'Program.cs')
