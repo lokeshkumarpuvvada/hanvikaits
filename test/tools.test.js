@@ -143,6 +143,8 @@ test('tools page renders navigation, tool categories, and local assets', async (
     assert.match(stylesheetText, /@media \(max-width: 600px\)[\s\S]*?\.speed-test-secondary-metrics\s*\{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
     assert.doesNotMatch(stylesheetText, /speed-test-layout|is-layout-editing/);
     assert.match(stylesheetText, /@media \(max-height: 550px\)[\s\S]*?\.speed-test-panel\s*\{[^}]*flex: 0 0 auto;[^}]*overflow: visible;/);
+    assert.match(stylesheetText, /@media \(max-width: 760px\) and \(max-height: 420px\)[\s\S]*?\.speed-test-visuals\s*\{[^}]*max-height: 105px;/);
+    assert.match(stylesheetText, /@media \(max-width: 760px\) and \(max-height: 420px\)[\s\S]*?\.speed-test-secondary-metrics\s*\{[^}]*margin-top: \.35rem;/);
     assert.match(stylesheetText, /\.speed-test-visuals/);
     assert.match(stylesheetText, /\.speed-test-chart-line--download/);
 });

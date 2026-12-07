@@ -2319,3 +2319,112 @@
         min-height: auto;
     }
 }
+
+@media (max-width: 760px) and (max-height: 420px) {
+    .tool-dialog-header {
+        padding: .3rem .6rem;
+    }
+
+    .tool-dialog-header .eyebrow {
+        margin-bottom: .1rem;
+    }
+
+    .tool-dialog-header h2 {
+        font-size: 1rem;
+    }
+
+    .tool-dialog-close {
+        width: 32px;
+        height: 32px;
+    }
+
+    .tool-dialog-content--speed {
+        padding: .15rem;
+    }
+
+    .speed-test-panel {
+        gap: .15rem;
+        padding: .2rem;
+        border-radius: 12px;
+    }
+
+    .speed-test-primary-metrics {
+        gap: .2rem;
+    }
+
+    .speed-test-primary-metrics .speed-test-metric {
+        padding: .12rem .2rem;
+    }
+
+    .speed-test-visuals {
+        flex: 0 0 auto;
+        grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr);
+        gap: .15rem;
+        max-height: 105px;
+    }
+
+    .speed-test-gauge {
+        padding: .1rem;
+    }
+
+    .speed-test-gauge svg {
+        width: min(100%, 150px);
+        max-height: 86px;
+    }
+
+    .speed-test-go {
+        width: 36px;
+        height: 36px;
+        margin: 0;
+        font-size: .75rem;
+    }
+
+    .speed-test-chart {
+        height: 100%;
+        min-height: 0;
+        padding: .1rem;
+    }
+
+    .speed-test-chart-heading strong {
+        font-size: .52rem;
+    }
+
+    .speed-test-chart-heading span,
+    .speed-test-chart-legend {
+        font-size: .42rem;
+    }
+
+    .speed-test-chart-legend {
+        gap: .15rem;
+        margin-top: 0;
+    }
+
+    .speed-test-chart svg {
+        max-height: 60px;
+    }
+
+    .speed-test-secondary-metrics {
+        gap: .15rem;
+        margin-top: .35rem;
+    }
+
+    .speed-test-metric,
+    .speed-test-public-ip {
+        gap: .05rem;
+        padding: .15rem;
+        border-radius: 8px;
+    }
+
+    .speed-test-public-ip span {
+        font-size: .45rem;
+    }
+
+    .speed-test-public-ip strong {
+        font-size: .58rem;
+    }
+
+    .speed-test-public-ip small {
+        font-size: .5rem;
+        line-height: 1.1;
+    }
+}
