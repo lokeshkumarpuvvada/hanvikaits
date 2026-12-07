@@ -215,7 +215,7 @@
                                 </div>
                             </details>
                             <button class="tool-copy speed-test-copy" type="button" data-copy-result data-speedtest-copy aria-label="Copy full report" title="Copy full report" disabled>Copy</button>
-                            <a class="tool-copy speed-test-download" href="https://github.com/lokeshkumarpuvvada/hanvikaits/releases/latest" target="_blank" rel="noopener noreferrer">Windows app v1.0.0</a>
+                            <a class="tool-copy speed-test-download" href="https://github.com/lokeshkumarpuvvada/hanvikaits/releases/latest" target="_blank" rel="noopener noreferrer">Desktop Website (legacy)</a>
                         </div>
                         <p class="tool-note">10s each way · ~250 MB at 100 Mbps; unmetered internet recommended.</p>
                         <details class="speed-test-disclosure">

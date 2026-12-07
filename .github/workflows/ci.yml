@@ -72,8 +72,8 @@ jobs:
         with:
           name: hanvika-speed-test-windows
           path: |
-            native/windows/dist/Hanvika-Speed-Test.exe
-            native/windows/dist/Hanvika-Speed-Test.exe.sha256
+            native/windows/dist/Speed-Test.exe
+            native/windows/dist/Speed-Test.exe.sha256
           if-no-files-found: error
           retention-days: 14
 

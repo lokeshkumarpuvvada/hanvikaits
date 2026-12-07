@@ -59,7 +59,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
-        run: gh release upload $env:GITHUB_REF_NAME "native/windows/dist/Hanvika-Speed-Test.exe" "native/windows/dist/Hanvika-Speed-Test.exe.sha256" --clobber
+        run: gh release upload $env:GITHUB_REF_NAME "native/windows/dist/Speed-Test.exe" "native/windows/dist/Speed-Test.exe.sha256" --clobber
 
   native-android:
     needs: release

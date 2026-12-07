@@ -36,7 +36,7 @@ physical location.
 Build the native Windows app with
 `powershell -ExecutionPolicy Bypass -File native/windows/build.ps1`. It uses
 the Windows .NET Framework compiler and writes
-`native/windows/dist/Hanvika-Speed-Test.exe`. Build the Android APK with
+`native/windows/dist/Speed-Test.exe`. Build the Android APK with
 Android Studio or Gradle from `native/android` using JDK 17+ and Android SDK 35.
 Tagged releases build and attach both native apps. The `desktop/` Electron
 wrapper is legacy and is no longer included in releases.

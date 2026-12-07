@@ -11,7 +11,7 @@ function createWindow() {
         minWidth: 720,
         minHeight: 600,
         autoHideMenuBar: true,
-        title: 'Hanvika Speed Test',
+        title: 'Desktop Website',
         webPreferences: {
             contextIsolation: true,
             nodeIntegration: false,
@@ -45,15 +45,15 @@ function createWindow() {
     window.loadURL(toolsUrl).catch((error) => {
         console.error('Could not load Hanvika tools:', error);
         dialog.showErrorBox(
-            'Unable to open Hanvika Speed Test',
+            'Unable to open Desktop Website',
             'Check your internet connection and try opening the app again.',
         );
     });
 }
 
 app.whenReady().then(createWindow).catch((error) => {
-    console.error('Could not start Hanvika Speed Test:', error);
-    dialog.showErrorBox('Unable to start Hanvika Speed Test', error.message);
+    console.error('Could not start Desktop Website:', error);
+    dialog.showErrorBox('Unable to start Desktop Website', error.message);
     app.quit();
 });
 

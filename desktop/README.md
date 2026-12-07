@@ -12,7 +12,7 @@ powershell -ExecutionPolicy Bypass -File native\windows\build.ps1
 ```
 
 Run that command from the repository root. The executable is written to
-`native\windows\dist\Hanvika-Speed-Test.exe`.
+`native\windows\dist\Speed-Test.exe`.
 It requires the Windows .NET Framework and an internet connection to run the
 network test. New tagged releases attach this portable executable instead of
 the legacy Electron installer.

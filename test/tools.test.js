@@ -26,7 +26,7 @@ test('tools page renders navigation, tool categories, and local assets', async (
     assert.match(html, /data-tool-category="utility"/);
     assert.match(html, /data-tools-theme-toggle/);
     assert.match(html, /data-tools-config=/);
-    assert.match(html, /Download Windows app v1\.0\.0/);
+    assert.match(html, /Desktop Website \(legacy\)/);
     assert.match(html, /hanvikaits\/releases\/latest/);
     assert.match(html, /Subnet Calculator/);
     assert.match(html, /Common Port Reference/);
@@ -90,7 +90,7 @@ test('tools page renders navigation, tool categories, and local assets', async (
     assert.match(scriptText, /10s each way/);
     assert.match(scriptText, /data-speedtest-copy/);
     assert.match(scriptText, /hanvikaits\/releases\/latest/);
-    assert.match(scriptText, /Windows app v1\.0\.0/);
+    assert.match(scriptText, /Desktop Website \(legacy\)/);
     assert.match(scriptText, /Server selection: Cloudflare routes automatically/);
     assert.doesNotMatch(scriptText, /speedtest\.net\/api\/js\/servers/);
     assert.doesNotMatch(scriptText, /healthz\?test=/);

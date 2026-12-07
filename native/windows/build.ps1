@@ -7,7 +7,7 @@ if (-not (Test-Path $compiler)) {
 
 $outputDirectory = Join-Path $PSScriptRoot 'dist'
 New-Item -ItemType Directory -Force -Path $outputDirectory | Out-Null
-$output = Join-Path $outputDirectory 'Hanvika-Speed-Test.exe'
+$output = Join-Path $outputDirectory 'Speed-Test.exe'
 
 & $compiler /nologo /target:winexe /platform:anycpu `
     /reference:System.dll `
@@ -22,5 +22,5 @@ if ($LASTEXITCODE -ne 0) {
 
 $checksumPath = "$output.sha256"
 $checksum = (Get-FileHash -Path $output -Algorithm SHA256).Hash.ToLowerInvariant()
-"$checksum  Hanvika-Speed-Test.exe" | Set-Content -Path $checksumPath -Encoding Ascii
+"$checksum  Speed-Test.exe" | Set-Content -Path $checksumPath -Encoding Ascii
 Write-Output "Built $output"

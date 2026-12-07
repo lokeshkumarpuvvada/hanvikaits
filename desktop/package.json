@@ -10,8 +10,8 @@
     "dist:win": "electron-builder --win nsis"
   },
   "build": {
-    "appId": "com.hanvika.speedtest",
-    "productName": "Hanvika Speed Test",
+    "appId": "com.hanvika.desktopwebsite",
+    "productName": "Desktop Website",
     "directories": {
       "output": "dist"
     },
@@ -28,7 +28,7 @@
           ]
         }
       ],
-      "artifactName": "Hanvika-Speed-Test-Setup-${version}.${ext}"
+      "artifactName": "Desktop-Website-Setup-${version}.${ext}"
     },
     "nsis": {
       "oneClick": false,

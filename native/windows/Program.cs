@@ -33,7 +33,7 @@ namespace HanvikaSpeedTest
 
         public SpeedTestForm()
         {
-            Text = "Hanvika Speed Test";
+            Text = "Speed Test";
             MinimumSize = new Size(680, 520);
             Size = new Size(850, 640);
             StartPosition = FormStartPosition.CenterScreen;
@@ -58,7 +58,7 @@ namespace HanvikaSpeedTest
 
             var title = new Label
             {
-                Text = "Hanvika Speed Test",
+                Text = "Speed Test",
                 AutoSize = true,
                 Font = new Font("Segoe UI Semibold", 22F, FontStyle.Bold),
                 ForeColor = Color.FromArgb(86, 240, 218),

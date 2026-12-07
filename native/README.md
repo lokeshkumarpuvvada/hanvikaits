@@ -12,7 +12,7 @@ Build on Windows with the .NET Framework C# compiler:
 powershell -ExecutionPolicy Bypass -File native/windows/build.ps1
 ```
 
-The executable is written to `native/windows/dist/Hanvika-Speed-Test.exe`.
+The executable is written to `native/windows/dist/Speed-Test.exe`.
 It uses the Windows .NET Framework already present on supported Windows
 systems; it is independent of the installed browser, but not a self-contained
 copy of the .NET Framework.
