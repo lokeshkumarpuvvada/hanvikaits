@@ -1,6 +1,6 @@
 {
   "name": "hanvika-it-solutions",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Express and EJS website for Hanvika IT Solutions",
   "main": "server.js",
   "scripts": {

@@ -29,35 +29,33 @@
     const categoryNames = toolsPageConfig.categoryNames;
     const SPEED_GAUGE_MAX_MBPS = 1000;
     const SPEED_GAUGE_PATH_LENGTH = 300;
-    const speedGaugeScaleMarks = [
-        { value: 0, label: '0', labelRadius: 68 },
-        { value: 5, label: '5', labelRadius: 64 },
-        { value: 10, label: '10', labelRadius: 68 },
-        { value: 20, label: '20', labelRadius: 74 },
-        { value: 30, label: '30', labelRadius: 82 },
-        { value: 50, label: '50', labelRadius: 68 },
-        { value: 100, label: '100', labelRadius: 68 },
-        { value: 250, label: '250', labelRadius: 68 },
-        { value: 500, label: '500', labelRadius: 76 },
-        { value: 750, label: '750', labelRadius: 80 },
-        { value: SPEED_GAUGE_MAX_MBPS, label: '1k', labelRadius: 60 },
-    ];
+    const speedGaugeScaleMarks = Array.from({ length: 11 }, (_, index) => {
+        const value = index * 100;
+        const major = value % 200 === 0;
+        return {
+            value,
+            label: major ? (value === SPEED_GAUGE_MAX_MBPS ? '1k' : String(value)) : '',
+            major,
+        };
+    });
     const speedGaugeProgress = (speedMbps) => (
         Number.isFinite(speedMbps) && speedMbps > 0
-            ? Math.min(1, Math.log10(speedMbps + 1) / Math.log10(SPEED_GAUGE_MAX_MBPS + 1))
+            ? Math.min(1, speedMbps / SPEED_GAUGE_MAX_MBPS)
             : 0
     );
-    const speedGaugeScaleMarkup = () => speedGaugeScaleMarks.map(({ value, label, labelRadius }) => {
+    const speedGaugeScaleMarkup = () => speedGaugeScaleMarks.map(({ value, label, major }) => {
         const progress = speedGaugeProgress(value);
         const angle = Math.PI * (1 - progress);
         const pointAt = (radius) => ({
             x: (120 + radius * Math.cos(angle)).toFixed(1),
             y: (125 - radius * Math.sin(angle)).toFixed(1),
         });
-        const inner = pointAt(88);
+        const inner = pointAt(major ? 86 : 91);
         const outer = pointAt(102);
-        const labelPoint = pointAt(labelRadius);
-        return `<path class="speed-test-gauge-tick" d="M ${inner.x} ${inner.y} L ${outer.x} ${outer.y}"></path><text class="speed-test-gauge-label" x="${labelPoint.x}" y="${labelPoint.y}">${label}</text>`;
+        const tick = `<path class="speed-test-gauge-tick${major ? ' speed-test-gauge-tick--major' : ''}" d="M ${inner.x} ${inner.y} L ${outer.x} ${outer.y}"></path>`;
+        if (!label) return tick;
+        const labelPoint = pointAt(68);
+        return `${tick}<text class="speed-test-gauge-label" x="${labelPoint.x}" y="${labelPoint.y}">${label}</text>`;
     }).join('');
     const speedChartGridMarkup = () => {
         const xTicks = [0, 2, 4, 6, 8, 10];
@@ -151,7 +149,7 @@
                     </div>
                     <div class="speed-test-visuals">
                         <div class="speed-test-gauge" aria-live="polite">
-                            <svg viewBox="0 0 240 145" role="img" aria-label="Internet speed gauge with logarithmic ticks at 0, 5, 10, 20, 30, 50, 100, 250, 500, 750, and 1000 Mbps">
+                            <svg viewBox="0 0 240 145" role="img" aria-label="Internet speed gauge with a linear 0 to 1000 Mbps scale, marked every 100 Mbps and labeled every 200 Mbps">
                                 <defs>
                                     <linearGradient id="speedtest-gauge-gradient" x1="0" y1="0" x2="1" y2="0">
                                         <stop offset="0" stop-color="#56f0da"></stop>

@@ -466,15 +466,18 @@ namespace HanvikaSpeedTest
             var centerY = Height * 0.91f;
             var radius = Math.Min(Width * 0.43f, Height * 0.76f);
             var arc = new RectangleF(centerX - radius, centerY - radius, radius * 2, radius * 2);
-            var ratio = _displaySpeed / (_displaySpeed + 100d);
+            var ratio = Math.Min(1d, _displaySpeed / 1000d);
             var sweep = (float)(180 * ratio);
             var accent = Color.FromArgb(86, 240, 218);
             using (var track = new Pen(Color.FromArgb(54, 73, 98), 13F))
             using (var active = new Pen(accent, 13F))
             using (var needle = new Pen(accent, 3F))
+            using (var majorTick = new Pen(Color.FromArgb(203, 216, 236), 2F))
+            using (var minorTick = new Pen(Color.FromArgb(110, 130, 158), 1F))
             using (var hub = new SolidBrush(accent))
             using (var headingFont = new Font("Segoe UI", 10F, FontStyle.Bold))
             using (var valueFont = new Font("Segoe UI Semibold", 27F, FontStyle.Bold))
+            using (var scaleFont = new Font("Segoe UI", 8F))
             using (var mutedFont = new Font("Segoe UI", 9F))
             using (var textBrush = new SolidBrush(Color.FromArgb(239, 244, 255)))
             using (var mutedBrush = new SolidBrush(Color.FromArgb(160, 177, 205)))
@@ -487,6 +490,31 @@ namespace HanvikaSpeedTest
                 if (sweep > 0.5F)
                 {
                     e.Graphics.DrawArc(active, arc, 180, sweep);
+                }
+
+                for (var mark = 0; mark <= 1000; mark += 100)
+                {
+                    var markRatio = mark / 1000d;
+                    var markAngle = Math.PI * (1 + markRatio);
+                    var isMajor = mark % 200 == 0;
+                    var innerRadius = radius - (isMajor ? 10 : 6);
+                    var outerRadius = radius + (isMajor ? 8 : 4);
+                    var innerX = centerX + (float)Math.Cos(markAngle) * innerRadius;
+                    var innerY = centerY + (float)Math.Sin(markAngle) * innerRadius;
+                    var outerX = centerX + (float)Math.Cos(markAngle) * outerRadius;
+                    var outerY = centerY + (float)Math.Sin(markAngle) * outerRadius;
+                    e.Graphics.DrawLine(isMajor ? majorTick : minorTick, innerX, innerY, outerX, outerY);
+
+                    if (isMajor)
+                    {
+                        var label = mark.ToString();
+                        var labelSize = e.Graphics.MeasureString(label, scaleFont);
+                        var labelRadius = radius - 29;
+                        var labelX = centerX + (float)Math.Cos(markAngle) * labelRadius;
+                        var labelY = centerY + (float)Math.Sin(markAngle) * labelRadius;
+                        e.Graphics.DrawString(label, scaleFont, mutedBrush,
+                            labelX - labelSize.Width / 2, labelY - labelSize.Height / 2);
+                    }
                 }
 
                 var angle = Math.PI * (1 + ratio);
@@ -504,7 +532,7 @@ namespace HanvikaSpeedTest
                 var valueSize = e.Graphics.MeasureString(value, valueFont);
                 e.Graphics.DrawString(value, valueFont, textBrush,
                     centerX - valueSize.Width / 2, Height * 0.48f);
-                var hint = "Live estimate · speed.cloudflare.com";
+                var hint = "Linear scale: 0-1000 Mbps · speed.cloudflare.com";
                 var hintSize = e.Graphics.MeasureString(hint, mutedFont);
                 e.Graphics.DrawString(hint, mutedFont, mutedBrush,
                     centerX - hintSize.Width / 2, Height * 0.72f);
