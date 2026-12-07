@@ -73,6 +73,7 @@ function createApp() {
                     'https://api.macvendors.com',
                     'https://api.qrserver.com',
                     'https://cloudflare-dns.com',
+                    'https://api4.ipify.org',
                     'https://ipwho.is',
                     'https://is.gd',
                     'https://speed.cloudflare.com',

@@ -75,16 +75,13 @@
     const grid = document.getElementById('tools-grid');
     const dialog = document.getElementById('tool-dialog');
     const content = document.getElementById('tool-dialog-content');
-    const speedTestNetworkLookups = new WeakMap();
-    const speedTestProviderCacheTtlMs = 6 * 60 * 60 * 1000;
-    const speedTestProviderFailureCacheTtlMs = 5 * 60 * 1000;
-    let speedTestProviderCache = null;
     const search = document.getElementById('tools-search');
     const count = document.getElementById('tools-count');
     const empty = document.getElementById('tools-empty');
     if (!grid || !dialog || !content || !search || !count || !empty) return;
 
     let activeCategory = 'all';
+    let speedTestNetworkDetailsRequestId = 0;
     const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (character) => ({
         '&': '&amp;',
         '<': '&lt;',
@@ -141,13 +138,9 @@
         const runButton = (label = 'Run tool') => `<button class="tool-action" type="submit" data-tool-run>${label}</button>`;
         switch (tool.id) {
             case 'ip':
-                return `<p class="tool-note">Your IP and approximate location are requested from ipwho.is. That service receives your request.</p>${runButton('Find my IP')}`;
+                return `<p class="tool-note">Your public IPv4 is requested from api4.ipify.org, then approximate location is requested from ipwho.is using that IPv4. Both services receive the request.</p>${runButton('Find my IP')}`;
             case 'speed':
                 return `<section class="speed-test-panel" aria-label="Internet speed test">
-                    <div class="speed-test-server-bar">
-                        <span><span>ISP / PROVIDER</span><strong id="speedtest-isp">Looking up…</strong></span>
-                        <span><span>TEST SERVER</span><strong id="speedtest-server">Cloudflare · speed.cloudflare.com (automatic routing)</strong></span>
-                    </div>
                     <div class="speed-test-primary-metrics" aria-label="Primary test results">
                         <div class="speed-test-metric"><span>IDLE PING</span><strong id="speedtest-ping">--</strong><small>ms</small></div>
                         <div class="speed-test-metric"><span>DOWNLOAD</span><strong id="speedtest-download">--</strong><small>Mbps</small></div>
@@ -201,7 +194,13 @@
                         <div class="speed-test-metric"><span>UPLOAD RTT</span><strong id="speedtest-upload-latency">--</strong><small>ms under load</small></div>
                         <div class="speed-test-metric"><span>JITTER</span><strong id="speedtest-jitter">--</strong><small>ms</small></div>
                         <div class="speed-test-metric"><span>HTTP PROBE LOSS</span><strong id="speedtest-probe-loss">--</strong><small>HTTP only, not IP packet loss</small></div>
-                        <div class="speed-test-rating" aria-live="polite"><strong id="speedtest-rating">Not rated</strong></div>
+                        <div class="speed-test-public-ip" aria-live="polite">
+                            <span>PUBLIC IPv4</span>
+                            <strong id="speedtest-public-ip">--</strong>
+                            <small id="speedtest-isp">ISP: --</small>
+                            <small id="speedtest-location">Location: --</small>
+                            <small id="speedtest-public-ip-status">Press GO to detect this network.</small>
+                        </div>
                     </div>
                 </section>`;
             case 'website':
@@ -251,67 +250,6 @@
         }
     }
 
-    async function lookupIspDetails() {
-        const response = await fetchTimed('https://ipwho.is/', { cache: 'no-store' }, 8000);
-        if (!response.ok) throw new Error(`ISP lookup returned HTTP ${response.status}.`);
-        const result = await response.json();
-        if (!result.success) throw new Error(result.message || 'ISP lookup failed.');
-        const isp = result.connection?.isp?.trim();
-        if (!isp) throw new Error('ISP lookup returned no provider name.');
-        return { isp };
-    }
-
-    function settleLookup(promise, service, fallback) {
-        return promise.then(
-            (value) => ({ value, warning: '' }),
-            (error) => ({
-                value: fallback,
-                warning: error.name === 'AbortError'
-                    ? `${service} lookup timed out.`
-                    : error.message || `${service} lookup failed.`,
-            }),
-        );
-    }
-
-    function loadSpeedTestNetworkDetails(form) {
-        const existing = speedTestNetworkLookups.get(form);
-        if (existing) return existing;
-
-        const cached = speedTestProviderCache;
-        const cacheTtlMs = cached?.warning
-            ? speedTestProviderFailureCacheTtlMs
-            : speedTestProviderCacheTtlMs;
-        const cachedProvider = cached && Date.now() - cached.cachedAt < cacheTtlMs
-            ? cached
-            : null;
-        updateSpeedTest(form, 'Ready', {
-            isp: cachedProvider ? cachedProvider.isp : 'Looking up…',
-        });
-
-        const lookup = (cachedProvider
-            ? Promise.resolve({ value: { isp: cachedProvider.isp }, warning: cachedProvider.warning || '' })
-            : settleLookup(lookupIspDetails(), 'ISP', { isp: 'Unavailable' })
-        ).then((provider) => {
-            const rateLimited = provider.warning.includes('HTTP 429');
-            const networkDetails = {
-                isp: provider.warning ? (rateLimited ? 'Rate limited' : 'Unavailable') : provider.value.isp,
-                warnings: provider.warning ? [provider.warning] : [],
-            };
-            speedTestProviderCache = {
-                isp: networkDetails.isp,
-                warning: provider.warning,
-                cachedAt: Date.now(),
-            };
-            updateSpeedTest(form, 'Ready', networkDetails);
-            setStatus(rateLimited
-                ? 'ISP lookup is rate-limited (HTTP 429). Try again later.'
-                : provider.warning);
-            return networkDetails;
-        });
-        speedTestNetworkLookups.set(form, lookup);
-        return lookup;
-    }
-
     function openTool(tool) {
         document.getElementById('tool-dialog-title').textContent = tool.title;
         document.getElementById('tool-dialog-category').textContent = tool.disabled
@@ -326,10 +264,6 @@
             content.querySelector('.tool-intro-details').textContent = tool.details;
         }
         dialog.showModal();
-        if (isSpeedTest) {
-            const form = content.querySelector('[data-tool-form]');
-            loadSpeedTestNetworkDetails(form).catch((error) => setStatus(error.message || 'Network details unavailable.'));
-        }
         content.querySelector('[name="text"]')?.focus();
         const qrType = content.querySelector('[name="qrType"]');
         if (qrType) qrType.addEventListener('change', updateQrFields);
@@ -380,10 +314,6 @@
             const element = form.querySelector(`#${id}`);
             if (element && value !== undefined) element.textContent = value === null ? '--' : Number(value).toFixed(digits);
         };
-        const setText = (id, value) => {
-            const element = form.querySelector(`#${id}`);
-            if (element && value !== undefined) element.textContent = value;
-        };
         const phaseElement = form.querySelector('#speedtest-phase');
         if (phaseElement) phaseElement.textContent = phase;
         const chartPhaseElement = form.querySelector('#speedtest-chart-phase');
@@ -408,11 +338,66 @@
         setMetric('speedtest-upload-latency', values.uploadLatency, 0);
         setMetric('speedtest-jitter', values.jitter, 0);
         setMetric('speedtest-probe-loss', values.probeLoss, 1);
-        setText('speedtest-isp', values.isp);
-        setText('speedtest-server', values.server);
-        if (values.rating) {
-            setText('speedtest-rating', values.rating.label);
+    }
+
+    function setSpeedTestNetworkDetails(details, status) {
+        const ipElement = content.querySelector('#speedtest-public-ip');
+        const ispElement = content.querySelector('#speedtest-isp');
+        const locationElement = content.querySelector('#speedtest-location');
+        const statusElement = content.querySelector('#speedtest-public-ip-status');
+        if (!ipElement || !ispElement || !locationElement || !statusElement) return;
+        ipElement.textContent = details.ip;
+        ispElement.textContent = `ISP: ${details.isp}`;
+        const location = [details.city, details.region, details.country]
+            .filter((value) => value && value !== 'Unavailable')
+            .join(', ');
+        locationElement.textContent = `Location: ${location || 'Unavailable'}`;
+        statusElement.textContent = status;
+    }
+
+    async function refreshSpeedTestNetworkDetails() {
+        const ipElement = content.querySelector('#speedtest-public-ip');
+        if (!ipElement) return null;
+        const requestId = ++speedTestNetworkDetailsRequestId;
+        const isCurrentRequest = () => (
+            requestId === speedTestNetworkDetailsRequestId && ipElement.isConnected
+        );
+        if (navigator.onLine === false) {
+            setSpeedTestNetworkDetails({
+                ip: 'Offline', isp: 'Unavailable', city: 'Unavailable', region: 'Unavailable', country: 'Unavailable',
+            }, 'Reconnect to detect your public IPv4 and ISP.');
+            return null;
         }
+
+        setSpeedTestNetworkDetails({
+            ip: 'Checking...', isp: 'Checking...', city: 'Checking...', region: '', country: '',
+        }, 'Looking up your current network...');
+        try {
+            const details = await lookupMyIpDetails();
+            if (!isCurrentRequest()) return;
+            const status = details.lookupError
+                ? `ISP/location unavailable: ${details.lookupError}`
+                : 'Updates when the network changes.';
+            setSpeedTestNetworkDetails(details, status);
+            return details;
+        } catch (error) {
+            if (!isCurrentRequest()) return;
+            setSpeedTestNetworkDetails(
+                {
+                    ip: 'Unavailable',
+                    isp: 'Unavailable',
+                    city: 'Unavailable',
+                    region: 'Unavailable',
+                    country: 'Unavailable',
+                },
+                error.name === 'AbortError' ? 'Public IP lookup timed out.' : error.message || 'Public IP lookup failed.',
+            );
+            return null;
+        }
+    }
+
+    function refreshSpeedTestNetworkDetailsIfOpen() {
+        if (dialog.open) void refreshSpeedTestNetworkDetails();
     }
 
     function renderSpeedTestChart(form, downloadSamples, uploadSamples) {
@@ -556,6 +541,53 @@
         }
     }
 
+    async function fetchPublicIpv4() {
+        const response = await fetchTimed(
+            'https://api4.ipify.org?format=json',
+            { cache: 'no-store' },
+            8000,
+        );
+        if (response.status === 429) throw new Error('Public IPv4 lookup was rate-limited.');
+        if (!response.ok) throw new Error(`Public IPv4 lookup failed with HTTP ${response.status}.`);
+        const info = await response.json();
+        const ipv4Pattern = /^(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/u;
+        if (!info || typeof info.ip !== 'string' || !ipv4Pattern.test(info.ip)) {
+            throw new Error('Public IP service did not return a valid IPv4 address.');
+        }
+        return info.ip;
+    }
+
+    async function lookupMyIpDetails() {
+        const ip = await fetchPublicIpv4();
+        try {
+            const response = await fetchTimed(`https://ipwho.is/${encodeURIComponent(ip)}`);
+            if (response.status === 429) throw new Error('Location lookup was rate-limited.');
+            if (!response.ok) throw new Error(`Location lookup failed with HTTP ${response.status}.`);
+            const info = await response.json();
+            if (!info || !info.success) throw new Error(info?.message || 'Location lookup failed.');
+            const isp = typeof info.connection?.isp === 'string' ? info.connection.isp.trim() : '';
+            return {
+                ip,
+                isp: isp || 'Unavailable',
+                city: info.city || 'Unavailable',
+                region: info.region || 'Unavailable',
+                country: info.country || 'Unavailable',
+                lookupError: isp ? '' : 'ISP details are unavailable.',
+            };
+        } catch (error) {
+            return {
+                ip,
+                isp: 'Unavailable',
+                city: 'Unavailable',
+                region: 'Unavailable',
+                country: 'Unavailable',
+                lookupError: error.name === 'AbortError'
+                    ? 'ISP/location lookup timed out.'
+                    : error.message || 'ISP/location lookup failed.',
+            };
+        }
+    }
+
     async function fetchMeasuredBody(url, options = {}, timeoutMs = 20000) {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -584,21 +616,6 @@
             clearTimeout(timeout);
             if (reader) reader.releaseLock();
         }
-    }
-
-    function rateConnection(download, upload, ping, jitter, downloadLatency, uploadLatency) {
-        const observedLatencies = [ping, downloadLatency, uploadLatency].filter(Number.isFinite);
-        const worstLatency = Math.max(...observedLatencies);
-        if (download >= 100 && upload >= 20 && worstLatency <= 50 && jitter <= 20) {
-            return { label: 'Excellent', note: 'At least 100/20 Mbps, latency ≤50 ms, jitter ≤20 ms' };
-        }
-        if (download >= 25 && upload >= 5 && worstLatency <= 100 && jitter <= 30) {
-            return { label: 'Good', note: 'At least 25/5 Mbps, latency ≤100 ms, jitter ≤30 ms' };
-        }
-        if (download >= 5 && upload >= 1 && worstLatency <= 150 && jitter <= 50) {
-            return { label: 'Fair', note: 'At least 5/1 Mbps, latency ≤150 ms, jitter ≤50 ms' };
-        }
-        return { label: 'Needs improvement', note: 'Below the Fair guide for speed, latency, or jitter' };
     }
 
     function median(values) {
@@ -898,6 +915,7 @@
             button.disabled = loading;
             button.textContent = loading && tool.id === 'speed' ? 'WAIT' : loading ? 'Working…' : button.dataset.label;
             form.classList.toggle('is-running', loading);
+            form.querySelector('.speed-test-panel')?.classList.toggle('is-running', loading);
         };
         if (!button.dataset.label) button.dataset.label = button.textContent;
         setLoading(true);
@@ -906,23 +924,39 @@
         try {
             switch (tool.id) {
                 case 'ip': {
-                    const response = await fetchTimed('https://ipwho.is/');
-                    if (!response.ok) throw new Error('IP lookup service returned an error.');
-                    const info = await response.json();
-                    if (!info.success) throw new Error(info.message || 'IP lookup failed.');
-                    showResult(`IP address: ${info.ip}\nISP: ${info.connection?.isp || 'Unavailable'}\nCity: ${info.city || 'Unavailable'}\nRegion: ${info.region || 'Unavailable'}\nCountry: ${info.country || 'Unavailable'}\nLocation is approximate.`);
+                    const details = await lookupMyIpDetails();
+                    showResult(`IPv4 address: ${details.ip}\nISP: ${details.isp}\nCity: ${details.city}\nRegion: ${details.region}\nCountry: ${details.country}\nLocation is approximate.`);
+                    if (details.lookupError) {
+                        setStatus(`IPv4 detected; ${details.lookupError}`);
+                    }
                     break;
                 }
                 case 'speed': {
                     if (document.visibilityState === 'hidden') {
                         throw new Error('Keep this tab visible before starting for a reliable result.');
                     }
-                    setStatus('Checking network details…');
-                    const networkDetails = await loadSpeedTestNetworkDetails(form);
+                    setStatus('Detecting public IPv4 and ISP before the test starts...');
+                    const networkDetails = await refreshSpeedTestNetworkDetails();
+                    if (!networkDetails?.ip) {
+                        throw new Error('Public IPv4 could not be detected; the speed test was not started.');
+                    }
+                    const cardStatus = networkDetails.lookupError
+                        ? `Test uses this IP; ISP unavailable: ${networkDetails.lookupError}`
+                        : 'Test traffic will use this IP.';
+                    setSpeedTestNetworkDetails(networkDetails, cardStatus);
+                    setStatus(networkDetails.lookupError
+                        ? `IPv4 ${networkDetails.ip} detected; ISP unavailable. Starting the speed test...`
+                        : `IPv4 ${networkDetails.ip} · ISP ${networkDetails.isp}. Starting the speed test...`);
+                    await new Promise((resolve) => setTimeout(resolve, 900));
+                    if (!dialog.open) {
+                        throw new Error('Speed test was closed before starting.');
+                    }
+                    if (document.visibilityState === 'hidden') {
+                        throw new Error('Keep this tab visible before starting for a reliable result.');
+                    }
                     setStatus('');
                     const phaseDurationMs = 10_000;
                     const roundCount = 3;
-                    const serverName = 'Cloudflare · speed.cloudflare.com (automatic routing)';
                     const downloadChartRounds = [];
                     const uploadChartRounds = [];
                     updateSpeedTest(form, 'Starting test', {
@@ -934,8 +968,6 @@
                         uploadLatency: null,
                         jitter: null,
                         probeLoss: null,
-                        server: serverName,
-                        rating: { label: 'Measuring' },
                     });
                     const latencyWarnings = [];
                     const roundResults = [];
@@ -1076,7 +1108,6 @@
                     const httpProbeLoss = totalHttpProbes
                         ? latencyWarnings.length / totalHttpProbes * 100
                         : null;
-                    const rating = rateConnection(downloadSpeed, uploadSpeed, ping, jitter, downloadLatency, uploadLatency);
                     updateSpeedTest(form, 'Median of 3 rounds', {
                         current: downloadSpeed,
                         download: downloadSpeed,
@@ -1086,19 +1117,14 @@
                         uploadLatency,
                         jitter,
                         probeLoss: httpProbeLoss,
-                        isp: networkDetails.isp,
-                        server: serverName,
-                        rating,
                     });
                     renderSpeedTestChart(
                         form,
                         medianSpeedChartSamples(downloadChartRounds),
                         medianSpeedChartSamples(uploadChartRounds),
                     );
-                    setStatus(networkDetails.warnings.length
-                        ? 'ISP lookup failed: ' + networkDetails.warnings[0]
-                        : '');
-                    button.dataset.label = 'Test again';
+                    setStatus('');
+                    button.dataset.label = 'RETEST';
                     break;
                 }
                 case 'website': {
@@ -1342,6 +1368,21 @@
     });
     dialog.addEventListener('click', (event) => {
         if (event.target === dialog) dialog.close();
+    });
+    dialog.addEventListener('close', () => {
+        speedTestNetworkDetailsRequestId += 1;
+    });
+    window.addEventListener('online', refreshSpeedTestNetworkDetailsIfOpen);
+    window.addEventListener('offline', () => {
+        if (!dialog.open) return;
+        speedTestNetworkDetailsRequestId += 1;
+        setSpeedTestNetworkDetails({
+            ip: 'Offline', isp: 'Unavailable', city: 'Unavailable', region: 'Unavailable', country: 'Unavailable',
+        }, 'Reconnect to detect your public IPv4 and ISP.');
+    });
+    navigator.connection?.addEventListener('change', refreshSpeedTestNetworkDetailsIfOpen);
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) refreshSpeedTestNetworkDetailsIfOpen();
     });
 
     const toolsPage = document.querySelector('.tools-page');

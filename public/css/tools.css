@@ -635,17 +635,19 @@
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    justify-content: center;
+    justify-content: flex-start;
     gap: 0;
     min-width: 0;
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: clamp(.35rem, 1.5vw, 1rem);
+    padding: clamp(.65rem, 2vw, 1.25rem);
 }
 
 .tool-dialog-content--speed form {
     display: flex;
+    flex-direction: column;
+    align-items: stretch;
     flex: 0 1 auto;
     align-self: center;
     width: min(100%, 1100px);
@@ -674,14 +676,14 @@
     flex: 0 1 auto;
     flex-direction: column;
     justify-content: flex-start;
-    gap: .45rem;
+    gap: .65rem;
     width: 100%;
     min-width: 0;
     min-height: 0;
     max-width: 100%;
     box-sizing: border-box;
     overflow: hidden;
-    padding: clamp(.5rem, 1.5vw, 1rem);
+    padding: clamp(.75rem, 2vw, 1.1rem);
     border: 1px solid var(--tools-border);
     border-radius: 22px;
     background:
@@ -689,40 +691,10 @@
         var(--tools-surface);
 }
 
-.speed-test-server-bar {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 1rem;
-    padding-bottom: .8rem;
-    border-bottom: 1px solid var(--tools-border);
-    color: var(--tools-muted);
-    font-size: .75rem;
-    font-weight: 700;
-    letter-spacing: .08em;
-}
-
-.speed-test-server-bar > span {
-    min-width: 0;
-}
-
-.speed-test-server-bar > span:last-child {
-    text-align: right;
-}
-
-.speed-test-server-bar strong {
-    display: block;
-    margin-top: .2rem;
-    color: var(--text);
-    font-size: .9rem;
-    letter-spacing: normal;
-    overflow-wrap: anywhere;
-}
-
 .speed-test-primary-metrics {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: .45rem;
+    gap: .55rem;
     width: 100%;
     min-width: 0;
 }
@@ -760,6 +732,10 @@
     gap: 0;
     min-width: 0;
     min-height: 0;
+    padding: .45rem;
+    border: 1px solid var(--tools-border);
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--tools-surface) 75%, transparent);
 }
 
 .speed-test-visuals {
@@ -767,7 +743,7 @@
     flex: 1 1 auto;
     grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr);
     align-items: stretch;
-    gap: .5rem;
+    gap: .65rem;
     min-width: 0;
     min-height: 0;
 }
@@ -982,7 +958,7 @@
 .speed-test-go {
     position: absolute;
     z-index: 2;
-    top: 51%;
+    top: 92%;
     left: 50%;
     transform: translate(-50%, -50%);
     width: 72px;
@@ -1026,7 +1002,8 @@
 .speed-test-secondary-metrics {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: .35rem;
+    gap: .55rem;
+    margin-top: 2rem;
 }
 
 .speed-test-info-row {
@@ -1074,7 +1051,7 @@
     font-weight: 600;
 }
 
-.speed-test-rating {
+.speed-test-public-ip {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     align-content: center;
@@ -1086,19 +1063,22 @@
     background: color-mix(in srgb, var(--cyan) 7%, var(--tools-surface));
 }
 
-.speed-test-rating span {
+.speed-test-public-ip span {
     color: var(--tools-muted);
     font-size: .7rem;
     font-weight: 700;
     letter-spacing: .08em;
 }
 
-.speed-test-rating strong {
+.speed-test-public-ip strong {
+    overflow-wrap: anywhere;
     color: var(--text);
-    font-size: .95rem;
+    font-size: .78rem;
+    font-variant-numeric: tabular-nums;
 }
 
-.speed-test-rating small {
+.speed-test-public-ip small {
+    overflow-wrap: anywhere;
     color: var(--tools-muted);
     font-size: .75rem;
 }
@@ -1355,14 +1335,14 @@
     }
 
     .speed-test-panel {
-        gap: .4rem;
-        padding: .55rem;
+        gap: .6rem;
+        padding: .65rem;
         border-radius: 16px;
     }
 
     .speed-test-visuals {
         grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr);
-        gap: .25rem;
+        gap: .5rem;
     }
 
     .speed-test-gauge {
@@ -1412,7 +1392,7 @@
     .speed-test-primary-metrics,
     .speed-test-secondary-metrics,
     .speed-test-info-row {
-        gap: .35rem;
+        gap: .45rem;
     }
 
     .speed-test-primary-metrics .speed-test-metric {
@@ -1446,12 +1426,12 @@
 
     .speed-test-metric,
     .speed-test-info,
-    .speed-test-rating {
+    .speed-test-public-ip {
         padding: .45rem;
     }
 
-    .speed-test-rating strong {
-        font-size: .95rem;
+    .speed-test-public-ip strong {
+        font-size: .78rem;
     }
 
     .speed-test-download {
@@ -1478,29 +1458,19 @@
 
 @media (max-width: 760px) {
     .tool-dialog-content--speed {
-        padding: .35rem;
+        padding: .65rem;
     }
 
     .speed-test-panel {
-        gap: .35rem;
-        padding: .45rem;
+        gap: .6rem;
+        padding: .65rem;
         border-radius: 17px;
-    }
-
-    .speed-test-server-bar {
-        gap: .5rem;
-        padding-bottom: .35rem;
-        font-size: .62rem;
-    }
-
-    .speed-test-server-bar strong {
-        font-size: .76rem;
     }
 
     .speed-test-primary-metrics,
     .speed-test-secondary-metrics,
     .speed-test-info-row {
-        gap: .3rem;
+        gap: .45rem;
     }
 
     .speed-test-primary-metrics .speed-test-metric {
@@ -1524,7 +1494,7 @@
 
     .speed-test-metric,
     .speed-test-info,
-    .speed-test-rating {
+    .speed-test-public-ip {
         padding: .35rem;
     }
 
@@ -1541,20 +1511,20 @@
         font-size: .72rem;
     }
 
-    .speed-test-rating strong {
-        font-size: .78rem;
+    .speed-test-public-ip strong {
+        font-size: .72rem;
     }
 }
 
 @media (max-width: 600px) {
+    .speed-test-secondary-metrics {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
     .speed-test-visuals {
         flex: 0 0 auto;
         grid-template-columns: minmax(0, 1fr);
         align-items: center;
-    }
-
-    .speed-test-chart {
-        display: none;
     }
 
     .speed-test-gauge svg {
@@ -1563,7 +1533,7 @@
     }
 
     .speed-test-go {
-        top: 59%;
+        top: 92%;
         width: 58px;
         height: 58px;
         font-size: 1rem;
@@ -1573,11 +1543,6 @@
         margin-top: 0;
     }
 
-    .speed-test-secondary-metrics {
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-    }
-
-    .speed-test-rating,
     .speed-test-info--edge {
         display: none;
     }
@@ -1592,15 +1557,6 @@
 }
 
 @media (max-width: 360px) {
-    .speed-test-server-bar {
-        gap: .25rem;
-        font-size: .54rem;
-    }
-
-    .speed-test-server-bar strong {
-        font-size: .68rem;
-    }
-
     .speed-test-gauge svg {
         max-height: min(132px, 26vh);
     }
@@ -1769,13 +1725,13 @@
 
     .speed-test-metric,
     .speed-test-info,
-    .speed-test-rating {
+    .speed-test-public-ip {
         padding: .35rem;
     }
 
     .speed-test-metric span,
     .speed-test-info span,
-    .speed-test-rating span {
+    .speed-test-public-ip span {
         font-size: .55rem;
         letter-spacing: .04em;
     }
@@ -1852,11 +1808,6 @@
         padding: .4rem;
     }
 
-    .speed-test-server-bar {
-        padding-bottom: .25rem;
-        font-size: .62rem;
-    }
-
     .speed-test-gauge {
         gap: .1rem;
     }
@@ -1923,7 +1874,7 @@
 
     .speed-test-metric,
     .speed-test-info,
-    .speed-test-rating {
+    .speed-test-public-ip {
         padding: .25rem;
     }
 
@@ -1946,7 +1897,7 @@
 
     .speed-test-metric span,
     .speed-test-info span,
-    .speed-test-rating span {
+    .speed-test-public-ip span {
         font-size: .52rem;
         letter-spacing: .02em;
     }
@@ -1957,12 +1908,12 @@
 
     .speed-test-metric small,
     .speed-test-info strong,
-    .speed-test-rating small {
+    .speed-test-public-ip small {
         font-size: .62rem;
     }
 
-    .speed-test-rating strong {
-        font-size: .75rem;
+    .speed-test-public-ip strong {
+        font-size: .7rem;
     }
 
     .speed-test-options {
@@ -2000,11 +1951,6 @@
     .speed-test-panel {
         gap: .2rem;
         padding: .3rem;
-    }
-
-    .speed-test-server-bar {
-        padding-bottom: .2rem;
-        font-size: .58rem;
     }
 
     .speed-test-gauge svg {
@@ -2069,7 +2015,7 @@
 
     .speed-test-metric,
     .speed-test-info,
-    .speed-test-rating {
+    .speed-test-public-ip {
         padding: .2rem;
     }
 
@@ -2092,7 +2038,7 @@
 
     .speed-test-metric span,
     .speed-test-info span,
-    .speed-test-rating span {
+    .speed-test-public-ip span {
         font-size: .48rem;
     }
 
@@ -2102,11 +2048,11 @@
 
     .speed-test-metric small,
     .speed-test-info strong,
-    .speed-test-rating small {
+    .speed-test-public-ip small {
         font-size: .56rem;
     }
 
-    .speed-test-rating strong {
+    .speed-test-public-ip strong {
         font-size: .68rem;
     }
 
@@ -2194,7 +2140,7 @@
 .speed-test-gauge-reading {
     display: none;
     position: absolute;
-    top: 51%;
+    top: 92%;
     left: 50%;
     transform: translate(-50%, -50%);
     width: 62px;
@@ -2246,7 +2192,7 @@
 
 @media (max-width: 600px) {
     .speed-test-gauge-reading {
-        top: 59%;
+        top: 92%;
     }
 }
 
@@ -2271,20 +2217,12 @@
 }
 
 @media (max-width: 600px) {
-    .speed-test-server-bar > span:first-child {
-        width: 100%;
-    }
-
-    .speed-test-server-bar > span:last-child {
-        display: none;
-    }
-
     .speed-test-visuals {
         grid-template-columns: minmax(0, 1fr);
     }
 
     .speed-test-chart {
-        display: none;
+        min-height: 132px;
     }
 
     .speed-test-gauge {
@@ -2296,11 +2234,6 @@
         max-height: min(145px, 28vh);
     }
 
-    .speed-test-secondary-metrics {
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-    }
-
-    .speed-test-rating,
     .speed-test-info--edge {
         display: none;
     }
@@ -2313,5 +2246,76 @@
 @media (max-width: 360px) {
     .speed-test-gauge svg {
         max-height: min(132px, 26vh);
+    }
+}
+
+@media (min-width: 601px) and (max-width: 760px) {
+    .speed-test-metric span {
+        font-size: .65rem;
+    }
+
+    .speed-test-primary-metrics .speed-test-metric span {
+        font-size: .65rem;
+        letter-spacing: .04em;
+    }
+
+    .speed-test-visuals {
+        grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr);
+    }
+
+    .speed-test-gauge svg {
+        width: min(100%, 300px);
+        max-height: min(170px, 35vh);
+    }
+
+}
+
+@media (min-width: 361px) and (max-width: 600px) {
+    .speed-test-metric {
+        gap: .3rem;
+        padding: .6rem;
+    }
+
+    .speed-test-metric span {
+        font-size: .62rem;
+        letter-spacing: .04em;
+    }
+}
+
+@media (min-width: 601px) and (max-width: 760px) {
+    .speed-test-go {
+        width: 64px;
+        height: 64px;
+        font-size: 1rem;
+    }
+
+    .speed-test-primary-metrics .speed-test-metric {
+        padding: .45rem;
+    }
+
+    .speed-test-primary-metrics .speed-test-metric strong {
+        font-size: 1.05rem;
+    }
+
+    .speed-test-primary-metrics .speed-test-metric small {
+        font-size: .65rem;
+    }
+}
+
+@media (max-height: 550px) {
+    .tool-dialog-content--speed form {
+        flex: 0 0 auto;
+        max-height: none;
+    }
+
+    .speed-test-panel {
+        flex: 0 0 auto;
+        min-height: auto;
+        overflow: visible;
+    }
+
+    .speed-test-visuals {
+        flex: 0 0 auto;
+        min-height: auto;
     }
 }
