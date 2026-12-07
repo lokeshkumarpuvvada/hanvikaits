@@ -46,25 +46,44 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
 
-  windows-installer:
+  native-windows:
     needs: release
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: desktop/package-lock.json
-      - run: npm ci
-        working-directory: desktop
-      - run: npm run dist:win
-        working-directory: desktop
-      - name: Upload Windows installer to GitHub release
+      - name: Build standalone Windows app
+        shell: pwsh
+        run: .\native\windows\build.ps1
+      - name: Upload native Windows app
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
+        run: gh release upload $env:GITHUB_REF_NAME "native/windows/dist/Hanvika-Speed-Test.exe" "native/windows/dist/Hanvika-Speed-Test.exe.sha256" --clobber
+
+  native-android:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+      - name: Build standalone Android APK
+        working-directory: native/android
+        run: gradle --no-daemon assembleDebug
+      - name: Prepare APK and checksum
+        shell: bash
         run: |
-          $version = node -p "require('./desktop/package.json').version"
-          gh release upload $env:GITHUB_REF_NAME "desktop/dist/Hanvika-Speed-Test-Setup-$version.exe" --clobber
+          cp native/android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/Hanvika-Speed-Test-Android-debug.apk"
+          cd "$RUNNER_TEMP"
+          sha256sum Hanvika-Speed-Test-Android-debug.apk > Hanvika-Speed-Test-Android-debug.apk.sha256
+      - name: Upload Android APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/Hanvika-Speed-Test-Android-debug.apk" "$RUNNER_TEMP/Hanvika-Speed-Test-Android-debug.apk.sha256" --clobber

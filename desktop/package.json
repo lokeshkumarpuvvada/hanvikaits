@@ -2,7 +2,7 @@
   "name": "hanvika-speed-test-desktop",
   "version": "1.0.0",
   "private": true,
-  "description": "Windows installer wrapper for Hanvika's online speed test",
+  "description": "Legacy Windows web wrapper; use the portable native speed-test app instead",
   "author": "Hanvika IT Solutions",
   "main": "main.cjs",
   "scripts": {

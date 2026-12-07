@@ -957,7 +957,12 @@
     box-shadow: 0 0 0 12px color-mix(in srgb, var(--cyan) 16%, transparent);
 }
 
-.speed-test-secondary-metrics,
+.speed-test-secondary-metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: .5rem;
+}
+
 .speed-test-info-row {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));

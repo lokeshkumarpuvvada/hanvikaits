@@ -1,18 +1,18 @@
-# Hanvika Speed Test for Windows
+# Legacy Electron web wrapper
 
-The Windows installer creates a desktop and Start menu shortcut that opens
-Hanvika's online tools page in a dedicated app window. An internet connection
-is required; the speed test measures against Cloudflare's automatically routed
-edge, just like the website. The installer does not include or impersonate
-Ookla's Speedtest app.
+Do not distribute this installer as the speed-test app. It is an old Electron
+wrapper that downloads the runtime and opens the full online tools website,
+which makes installation large and startup dependent on the website/network.
 
-Build the x64 NSIS installer on Windows:
+The supported Windows app is a small portable native executable. It opens only
+the speed test and does not need installation or a browser. Build it on Windows:
 
 ```sh
-npm ci
-npm run dist:win
+powershell -ExecutionPolicy Bypass -File native\windows\build.ps1
 ```
 
-The versioned installer is written to `dist/Hanvika-Speed-Test-Setup-1.0.0.exe`.
-It is unsigned, so Windows may show a SmartScreen warning. Tagged website
-releases build and attach the installer to the GitHub Release.
+Run that command from the repository root. The executable is written to
+`native\windows\dist\Hanvika-Speed-Test.exe`.
+It requires the Windows .NET Framework and an internet connection to run the
+network test. New tagged releases attach this portable executable instead of
+the legacy Electron installer.

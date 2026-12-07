@@ -195,6 +195,7 @@
                         <div class="speed-test-metric"><span>DOWNLOAD RTT</span><strong id="speedtest-download-latency">--</strong><small>ms under load</small></div>
                         <div class="speed-test-metric"><span>UPLOAD RTT</span><strong id="speedtest-upload-latency">--</strong><small>ms under load</small></div>
                         <div class="speed-test-metric"><span>JITTER</span><strong id="speedtest-jitter">--</strong><small>ms</small></div>
+                        <div class="speed-test-metric"><span>HTTP PROBE LOSS</span><strong id="speedtest-probe-loss">--</strong><small>HTTP only, not IP packet loss</small></div>
                         <div class="speed-test-rating" aria-live="polite"><span>CONNECTION RATING</span><strong id="speedtest-rating">Not rated</strong><small id="speedtest-rating-note">Run the test for an estimate</small></div>
                     </div>
                     <div class="speed-test-info-row" aria-label="Network details">
@@ -361,6 +362,7 @@
         setMetric('speedtest-download-latency', values.downloadLatency, 0);
         setMetric('speedtest-upload-latency', values.uploadLatency, 0);
         setMetric('speedtest-jitter', values.jitter, 0);
+        setMetric('speedtest-probe-loss', values.probeLoss, 1);
         setText('speedtest-ip', values.ip);
         setText('speedtest-isp', values.isp);
         setText('speedtest-location', values.location);
@@ -901,6 +903,7 @@
                         downloadLatency: null,
                         uploadLatency: null,
                         jitter: null,
+                        probeLoss: null,
                         ip: 'Reading test-server metadata…',
                         isp: form.elements.lookupIsp.checked ? 'Lookup pending' : 'Not checked',
                         location: form.elements.lookupIsp.checked ? 'Lookup pending' : 'Not checked',
@@ -1041,6 +1044,13 @@
                     const uploadLatencies = uploadPingResult.value.samples;
                     latencyWarnings.push(...uploadPingResult.value.warnings);
                     const uploadLatency = uploadLatencies.length ? median(uploadLatencies) : null;
+                    const totalHttpProbes = pings.length
+                        + downloadLatencies.length
+                        + uploadLatencies.length
+                        + latencyWarnings.length;
+                    const httpProbeLoss = totalHttpProbes
+                        ? latencyWarnings.length / totalHttpProbes * 100
+                        : null;
                     const rating = rateConnection(downloadSpeed, uploadSpeed, ping, jitter, downloadLatency, uploadLatency);
                     updateSpeedTest(form, 'Finishing', {
                         current: downloadSpeed,
@@ -1050,6 +1060,7 @@
                         downloadLatency,
                         uploadLatency,
                         jitter,
+                        probeLoss: httpProbeLoss,
                         rating,
                         edge: cloudflareEdge(),
                         ip: metadata.ip || 'Not exposed by test response',
@@ -1089,6 +1100,7 @@
                         downloadLatency,
                         uploadLatency,
                         jitter,
+                        probeLoss: httpProbeLoss,
                         isp: ispName,
                         ip: metadata.ip || ispIp || 'Unavailable',
                         location,
@@ -1116,6 +1128,7 @@
                         `Download-loaded latency: ${formatLatency(downloadLatency)} (median of ${downloadLatencies.length} samples)`,
                         `Upload-loaded latency: ${formatLatency(uploadLatency)} (median of ${uploadLatencies.length} samples)`,
                         `Jitter: ${jitter.toFixed(0)} ms (median consecutive idle-ping variation)`,
+                        `HTTP probe loss: ${latencyWarnings.length}/${totalHttpProbes} requests failed (${Number.isFinite(httpProbeLoss) ? `${httpProbeLoss.toFixed(1)}%` : 'unavailable'}); this is not IP packet loss.`,
                         `Public IP: ${metadata.ip || ispIp || 'Unavailable'}`,
                         `ISP / provider: ${ispName}`,
                         `Approximate location: ${location}`,

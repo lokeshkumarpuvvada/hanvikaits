@@ -72,6 +72,8 @@ test('tools page renders navigation, tool categories, and local assets', async (
     assert.match(scriptText, /speed-test-chart/);
     assert.match(scriptText, /renderSpeedTestChart/);
     assert.match(scriptText, /recordSpeedChartSample/);
+    assert.match(scriptText, /speedtest-probe-loss/);
+    assert.match(scriptText, /this is not IP packet loss/);
     assert.match(scriptText, /Test server.*Cloudflare edge · automatic routing/);
     assert.match(scriptText, /cf-meta-ip/);
     assert.match(scriptText, /adaptiveTransferBytes/);
