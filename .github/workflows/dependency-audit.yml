@@ -39,7 +39,7 @@ jobs:
           fi
       - name: Upload full npm audit report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: npm-audit-${{ matrix.package }}
           path: audit-report.json
