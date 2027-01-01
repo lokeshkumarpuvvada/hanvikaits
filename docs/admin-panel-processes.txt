@@ -70,6 +70,9 @@ Admin Panel మరియు Client Portalలో ఉన్న ముఖ్యమ�
 - Local testకు ముందు `npm run admin:migrate` నడపండి. ఇది migrations, roles,
   protected Super Admin, మరియు checked-in `site_content` seedను local databaseలో
   సృష్టిస్తుంది. Existing `site_content` row already ఉంటే seed overwrite చేయదు.
+- Website content update/delete ముందు చివరి 100 database snapshots
+  automaticగా preserve అవుతాయి. Emergency restore:
+  `npm run admin:restore-content`.
 - Local databaseలో ఇప్పటికే production-style website data ఉందా తెలుసుకోవడానికి
   migration తర్వాత `site_content`, `site_pages`, `admin_users`, `admin_roles`
   row counts తనిఖీ చేయండి. Production database dataను local databaseకు copy

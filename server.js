@@ -5,6 +5,10 @@ const { startUptimeScheduler } = require('./src/admin/uptime');
 
 const port = Number.parseInt(process.env.PORT || '3000', 10);
 
+if (process.env.NODE_ENV === 'production' && !process.env.DATABASE_URL) {
+    throw new Error('DATABASE_URL is required in production.');
+}
+
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error(`Invalid PORT value: ${process.env.PORT}`);
 }

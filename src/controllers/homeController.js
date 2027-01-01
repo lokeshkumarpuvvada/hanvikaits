@@ -22,6 +22,11 @@ const sectionPages = {
 
 async function loadSiteData() {
     if (!process.env.DATABASE_URL) {
+        if (process.env.NODE_ENV === 'production') {
+            const error = new Error('DATABASE_URL is required; refusing to render fallback website content.');
+            error.status = 503;
+            throw error;
+        }
         return siteData;
     }
 
@@ -258,8 +263,22 @@ async function showThemeCss(req, res, next) {
     }
 }
 
-function showHealth(req, res) {
-    res.status(200).json({ status: 'ok' });
+async function showHealth(req, res) {
+    if (!process.env.DATABASE_URL) {
+        return res.status(503).json({
+            status: 'unavailable',
+            database: 'not_configured',
+        });
+    }
+    try {
+        await getPool().query('SELECT 1');
+        return res.status(200).json({ status: 'ok', database: 'connected' });
+    } catch (error) {
+        return res.status(503).json({
+            status: 'unavailable',
+            database: 'unreachable',
+        });
+    }
 }
 
 module.exports = {
