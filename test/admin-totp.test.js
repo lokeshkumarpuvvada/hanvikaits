@@ -289,7 +289,8 @@ test('Super Admin sign-in verifies a server-addressed email code before TOTP or 
     assert.equal(legacyPasswordLogin.status, 401);
 
     const legacyEmailCodeRequest = await request('/auth/request-code', { email: account.email });
-    assert.equal(legacyEmailCodeRequest.status, 202);
+    assert.equal(legacyEmailCodeRequest.status, 403);
+    assert.match(await legacyEmailCodeRequest.text(), /Super Admin sign-in/);
     assert.equal(sentMessages.length, 0);
 
     const currentCode = createTotpCode(secret, Date.now());

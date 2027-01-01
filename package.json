@@ -13,6 +13,7 @@
     "admin:migrate": "node scripts/migrate-admin.js",
     "admin:create-user": "node scripts/bootstrap-admin.js",
     "admin:set-password": "node scripts/set-admin-password.js",
+    "admin:reset-totp": "node scripts/reset-super-admin-totp.js",
     "admin:dev": "npm --prefix admin run dev",
     "admin:build": "npm --prefix admin run build",
     "admin:start": "npm --prefix admin start"

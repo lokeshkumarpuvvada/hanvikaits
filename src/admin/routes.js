@@ -297,7 +297,12 @@ async function sendAdminLoginCode(pool, user, recipientEmail = user.email) {
             [challengeId],
         );
         console.error('Admin sign-in code email delivery failed:', error);
-        const deliveryError = new Error('Could not send the sign-in code. Check the email provider settings and try again.');
+        const providerReason = typeof error.message === 'string'
+            ? error.message.slice(0, 300)
+            : '';
+        const deliveryError = new Error(providerReason
+            ? `Could not send the sign-in code: ${providerReason}`
+            : 'Could not send the sign-in code. Check the email provider settings and try again.');
         deliveryError.status = 503;
         throw deliveryError;
     }
@@ -1230,8 +1235,10 @@ router.post('/auth/request-code', otpRequestLimiter, asyncHandler(async (req, re
         });
     }
 
-    if (user.role === 'super_admin' && await hasRegisteredSuperAdminPushDevice(pool, user.id)) {
-        return res.status(403).json({ error: 'Approve sign-in from a registered Android phone.' });
+    if (user.role === 'super_admin') {
+        return res.status(403).json({
+            error: 'Use Super Admin sign-in. It uses phone approval or a first-time email and authenticator setup.',
+        });
     }
 
     if (user.role !== 'super_admin') {
@@ -1681,7 +1688,16 @@ router.post('/auth/totp/verify-setup', authenticate, accountSecurityLimiter, asy
         if (current.totp_enabled_at) return { error: 'Authenticator setup is already complete.' };
         if (!current.totp_secret_encrypted) return { error: 'Start authenticator setup before verifying a code.' };
 
-        const secret = decryptTotpSecret(current.totp_secret_encrypted);
+        let secret;
+        try {
+            secret = decryptTotpSecret(current.totp_secret_encrypted);
+        } catch {
+            const error = new Error(
+                'The authenticator secret cannot be decrypted. Configure the matching ADMIN_TOTP_ENCRYPTION_KEY.',
+            );
+            error.status = 503;
+            throw error;
+        }
         const step = verifyTotpCode(secret, code);
         if (step === null) {
             await writeAuditLog(client, current.id, 'auth.totp_setup_failed');
@@ -1802,8 +1818,18 @@ router.post('/auth/super-admin/verify-totp', totpLoginLimiter, authenticate, asy
         if (pushDevices.rows[0]?.registered === true) return { pushRequired: true };
 
         if (totpCode) {
+            let totpSecret;
+            try {
+                totpSecret = decryptTotpSecret(current.totp_secret_encrypted);
+            } catch {
+                const error = new Error(
+                    'The authenticator secret cannot be decrypted. Configure the matching local ADMIN_TOTP_ENCRYPTION_KEY or re-enroll authenticator setup.',
+                );
+                error.status = 503;
+                throw error;
+            }
             const step = verifyTotpCode(
-                decryptTotpSecret(current.totp_secret_encrypted),
+                totpSecret,
                 totpCode,
                 Date.now(),
                 Number(current.totp_last_used_step),

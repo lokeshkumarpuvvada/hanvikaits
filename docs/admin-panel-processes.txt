@@ -17,8 +17,13 @@ Admin Panel మరియు Client Portalలో ఉన్న ముఖ్యమ�
   10 నిమిషాల్లో expire అవుతుంది; కొత్త code కోరితే పాతది చెల్లదు.
 - Verification కోసం email link click చేయాల్సిన అవసరం లేదు; అందువల్ల కొత్త
   browser tab తెరవకుండా అదే login pageలో sign-in పూర్తవుతుంది.
-- Admin login screenలో password field ఉండదు; email code మాత్రమే ఉంటుంది.
-  ఇప్పటికే ఉన్న password data తొలగించబడదు లేదా మార్చబడదు. Signed-in user
+- Admin login screenలో "Password sign-in" ఎంపిక ఉంటుంది; Email code fallback
+   కూడా ఉంటుంది. Team accountsకు password లేదా email codeతో sign-in చేయవచ్చు.
+   Protected Super Admin sign-in మాత్రం email + authenticator/phone MFA flowలోనే ఉంటుంది.
+   Super Admin loginలో phone approval unavailable/stale అయినప్పుడు మొదటిసారి
+   email OTP flowను attempt చేస్తుంది. Registered phone activeగా ఉంటే OTP bypass
+   చెయ్యదు; phone approval లేదా recovery code వాడాలి.
+- ఇప్పటికే ఉన్న password data తొలగించబడదు లేదా మార్చబడదు. Signed-in user
   "My Account"లో password మార్చవచ్చు; పాత password ఎక్కడా చూపబడదు. Database
   resource displayలో password పేరున్న columns కనిపించవు.
 - పాత password/link API routes compatibility కోసం serverలో ఉంచబడ్డాయి; login
@@ -62,6 +67,14 @@ Admin Panel మరియు Client Portalలో ఉన్న ముఖ్యమ�
 5. WEBSITE CONTENT మరియు OPERATIONS
 - అనుమతి ఉన్నవారు website text, services, homepage sections, navigation,
   theme colors, estimator values నిర్వహించవచ్చు.
+- Local testకు ముందు `npm run admin:migrate` నడపండి. ఇది migrations, roles,
+  protected Super Admin, మరియు checked-in `site_content` seedను local databaseలో
+  సృష్టిస్తుంది. Existing `site_content` row already ఉంటే seed overwrite చేయదు.
+- Local databaseలో ఇప్పటికే production-style website data ఉందా తెలుసుకోవడానికి
+  migration తర్వాత `site_content`, `site_pages`, `admin_users`, `admin_roles`
+  row counts తనిఖీ చేయండి. Production database dataను local databaseకు copy
+  చేయాలంటే connection details source/target ఉండే backup/restore process మాత్రమే
+  వాడాలి; normal settings లేదా browser console నుండి database restore చేయకూడదు.
 - Uptime monitor ప్రతి target యొక్క తాజా status మరియు check intervalను ఉంచుతుంది.
 - Database resources read/update మాత్రమే; table/columnను స్పష్టంగా approve
   చేయాలి. Password columns మరియు sensitive Admin tables దాచబడతాయి.

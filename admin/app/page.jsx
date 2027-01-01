@@ -410,6 +410,7 @@ export default function AdminPage() {
 
 function LoginScreen({ notice, error, setError, onAuthenticated }) {
     const [email, setEmail] = useState('');
+    const [password, setPassword] = useState('');
     const [method, setMethod] = useState('email');
     const [codeRequested, setCodeRequested] = useState(false);
     const [code, setCode] = useState('');
@@ -472,6 +473,7 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
                 method: 'POST',
                 body: JSON.stringify({ email }),
             });
+            if (codeRequested) setCode('');
             setCodeRequested(true);
             setMessage(result.message);
         } catch (requestError) {
@@ -544,9 +546,19 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
                 setMessage(codeResult.message);
             }
         } catch (requestError) {
-            setSuperAdminStep('push-unavailable');
-            setMessage('Phone approval could not be started. Use a saved recovery code or try again.');
-            setError(requestError.message);
+            try {
+                const codeResult = await apiRequest('/auth/super-admin/request-code', {
+                    method: 'POST',
+                    body: JSON.stringify({}),
+                });
+                setSuperAdminStep('email-code');
+                setMessage(codeResult.message);
+                setError('');
+            } catch (fallbackError) {
+                setSuperAdminStep('push-unavailable');
+                setMessage('Phone approval could not be started. Use a saved recovery code or try again.');
+                setError(fallbackError.message || requestError.message);
+            }
         } finally {
             setSubmitting(false);
         }
@@ -554,6 +566,23 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
 
     async function submit(event) {
         event.preventDefault();
+        if (method === 'password') {
+            setSubmitting(true);
+            setError('');
+            try {
+                await apiRequest('/auth/password', {
+                    method: 'POST',
+                    body: JSON.stringify({ email, password }),
+                });
+                await onAuthenticated();
+            } catch (requestError) {
+                setError(requestError.message);
+            } finally {
+                setSubmitting(false);
+            }
+            return;
+        }
+
         if (method === 'authenticator') {
             if (superAdminStep === 'request') {
                 await startSuperAdminSignIn();
@@ -632,6 +661,7 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
     function switchMethod(nextMethod) {
         setPushChallenge(null);
         setMethod(nextMethod);
+        setPassword('');
         setCodeRequested(false);
         setSuperAdminStep('request');
         setCode('');
@@ -652,6 +682,8 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
                 <p className="login-description">
                     {method === 'email'
                         ? 'Team members can sign in with a one-time email code.'
+                        : method === 'password'
+                            ? 'Team members can sign in with their account password.'
                         : superAdminStep === 'request'
                             ? 'Super Admin sign-in uses a registered Android approval. First-time setup uses an email code and authenticator.'
                             : superAdminStep === 'email-code'
@@ -671,6 +703,14 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
                         <>
                             <label htmlFor="email">Email address</label>
                             <input id="email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={254} disabled={submitting || codeRequested} />
+                        </>
+                    )}
+                    {method === 'password' && (
+                        <>
+                            <label htmlFor="password-email">Email address</label>
+                            <input id="password-email" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={254} disabled={submitting} />
+                            <label htmlFor="sign-in-password">Password</label>
+                            <input id="sign-in-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required maxLength={128} disabled={submitting} />
                         </>
                     )}
                     {method === 'authenticator' && superAdminStep === 'email-code' && (
@@ -735,7 +775,7 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
                             <div className="login-code-actions">
                                 <button className="login-text-button" type="button" onClick={pasteCode} disabled={submitting}>Paste copied code</button>
                             </div>
-                            <p className="login-description">The code expires in 10 minutes.</p>
+                            <p className="login-description">The code expires in 10 minutes. If you request another code, use only the newest one.</p>
                         </>
                     )}
                     {method === 'authenticator' && superAdminStep === 'request' && (
@@ -764,6 +804,12 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
                             {submitting
                                 ? (codeRequested ? 'Verifying code…' : 'Sending code…')
                                 : (codeRequested ? 'Verify and sign in' : 'Email me a sign-in code')}
+                            <span aria-hidden="true">→</span>
+                        </button>
+                    )}
+                    {method === 'password' && (
+                        <button className="button-primary" type="submit" disabled={submitting || !email || !password}>
+                            {submitting ? 'Signing in…' : 'Sign in with password'}
                             <span aria-hidden="true">→</span>
                         </button>
                     )}
@@ -813,11 +859,27 @@ function LoginScreen({ notice, error, setError, onAuthenticated }) {
                     <button
                         className="login-text-button"
                         type="button"
-                        onClick={() => switchMethod(method === 'email' ? 'authenticator' : 'email')}
+                        onClick={() => switchMethod(method === 'email'
+                            ? 'password'
+                            : 'email')}
                         disabled={submitting}
                     >
-                        {method === 'email' ? 'Super Admin sign-in' : 'Back to team sign-in'}
+                        {method === 'email'
+                            ? 'Password sign-in'
+                            : method === 'password'
+                                ? 'Back to email sign-in'
+                                : 'Back to team sign-in'}
                     </button>
+                    {method !== 'authenticator' && (
+                        <button
+                            className="login-text-button"
+                            type="button"
+                            onClick={() => switchMethod('authenticator')}
+                            disabled={submitting}
+                        >
+                            Super Admin sign-in
+                        </button>
+                    )}
                 </div>
                 <div className="login-foot"><span>◈</span> Access is monitored and protected.</div>
             </section>
